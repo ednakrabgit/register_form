@@ -76,6 +76,15 @@ namespace backend.Services
             _context = context;
         }
 
+        public static bool IsTrainingPassed(string? status)
+        {
+            if (string.IsNullOrWhiteSpace(status)) return false;
+            var s = status.Trim().ToLowerInvariant();
+            if (s.StartsWith("ไม่ผ่าน") || s.StartsWith("ไม่สำเร็จ") || s == "failed" || s == "fail") return false;
+            if (s.Contains("1/2") || s.Contains("0 วิชา")) return false;
+            return s.Contains("ครบทุกวิชา") || s == "ผ่าน" || s.StartsWith("อนุมัติ") || s == "passed" || s == "pass" || s == "approved" || s == "สำเร็จ";
+        }
+
         public static HashSet<int> MatchRenewCourseIds(string? subjectCode, string? subjectName, string? courseName, List<MstRenewCourse> allCourses, List<MstCourseCurriculum> allCurriculums)
         {
             var matched = new HashSet<int>();
@@ -449,7 +458,7 @@ namespace backend.Services
                         personRegId = latestReg.Id;
 
                         // If passed in training system ("อนุมัติ" or "ผ่าน"), stamp confirmed status
-                        if (r.TrainingStatus != null && (r.TrainingStatus.StartsWith("อนุมัติ") || r.TrainingStatus.StartsWith("ผ่าน")))
+                        if (IsTrainingPassed(r.TrainingStatus))
                         {
                             latestReg.confirmed = true;
                             latestReg.completion_time = DateTime.Now;
@@ -589,7 +598,7 @@ namespace backend.Services
                 }
 
                 // If training status is passed, auto-stamp to 5-year previous trainings (PersonTraining5y)
-                var isPassedStatus = r.TrainingStatus != null && (r.TrainingStatus.Contains("ผ่าน") || r.TrainingStatus.Contains("อนุมัติ"));
+                var isPassedStatus = IsTrainingPassed(r.TrainingStatus);
                 if (isPassedStatus && !string.IsNullOrEmpty(r.NationalId) && persons.TryGetValue(r.NationalId, out var personEntity))
                 {
                     var matchedRenewIds = MatchRenewCourseIds(r.TrainingCourseCode, subName, r.TrainingCourseName, allRenewCourses, allCurriculums);
@@ -943,7 +952,7 @@ namespace backend.Services
             foreach (var r in rows)
             {
                 // Status counts
-                if (r.TrainingStatus != null && (r.TrainingStatus.StartsWith("ผ่าน") || r.TrainingStatus.StartsWith("อนุมัติ")))
+                if (IsTrainingPassed(r.TrainingStatus))
                     summary.PassedCount++;
                 else
                     summary.FailedCount++;

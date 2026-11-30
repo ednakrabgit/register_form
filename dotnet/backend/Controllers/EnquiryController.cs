@@ -171,7 +171,7 @@ namespace backend.Controllers
 
             // Stamped passed results from new system
             var passedStamps = person?.TrainingResults?
-                .Where(t => t.TrainingStatus != null && (t.TrainingStatus.Contains("ผ่าน") || t.TrainingStatus.Contains("อนุมัติ")))
+                .Where(t => backend.Services.TrainingImportService.IsTrainingPassed(t.TrainingStatus))
                 .ToList() ?? new List<TrnTrainingResult>();
 
             var pastCourses = FormatPastCourses(reg?.PastTraining5y, passedStamps, person?.Trainings?.ToList(), allRenewCourses);
