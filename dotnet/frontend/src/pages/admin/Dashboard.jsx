@@ -595,7 +595,7 @@ export default function Dashboard() {
                       {trainee.registeredCourses && trainee.registeredCourses.length > 0 ? (
                         <div className="space-y-2">
                           {trainee.registeredCourses.map((rc, rIdx) => {
-                            const matchingTr = trainee.trainingResults?.find(tr => 
+                            const matchingTr = rc.matchingResult || trainee.trainingResults?.find(tr => 
                               tr.isPassed && (
                                 (tr.subjectNames && rc.courseName && (tr.subjectNames.includes(rc.courseName) || rc.courseName.includes(tr.subjectNames))) ||
                                 (tr.courseName && rc.courseName && (tr.courseName.includes(rc.courseName) || rc.courseName.includes(tr.courseName)))

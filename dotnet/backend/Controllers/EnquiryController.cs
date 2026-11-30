@@ -655,9 +655,9 @@ namespace backend.Controllers
             var target = $"{courseName} {courseCode}";
 
             // ขอรับนายหน้า (นว.0)
-            if (text.Contains("ขอรับ") && text.Contains("นายหน้า") && (target.Contains("นว0") || target.Contains("นว.0") || target.Contains("ขอรับ"))) return true;
+            if (text.Contains("ขอรับ") && text.Contains("นายหน้า") && (target.Contains("นว0") || target.Contains("นว.0") || (target.Contains("ขอรับ") && target.Contains("นายหน้า")))) return true;
             // ขอรับตัวแทน (ตว.0)
-            if (text.Contains("ขอรับ") && text.Contains("ตัวแทน") && (target.Contains("ตว0") || target.Contains("ตว.0") || target.Contains("ขอรับ"))) return true;
+            if (text.Contains("ขอรับ") && text.Contains("ตัวแทน") && (target.Contains("ตว0") || target.Contains("ตว.0") || (target.Contains("ขอรับ") && target.Contains("ตัวแทน")))) return true;
             // ต่อ 1 นายหน้า (นว.1)
             if (text.Contains("1") && text.Contains("นายหน้า") && (target.Contains("นว1") || target.Contains("นว.1"))) return true;
             // ต่อ 1 ตัวแทน (ตว.1)

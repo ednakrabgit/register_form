@@ -493,19 +493,16 @@ namespace backend.Controllers
             var rawPersonCourses = await context.PersonCourses.ToListAsync();
             var allTrainings5y = await context.PersonTrainings5y.ToListAsync();
             var allCurriculums = await context.CourseCurriculums.ToListAsync();
-            var allRegs = await context.PersonRegistrations.Select(r => new { r.NationId, r.confirmed }).ToListAsync();
-            var regByNation = allRegs.Where(r => r.confirmed == true && !string.IsNullOrEmpty(r.NationId)).Select(r => r.NationId!).ToHashSet();
-            
             var roSubjectDict = renewOthers.ToDictionary(ro => ro.Id, ro => ro.SubjectId);
             var train5yByNation = allTrainings5y
                 .Where(t => !string.IsNullOrEmpty(t.NationId) && t.CourseId.HasValue)
                 .GroupBy(t => t.NationId!)
                 .ToDictionary(g => g.Key, g => g.Select(x => x.CourseId!.Value).ToHashSet());
 
-            var stampsByNation = trainingResults
-                .Where(tr => !string.IsNullOrEmpty(tr.NationId))
+            var passedStampsByNation = trainingResults
+                .Where(tr => !string.IsNullOrEmpty(tr.NationId) && IsTrainingPassed(tr.TrainingStatus))
                 .GroupBy(tr => tr.NationId!)
-                .ToDictionary(g => g.Key, g => g.Any(r => IsTrainingPassed(r.TrainingStatus)));
+                .ToDictionary(g => g.Key, g => g.ToList());
 
             var stampedSubjectsByNation = new Dictionary<string, HashSet<int>>();
             foreach (var tr in trainingResults.Where(r => IsTrainingPassed(r.TrainingStatus) && !string.IsNullOrEmpty(r.NationId)))
@@ -552,9 +549,13 @@ namespace backend.Controllers
                 }
                 else
                 {
-                    if ((stampsByNation.TryGetValue(pc.NationId, out var hasPassedStamp) && hasPassedStamp) || regByNation.Contains(pc.NationId))
+                    if (pc.CourseId.HasValue && basicDict.TryGetValue(pc.CourseId.Value, out var basicName))
                     {
-                        isPassed = true;
+                        if (passedStampsByNation.TryGetValue(pc.NationId, out var pStamps) &&
+                            pStamps.Any(tr => IsBasicCourseMatch(pc.CourseId.Value, basicName, tr.TrainingCourseName ?? "", tr.TrainingCourseCode ?? "")))
+                        {
+                            isPassed = true;
+                        }
                     }
                 }
 
@@ -861,20 +862,32 @@ namespace backend.Controllers
 
                     // Check if this specific registered course has been passed:
                     // 1. For Renew 4+ courses: check if passed in stamped results OR exists in genuine 5-year past training (p.Trainings)
-                    // 2. For basic courses (ขอรับ, ขอต่อ 1-3): check if training result is passed or registration is confirmed
+                    // 2. For basic courses (ขอรับ, ขอต่อ 1-3): check if stamped result exists and is passed
                     bool isPassed = false;
+                    dynamic? matchedTr = null;
                     if (isRenew4Plus)
                     {
-                        if (subjectId.HasValue && (passedRenewCourseIdsFromStamps.Contains(subjectId.Value) || p.Trainings.Any(t => t.CourseId == subjectId.Value)))
+                        if (subjectId.HasValue)
                         {
-                            isPassed = true;
+                            if (passedRenewCourseIdsFromStamps.Contains(subjectId.Value))
+                            {
+                                isPassed = true;
+                                matchedTr = stampedList.FirstOrDefault(tr => tr.isPassed && backend.Services.TrainingImportService.MatchRenewCourseIds(tr.courseCode, tr.subjectNames, tr.courseName, renewCourses, allCurriculums).Contains(subjectId.Value));
+                            }
+                            else if (p.Trainings.Any(t => t.CourseId == subjectId.Value))
+                            {
+                                isPassed = true;
+                                matchedTr = additional5YearList.FirstOrDefault(t => t.id == -(subjectId.Value));
+                            }
                         }
                     }
                     else
                     {
-                        if (stampedList.Any(tr => tr.isPassed) || (reg?.confirmed == true))
+                        var foundStamp = stampedList.FirstOrDefault(tr => tr.isPassed && IsBasicCourseMatch(pc.CourseId, cName, tr.courseName ?? "", tr.courseCode ?? ""));
+                        if (foundStamp != null)
                         {
                             isPassed = true;
+                            matchedTr = foundStamp;
                         }
                     }
 
@@ -887,7 +900,8 @@ namespace backend.Controllers
                         courseName = cName ?? "วิชาที่ลงทะเบียน",
                         courseDateDisplay = resolvedDate,
                         registeredAt = registeredAtDisplay ?? "-",
-                        isPassed = isPassed
+                        isPassed = isPassed,
+                        matchingResult = matchedTr
                     };
                 }).ToList();
 
@@ -1627,6 +1641,48 @@ namespace backend.Controllers
             if (s.StartsWith("ไม่ผ่าน") || s.StartsWith("ไม่สำเร็จ") || s == "failed" || s == "fail") return false;
             if (s.Contains("1/2") || s.Contains("0 วิชา")) return false;
             return s.Contains("ครบทุกวิชา") || s == "ผ่าน" || s.StartsWith("อนุมัติ") || s == "passed" || s == "pass" || s == "approved" || s == "สำเร็จ";
+        }
+
+        public static bool IsBasicCourseMatch(int? courseId, string? courseName, string stampCourseName, string stampCourseCode)
+        {
+            var target = $"{stampCourseName} {stampCourseCode}".ToLowerInvariant();
+
+            int cid = courseId ?? 0;
+            if (cid == 0 && !string.IsNullOrEmpty(courseName))
+            {
+                var cn = courseName.ToLowerInvariant();
+                if (cn.Contains("ขอรับ") && cn.Contains("ตัวแทน")) cid = 1;
+                else if (cn.Contains("1") && cn.Contains("ตัวแทน")) cid = 2;
+                else if (cn.Contains("2") && cn.Contains("ตัวแทน")) cid = 3;
+                else if (cn.Contains("3") && cn.Contains("ตัวแทน")) cid = 4;
+                else if (cn.Contains("ขอรับ") && cn.Contains("นายหน้า")) cid = 5;
+                else if (cn.Contains("1") && cn.Contains("นายหน้า")) cid = 6;
+                else if (cn.Contains("2") && cn.Contains("นายหน้า")) cid = 7;
+                else if (cn.Contains("3") && cn.Contains("นายหน้า")) cid = 8;
+            }
+
+            switch (cid)
+            {
+                case 1:
+                    return target.Contains("ตว0") || target.Contains("ตว.0") || (target.Contains("ขอรับ") && target.Contains("ตัวแทน"));
+                case 2:
+                    return target.Contains("ตว1") || target.Contains("ตว.1") || (target.Contains("1") && target.Contains("ตัวแทน"));
+                case 3:
+                    return target.Contains("ตว2") || target.Contains("ตว.2") || (target.Contains("2") && target.Contains("ตัวแทน"));
+                case 4:
+                    return target.Contains("ตว3") || target.Contains("ตว.3") || (target.Contains("3") && target.Contains("ตัวแทน"));
+                case 5:
+                case 11:
+                    return target.Contains("นว0") || target.Contains("นว.0") || (target.Contains("ขอรับ") && target.Contains("นายหน้า"));
+                case 6:
+                    return target.Contains("นว1") || target.Contains("นว.1") || (target.Contains("1") && target.Contains("นายหน้า"));
+                case 7:
+                    return target.Contains("นว2") || target.Contains("นว.2") || (target.Contains("2") && target.Contains("นายหน้า"));
+                case 8:
+                    return target.Contains("นว3") || target.Contains("นว.3") || (target.Contains("3") && target.Contains("นายหน้า"));
+                default:
+                    return false;
+            }
         }
     }
 
