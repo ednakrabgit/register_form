@@ -326,6 +326,39 @@ namespace backend.Repositories
             };
             _context.RegistrationHistoriesNew.Add(history);
 
+            // 11. Auto-create Applicant user account if not exists (default password = last 5 digits of NationId)
+            var existingUserAccount = await _context.Users.AnyAsync(u => u.NationId == cleanNationId);
+            if (!existingUserAccount)
+            {
+                var defaultPwd = backend.Common.RoleHierarchy.GetDefaultPasswordFromNationId(cleanNationId);
+                if (!string.IsNullOrEmpty(defaultPwd))
+                {
+                    var cleanEmail = person.EmailAlt?.Trim().ToLower();
+                    var emailTaken = !string.IsNullOrWhiteSpace(cleanEmail) && await _context.Users.AnyAsync(u =>
+                        u.Username.ToLower() == cleanEmail || (u.Email != null && u.Email.ToLower() == cleanEmail));
+                    var useEmail = !string.IsNullOrWhiteSpace(cleanEmail) && !emailTaken;
+                    var autoUsername = useEmail ? cleanEmail! : cleanNationId;
+                    var usernameTaken = await _context.Users.AnyAsync(u => u.Username.ToLower() == autoUsername.ToLower());
+                    if (!usernameTaken)
+                    {
+                        _context.Users.Add(new User
+                        {
+                            Username = autoUsername,
+                            Email = useEmail ? cleanEmail : null,
+                            NationId = cleanNationId,
+                            PasswordHash = defaultPwd,
+                            Role = "Applicant",
+                            FullName = $"{person.TitleTh}{person.FirstNameTh} {person.LastNameTh}".Trim(),
+                            Phone = person.PhoneOtp?.Trim(),
+                            IsActive = true,
+                            IsEmailVerified = true,
+                            LastLoginAt = null,
+                            CreatedAt = DateTime.UtcNow
+                        });
+                    }
+                }
+            }
+
             await _context.SaveChangesAsync();
             await transaction.CommitAsync();
 

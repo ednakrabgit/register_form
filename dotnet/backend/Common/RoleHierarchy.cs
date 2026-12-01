@@ -64,6 +64,16 @@ namespace backend.Common
         }
 
         /// <summary>
+        /// คำนวณรหัสผ่านเริ่มต้นเป็นเลข 5 หลักท้ายของเลขประจำตัวประชาชน
+        /// </summary>
+        public static string? GetDefaultPasswordFromNationId(string? nationId)
+        {
+            if (string.IsNullOrWhiteSpace(nationId)) return null;
+            var clean = System.Text.RegularExpressions.Regex.Replace(nationId, @"\D", "");
+            return clean.Length >= 5 ? clean.Substring(clean.Length - 5) : null;
+        }
+
+        /// <summary>
         /// ผู้ดำเนินการ (Caller) สามารถจัดการเป้าหมาย (Target) ได้ก็ต่อเมื่อมีระดับสิทธิ์ "สูงกว่าอย่างเคร่งครัด" เท่านั้น
         /// Role ตัวเองไม่สามารถกำหนดสิทธิ์ หรือจัดการบัญชีของ Role ตัวเอง หรือ Role ที่สูงกว่าได้
         /// </summary>

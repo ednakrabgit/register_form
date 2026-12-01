@@ -47,7 +47,7 @@ export default function Register() {
     e.preventDefault();
     setError('');
 
-    if (formData.password !== formData.confirmPassword) {
+    if (formData.password && formData.password !== formData.confirmPassword) {
       setError('รหัสผ่านและการยืนยันรหัสผ่านไม่ตรงกัน');
       return;
     }
@@ -218,7 +218,7 @@ export default function Register() {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label htmlFor="reg-password" className="block text-sm font-medium text-slate-700 mb-1">
-                  รหัสผ่าน (Password) <span className="text-red-500">*</span>
+                  รหัสผ่าน (Password) <span className="text-xs font-normal text-slate-400">(เว้นว่างได้)</span>
                 </label>
                 <div className="relative rounded-lg shadow-sm">
                   <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
@@ -227,12 +227,11 @@ export default function Register() {
                   <input
                     id="reg-password"
                     type={showPassword ? "text" : "password"}
-                    required
-                    minLength={6}
+                    minLength={formData.password ? 5 : undefined}
                     name="password"
                     value={formData.password}
                     onChange={handleChange}
-                    placeholder="อย่างน้อย 6 ตัวอักษร"
+                    placeholder="เว้นว่าง = 5 หลักท้ายบัตร ปชช."
                     className="block w-full pl-10 pr-10 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-primary focus:border-primary text-sm"
                   />
                   <button
@@ -247,7 +246,7 @@ export default function Register() {
 
               <div>
                 <label htmlFor="reg-confirmPassword" className="block text-sm font-medium text-slate-700 mb-1">
-                  ยืนยันรหัสผ่าน <span className="text-red-500">*</span>
+                  ยืนยันรหัสผ่าน {formData.password && <span className="text-red-500">*</span>}
                 </label>
                 <div className="relative rounded-lg shadow-sm">
                   <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
@@ -256,16 +255,19 @@ export default function Register() {
                   <input
                     id="reg-confirmPassword"
                     type={showPassword ? "text" : "password"}
-                    required
+                    required={!!formData.password}
                     name="confirmPassword"
                     value={formData.confirmPassword}
                     onChange={handleChange}
-                    placeholder="กรอกรหัสผ่านอีกครั้ง"
+                    placeholder="ยืนยันรหัสผ่าน (หากกำหนดเอง)"
                     className="block w-full pl-10 pr-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-primary focus:border-primary text-sm"
                   />
                 </div>
               </div>
             </div>
+            <p className="text-xs text-slate-500 -mt-2">
+              * หากไม่กำหนดรหัสผ่าน ระบบจะกำหนดเป็น <strong className="text-primary">เลข 5 หลักท้ายของรหัสบัตรประชาชน</strong> โดยอัตโนมัติ และสามารถใช้ได้ทั้งอีเมลหรือเลขบัตรประชาชนในการเข้าสู่ระบบ
+            </p>
 
             {/* PDPA Consent Checkbox */}
             <div className="pt-2">

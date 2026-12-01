@@ -19,9 +19,9 @@ namespace backend.Controllers
 
         public class CreateUserDto
         {
-            public string Username { get; set; } = null!;
+            public string? Username { get; set; }
             public string? Email { get; set; }
-            public string Password { get; set; } = null!;
+            public string? Password { get; set; }
             public string Role { get; set; } = "Applicant"; // Superadmin, Admin, Viewer, branch.manager, Applicant
             public string? NationId { get; set; }
             public string? TitleTh { get; set; }
@@ -176,13 +176,58 @@ namespace backend.Controllers
                 return StatusCode(403, new { message = $"การสร้างผู้ใช้งานต้องทำโดย Role ที่มีระดับสิทธิ์สูงกว่าเท่านั้น บัญชีระดับ '{callerRole}' ไม่สามารถสร้างผู้ใช้งานระดับ '{dto.Role}' ได้" });
             }
 
-            if (string.IsNullOrWhiteSpace(dto.Username) || string.IsNullOrWhiteSpace(dto.Password))
+            var cleanEmail = dto.Email?.Trim().ToLower();
+
+            string? cleanNationId = null;
+            if (!string.IsNullOrWhiteSpace(dto.NationId))
             {
-                return BadRequest(new { message = "กรุณาระบุชื่อผู้ใช้และรหัสผ่าน" });
+                cleanNationId = Regex.Replace(dto.NationId, @"\D", "");
+                if (cleanNationId.Length != 13)
+                {
+                    return BadRequest(new { message = "เลขประจำตัวประชาชนต้องเป็นตัวเลข 13 หลัก" });
+                }
             }
 
-            var cleanUsername = dto.Username.Trim();
-            var cleanEmail = dto.Email?.Trim().ToLower();
+            // Allow Username to be Email or National ID (auto-fill if omitted)
+            var cleanUsername = dto.Username?.Trim();
+            if (string.IsNullOrWhiteSpace(cleanUsername))
+            {
+                cleanUsername = !string.IsNullOrWhiteSpace(cleanEmail) ? cleanEmail : cleanNationId;
+            }
+            if (string.IsNullOrWhiteSpace(cleanUsername))
+            {
+                return BadRequest(new { message = "กรุณาระบุชื่อผู้ใช้งาน อีเมล หรือเลขประจำตัวประชาชน 13 หลัก" });
+            }
+
+            // Auto-detect email or 13-digit National ID from Username if not explicitly filled
+            if (string.IsNullOrWhiteSpace(cleanEmail) && cleanUsername.Contains("@"))
+            {
+                cleanEmail = cleanUsername.ToLower();
+            }
+            if (string.IsNullOrWhiteSpace(cleanNationId))
+            {
+                var digitsFromUsername = Regex.Replace(cleanUsername, @"\D", "");
+                if (digitsFromUsername.Length == 13 && digitsFromUsername == cleanUsername.Replace("-", ""))
+                {
+                    cleanNationId = digitsFromUsername;
+                }
+            }
+
+            // Default Password: if omitted, use last 5 digits of NationId
+            string resolvedPassword;
+            if (!string.IsNullOrWhiteSpace(dto.Password))
+            {
+                resolvedPassword = dto.Password;
+            }
+            else
+            {
+                var defaultPwd = backend.Common.RoleHierarchy.GetDefaultPasswordFromNationId(cleanNationId);
+                if (string.IsNullOrEmpty(defaultPwd))
+                {
+                    return BadRequest(new { message = "กรุณาระบุรหัสผ่าน หรือระบุเลขประจำตัวประชาชน 13 หลักเพื่อให้ระบบกำหนดรหัสผ่านเริ่มต้นเป็นเลข 5 หลักท้าย" });
+                }
+                resolvedPassword = defaultPwd;
+            }
 
             // Check duplicate username
             var existingUsername = await _context.Users.AnyAsync(u => u.Username.ToLower() == cleanUsername.ToLower());
@@ -201,15 +246,8 @@ namespace backend.Controllers
                 }
             }
 
-            string? cleanNationId = null;
-            if (!string.IsNullOrWhiteSpace(dto.NationId))
+            if (!string.IsNullOrWhiteSpace(cleanNationId))
             {
-                cleanNationId = Regex.Replace(dto.NationId, @"\D", "");
-                if (cleanNationId.Length != 13)
-                {
-                    return BadRequest(new { message = "เลขประจำตัวประชาชนต้องเป็นตัวเลข 13 หลัก" });
-                }
-
                 var existingNationId = await _context.Users.AnyAsync(u => u.NationId == cleanNationId);
                 if (existingNationId)
                 {
@@ -230,8 +268,8 @@ namespace backend.Controllers
             var newUser = new User
             {
                 Username = cleanUsername,
-                Email = cleanEmail ?? (dto.Role == "Applicant" ? cleanUsername : null),
-                PasswordHash = dto.Password, // Plain/hash
+                Email = cleanEmail ?? (dto.Role == "Applicant" && cleanUsername.Contains("@") ? cleanUsername.ToLower() : null),
+                PasswordHash = resolvedPassword,
                 Role = dto.Role,
                 AllowedBranchIds = backend.Common.RoleHierarchy.IsBranchScopedRole(dto.Role) ? serializedBranches : serializedBranches,
                 NationId = cleanNationId,

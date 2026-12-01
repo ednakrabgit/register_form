@@ -47,10 +47,11 @@ export default function Login() {
 
         <form onSubmit={handleLogin}>
           <Input 
-            label="ชื่อผู้ใช้งาน" 
+            label="อีเมล หรือ รหัสบัตรประชาชน / ชื่อผู้ใช้งาน" 
             id="username" 
             value={username} 
             onChange={(e) => setUsername(e.target.value)} 
+            placeholder="เช่น user@email.com หรือ เลขบัตร ปชช. 13 หลัก"
             required 
           />
           <Input 
@@ -59,6 +60,7 @@ export default function Login() {
             type="password" 
             value={password} 
             onChange={(e) => setPassword(e.target.value)} 
+            placeholder="ผู้เข้าอบรมเข้าครั้งแรกใช้เลข 5 หลักท้ายบัตร ปชช."
             required 
           />
           

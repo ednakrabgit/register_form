@@ -427,6 +427,88 @@ try
                 }
             }
             context.SaveChanges();
+
+            // Sync default password (last 5 digits of NationId) for never-logged-in Applicants
+            // and backfill any Person records that do not yet have an admin_users account
+            try
+            {
+                var existingUsers = context.Users.ToList();
+                var usedUsernames = existingUsers
+                    .Where(u => !string.IsNullOrWhiteSpace(u.Username))
+                    .Select(u => u.Username.Trim().ToLower())
+                    .ToHashSet();
+                var usedEmails = existingUsers
+                    .Where(u => !string.IsNullOrWhiteSpace(u.Email))
+                    .Select(u => u.Email!.Trim().ToLower())
+                    .ToHashSet();
+                var usedNationIds = existingUsers
+                    .Where(u => !string.IsNullOrWhiteSpace(u.NationId))
+                    .Select(u => u.NationId!.Trim())
+                    .ToHashSet();
+
+                int updatedPwdCount = 0;
+                foreach (var u in existingUsers)
+                {
+                    if (string.Equals(u.Role, "Applicant", StringComparison.OrdinalIgnoreCase) && u.LastLoginAt == null)
+                    {
+                        var defaultPwd = backend.Common.RoleHierarchy.GetDefaultPasswordFromNationId(u.NationId);
+                        if (!string.IsNullOrEmpty(defaultPwd) && u.PasswordHash != defaultPwd)
+                        {
+                            u.PasswordHash = defaultPwd;
+                            updatedPwdCount++;
+                        }
+                    }
+                }
+
+                int createdUsersCount = 0;
+                var allPersons = context.Persons.AsNoTracking().ToList();
+                foreach (var p in allPersons)
+                {
+                    var cleanNid = p.NationId?.Trim();
+                    if (string.IsNullOrWhiteSpace(cleanNid) || usedNationIds.Contains(cleanNid)) continue;
+                    var defaultPwd = backend.Common.RoleHierarchy.GetDefaultPasswordFromNationId(cleanNid);
+                    if (string.IsNullOrEmpty(defaultPwd)) continue;
+
+                    var cleanEmail = p.EmailAlt?.Trim().ToLower();
+                    bool canUseEmail = !string.IsNullOrWhiteSpace(cleanEmail)
+                        && cleanEmail != "-"
+                        && !usedEmails.Contains(cleanEmail)
+                        && !usedUsernames.Contains(cleanEmail);
+
+                    var username = canUseEmail ? cleanEmail! : cleanNid;
+                    if (usedUsernames.Contains(username.ToLower())) continue;
+
+                    context.Users.Add(new backend.Models.User
+                    {
+                        Username = username,
+                        Email = canUseEmail ? cleanEmail : null,
+                        NationId = cleanNid,
+                        PasswordHash = defaultPwd,
+                        Role = "Applicant",
+                        FullName = $"{p.TitleTh}{p.FirstNameTh} {p.LastNameTh}".Trim(),
+                        Phone = p.PhoneOtp?.Trim(),
+                        IsActive = true,
+                        IsEmailVerified = true,
+                        LastLoginAt = null,
+                        CreatedAt = DateTime.UtcNow
+                    });
+
+                    usedNationIds.Add(cleanNid);
+                    usedUsernames.Add(username.ToLower());
+                    if (canUseEmail) usedEmails.Add(cleanEmail!);
+                    createdUsersCount++;
+                }
+
+                if (updatedPwdCount > 0 || createdUsersCount > 0)
+                {
+                    context.SaveChanges();
+                    Serilog.Log.Information("Applicant user sync completed: updated {UpdatedCount} default passwords, backfilled {CreatedCount} accounts from person table", updatedPwdCount, createdUsersCount);
+                }
+            }
+            catch (Exception syncEx)
+            {
+                Serilog.Log.Warning(syncEx, "Failed to sync default Applicant passwords/accounts: {Message}", syncEx.Message);
+            }
         }
         catch (Exception ex)
         {

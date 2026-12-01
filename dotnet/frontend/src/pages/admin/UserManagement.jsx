@@ -1367,15 +1367,14 @@ export default function UserManagement() {
             <form onSubmit={handleUserSubmit} className="space-y-4">
               <div>
                 <span className="block text-xs font-bold text-slate-700 mb-1">
-                  ชื่อผู้ใช้งาน (Username) <span className="text-red-500">*</span>
+                  ชื่อผู้ใช้งาน (Username / Email / เลขบัตร ปชช.)
                 </span>
                 <input
                   type="text"
-                  required
                   disabled={!!currentUser}
                   value={userFormData.username}
                   onChange={(e) => setUserFormData({ ...userFormData, username: e.target.value })}
-                  placeholder="เช่น admin หรือ user@email.com"
+                  placeholder="ระบุอีเมล หรือ เลขบัตร ปชช. 13 หลัก (หากเว้นว่างจะใช้จากอีเมลหรือเลขบัตร)"
                   className="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm disabled:bg-slate-100 disabled:text-slate-500"
                 />
               </div>
@@ -1394,16 +1393,21 @@ export default function UserManagement() {
               {!currentUser && (
                 <div>
                   <span className="block text-xs font-bold text-slate-700 mb-1">
-                    รหัสผ่าน (Password) <span className="text-red-500">*</span>
+                    รหัสผ่าน (Password) {String(userFormData.nationId || '').replace(/\D/g, '').length === 13 ? <span className="text-teal-700 font-normal">(เว้นว่างได้)</span> : <span className="text-red-500">*</span>}
                   </span>
                   <input
                     type="password"
-                    required
+                    required={String(userFormData.nationId || '').replace(/\D/g, '').length !== 13}
                     value={userFormData.password}
                     onChange={(e) => setUserFormData({ ...userFormData, password: e.target.value })}
-                    placeholder="อย่างน้อย 6 ตัวอักษร"
+                    placeholder="หากเว้นว่าง จะใช้เลข 5 หลักท้ายของบัตรประชาชนเป็นรหัสผ่านเริ่มต้น"
                     className="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm"
                   />
+                  {!userFormData.password && String(userFormData.nationId || '').replace(/\D/g, '').length === 13 && (
+                    <p className="text-[11px] text-teal-700 mt-1 font-medium">
+                      รหัสผ่านเริ่มต้นอัตโนมัติ: <span className="font-mono font-bold">{String(userFormData.nationId).replace(/\D/g, '').slice(-5)}</span> (5 หลักท้ายบัตรประชาชน)
+                    </p>
+                  )}
                 </div>
               )}
 

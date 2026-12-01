@@ -66,13 +66,13 @@ namespace backend.Controllers
 
         {
 
-            public string Email { get; set; } = null!;
+            public string? Email { get; set; }
 
-            public string Password { get; set; } = null!;
+            public string? Password { get; set; }
 
             public string NationId { get; set; } = null!;
 
-            public string FullName { get; set; } = null!;
+            public string? FullName { get; set; }
 
             public string? Phone { get; set; }
 
@@ -178,11 +178,27 @@ namespace backend.Controllers
 
 
 
-                // Pick the candidate matching the password (handles shared emails)
+                // Pick the candidate matching the password (handles shared emails & never-logged-in Applicant default password)
 
-                user = candidates.FirstOrDefault(u => u.PasswordHash == request.Password) 
-
+                user = candidates.FirstOrDefault(u => u.PasswordHash == request.Password)
+                       ?? candidates.FirstOrDefault(u =>
+                            string.Equals(u.Role, "Applicant", StringComparison.OrdinalIgnoreCase) &&
+                            u.LastLoginAt == null &&
+                            backend.Common.RoleHierarchy.GetDefaultPasswordFromNationId(u.NationId) == request.Password)
                        ?? candidates.FirstOrDefault();
+
+                // Enforce default password = last 5 digits of NationId for Applicant who has never logged in
+                if (user != null &&
+                    string.Equals(user.Role, "Applicant", StringComparison.OrdinalIgnoreCase) &&
+                    user.LastLoginAt == null)
+                {
+                    var defaultLast5 = backend.Common.RoleHierarchy.GetDefaultPasswordFromNationId(user.NationId);
+                    if (!string.IsNullOrEmpty(defaultLast5) &&
+                        (string.IsNullOrWhiteSpace(user.PasswordHash) || request.Password == defaultLast5))
+                    {
+                        user.PasswordHash = defaultLast5;
+                    }
+                }
 
             }
 
@@ -230,17 +246,20 @@ namespace backend.Controllers
 
                         {
 
-                            var autoEmail = person.EmailAlt?.Trim();
+                            var autoEmail = person.EmailAlt?.Trim().ToLower();
+                            var cleanPid = person.NationId.Trim();
+                            var emailTaken = !string.IsNullOrWhiteSpace(autoEmail) && await _context.Users.AnyAsync(u =>
+                                u.Username.ToLower() == autoEmail || (u.Email != null && u.Email.ToLower() == autoEmail));
 
                             var autoUser = new Models.User
 
                             {
 
-                                Username = !string.IsNullOrWhiteSpace(autoEmail) ? autoEmail.ToLower() : person.NationId.Trim(),
+                                Username = (!string.IsNullOrWhiteSpace(autoEmail) && !emailTaken) ? autoEmail : cleanPid,
 
-                                Email = autoEmail,
+                                Email = (!string.IsNullOrWhiteSpace(autoEmail) && !emailTaken) ? autoEmail : null,
 
-                                NationId = person.NationId.Trim(),
+                                NationId = cleanPid,
 
                                 PasswordHash = expectedPwd,
 
@@ -251,6 +270,8 @@ namespace backend.Controllers
                                 Role = "Applicant",
 
                                 IsActive = true,
+
+                                IsEmailVerified = true,
 
                                 CreatedAt = DateTime.UtcNow
 
@@ -505,11 +526,11 @@ namespace backend.Controllers
 
         {
 
-            if (string.IsNullOrWhiteSpace(request.Email) || string.IsNullOrWhiteSpace(request.Password) || string.IsNullOrWhiteSpace(request.NationId))
+            if (string.IsNullOrWhiteSpace(request.NationId))
 
             {
 
-                return BadRequest(new { message = "กรุณากรอกข้อมูลที่จำเป็นให้ครบถ้วน (อีเมล, รหัสผ่าน, เลขบัตรประชาชน)" });
+                return BadRequest(new { message = "กรุณากรอกเลขประจำตัวประชาชน 13 หลัก" });
 
             }
 
@@ -529,27 +550,34 @@ namespace backend.Controllers
 
 
 
-            var cleanEmail = request.Email.Trim().ToLower();
+            var cleanEmail = request.Email?.Trim().ToLower();
+            var hasCustomPassword = !string.IsNullOrWhiteSpace(request.Password);
+            var resolvedPassword = hasCustomPassword
+                ? request.Password!.Trim()
+                : backend.Common.RoleHierarchy.GetDefaultPasswordFromNationId(cleanNationId)!;
 
 
 
-            // Check if Email already exists
+            // Check if Email already exists (if provided)
 
-            var existingUser = await _context.Users.AnyAsync(u => u.Username.ToLower() == cleanEmail || (u.Email != null && u.Email.ToLower() == cleanEmail));
-
-            if (existingUser)
-
+            if (!string.IsNullOrWhiteSpace(cleanEmail))
             {
+                var existingUser = await _context.Users.AnyAsync(u => u.Username.ToLower() == cleanEmail || (u.Email != null && u.Email.ToLower() == cleanEmail));
 
-                return BadRequest(new { message = "อีเมลนี้ถูกใช้งานในระบบแล้ว กรุณาเข้าสู่ระบบหรือใช้อีเมลอื่น" });
+                if (existingUser)
 
+                {
+
+                    return BadRequest(new { message = "อีเมลนี้ถูกใช้งานในระบบแล้ว กรุณาเข้าสู่ระบบหรือใช้อีเมลอื่น" });
+
+                }
             }
 
 
 
             // Check if NationId already registered as an applicant
 
-            var existingNationId = await _context.Users.AnyAsync(u => u.NationId == cleanNationId);
+            var existingNationId = await _context.Users.AnyAsync(u => u.NationId == cleanNationId || u.Username == cleanNationId);
 
             if (existingNationId)
 
@@ -565,23 +593,25 @@ namespace backend.Controllers
 
             {
 
-                Username = cleanEmail,
+                Username = !string.IsNullOrWhiteSpace(cleanEmail) ? cleanEmail : cleanNationId,
 
-                Email = cleanEmail,
+                Email = !string.IsNullOrWhiteSpace(cleanEmail) ? cleanEmail : null,
 
-                PasswordHash = request.Password, // Can use BCrypt in production
+                PasswordHash = resolvedPassword,
 
                 Role = "Applicant",
 
                 NationId = cleanNationId,
 
-                FullName = request.FullName?.Trim() ?? cleanEmail,
+                FullName = !string.IsNullOrWhiteSpace(request.FullName) ? request.FullName.Trim() : (!string.IsNullOrWhiteSpace(cleanEmail) ? cleanEmail : cleanNationId),
 
                 Phone = request.Phone?.Trim(),
 
                 IsActive = true,
 
                 IsEmailVerified = true,
+
+                LastLoginAt = hasCustomPassword ? DateTime.UtcNow : null,
 
                 CreatedAt = DateTime.UtcNow
 
