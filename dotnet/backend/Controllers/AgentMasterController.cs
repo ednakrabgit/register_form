@@ -101,6 +101,20 @@ namespace backend.Controllers
             
             existing.Name = branch.Name;
             existing.RegionId = branch.RegionId;
+            existing.BranchCode = branch.BranchCode;
+            existing.DepartmentName = branch.DepartmentName;
+            existing.WorkGroup = branch.WorkGroup;
+            existing.HouseNo = branch.HouseNo;
+            existing.BuildingName = branch.BuildingName;
+            existing.Soi = branch.Soi;
+            existing.Road = branch.Road;
+            existing.Village = branch.Village;
+            existing.SubDistrict = branch.SubDistrict;
+            existing.District = branch.District;
+            existing.Province = branch.Province;
+            existing.Postcode = branch.Postcode;
+            existing.Phone = branch.Phone;
+            existing.Fax = branch.Fax;
             existing.IsActiveBackend = branch.IsActiveBackend;
             existing.IsActiveFrontend = branch.IsActiveFrontend;
             existing.StartActiveDatetime = branch.StartActiveDatetime;

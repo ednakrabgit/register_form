@@ -320,6 +320,63 @@ try
             Serilog.Log.Warning(ex, "Failed to ensure AllowedBranchIds column on admin_users: {Message}", ex.Message);
         }
 
+        // Ensure extended address & contact columns exist on mst_agent_branches (SQLite & SQL Server)
+        try
+        {
+            var branchCols = new (string Name, string SqlServerType)[]
+            {
+                ("branch_code", "NVARCHAR(50)"),
+                ("department_name", "NVARCHAR(255)"),
+                ("work_group", "NVARCHAR(255)"),
+                ("house_no", "NVARCHAR(100)"),
+                ("building_name", "NVARCHAR(255)"),
+                ("soi", "NVARCHAR(150)"),
+                ("road", "NVARCHAR(200)"),
+                ("village", "NVARCHAR(150)"),
+                ("sub_district", "NVARCHAR(150)"),
+                ("district", "NVARCHAR(150)"),
+                ("province", "NVARCHAR(150)"),
+                ("postcode", "NVARCHAR(20)"),
+                ("phone", "NVARCHAR(100)"),
+                ("fax", "NVARCHAR(100)")
+            };
+
+            if (context.Database.IsSqlite())
+            {
+                using var cmd = context.Database.GetDbConnection().CreateCommand();
+                cmd.CommandText = "PRAGMA table_info(mst_agent_branches);";
+                if (cmd.Connection!.State != System.Data.ConnectionState.Open) cmd.Connection.Open();
+                var existingCols = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                using (var reader = cmd.ExecuteReader())
+                {
+                    while (reader.Read()) existingCols.Add(reader.GetString(1));
+                }
+                foreach (var (colName, _) in branchCols)
+                {
+                    if (!existingCols.Contains(colName))
+                    {
+                        context.Database.ExecuteSqlRaw($"ALTER TABLE mst_agent_branches ADD COLUMN {colName} TEXT NULL;");
+                    }
+                }
+            }
+            else
+            {
+                foreach (var (colName, sqlType) in branchCols)
+                {
+                    context.Database.ExecuteSqlRaw($@"
+                        IF OBJECT_ID('mst_agent_branches', 'U') IS NOT NULL AND COL_LENGTH('mst_agent_branches', '{colName}') IS NULL
+                        BEGIN
+                            ALTER TABLE mst_agent_branches ADD {colName} {sqlType} NULL;
+                        END
+                    ");
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            Serilog.Log.Warning(ex, "Failed to ensure extended columns on mst_agent_branches: {Message}", ex.Message);
+        }
+
         // Auto-seed and synchronize admin_roles, admin_menus & admin_role_permissions across all environments
         try
         {

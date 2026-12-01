@@ -348,6 +348,62 @@ namespace backend.Models
         [Column("region_id")]
         public int RegionId { get; set; }
 
+        [Column("branch_code")]
+        [MaxLength(50)]
+        public string? BranchCode { get; set; }
+
+        [Column("department_name")]
+        [MaxLength(255)]
+        public string? DepartmentName { get; set; }
+
+        [Column("work_group")]
+        [MaxLength(255)]
+        public string? WorkGroup { get; set; }
+
+        [Column("house_no")]
+        [MaxLength(100)]
+        public string? HouseNo { get; set; }
+
+        [Column("building_name")]
+        [MaxLength(255)]
+        public string? BuildingName { get; set; }
+
+        [Column("soi")]
+        [MaxLength(150)]
+        public string? Soi { get; set; }
+
+        [Column("road")]
+        [MaxLength(200)]
+        public string? Road { get; set; }
+
+        [Column("village")]
+        [MaxLength(150)]
+        public string? Village { get; set; }
+
+        [Column("sub_district")]
+        [MaxLength(150)]
+        public string? SubDistrict { get; set; }
+
+        [Column("district")]
+        [MaxLength(150)]
+        public string? District { get; set; }
+
+        [Column("province")]
+        [MaxLength(150)]
+        public string? Province { get; set; }
+
+        [Column("postcode")]
+        [MaxLength(20)]
+        public string? Postcode { get; set; }
+
+        [Column("phone")]
+        [MaxLength(100)]
+        public string? Phone { get; set; }
+
+        [Column("fax")]
+        [MaxLength(100)]
+        public string? Fax { get; set; }
+
         [Column("is_active_backend")]
         public bool IsActiveBackend { get; set; } = true;
 
