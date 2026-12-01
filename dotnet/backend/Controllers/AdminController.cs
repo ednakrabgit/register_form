@@ -1417,13 +1417,42 @@ namespace backend.Controllers
                 }
             }
 
-            // Trainings (5y)
+            // Trainings (5y) — deduplicate submitted selections AND always preserve passed Renew 4+ stamps
             context.PersonTrainings5y.RemoveRange(p.Trainings);
+            var kept5yIds = new HashSet<int>();
             if (updatedPerson.Trainings != null) {
                 foreach(var t in updatedPerson.Trainings) {
-                    t.Id = 0;
-                    t.NationId = nationId;
-                    p.Trainings.Add(t);
+                    if (t.CourseId.HasValue && kept5yIds.Add(t.CourseId.Value)) {
+                        t.Id = 0;
+                        t.NationId = nationId;
+                        p.Trainings.Add(t);
+                    }
+                }
+            }
+
+            var personStamps = await context.TrainingResults
+                .AsNoTracking()
+                .Where(tr => tr.NationId == nationId)
+                .ToListAsync();
+            if (personStamps.Any(tr => IsTrainingPassed(tr.TrainingStatus)))
+            {
+                var allRenewCoursesFor5y = await context.RenewCourses.AsNoTracking().ToListAsync();
+                var allCurriculumsFor5y = await context.CourseCurriculums.AsNoTracking().ToListAsync();
+                foreach (var tr in personStamps.Where(tr => IsTrainingPassed(tr.TrainingStatus)))
+                {
+                    var matchedIds = backend.Services.TrainingImportService.MatchRenewCourseIds(
+                        tr.TrainingCourseCode, tr.SubjectNames, tr.TrainingCourseName, allRenewCoursesFor5y, allCurriculumsFor5y);
+                    foreach (var cid in matchedIds)
+                    {
+                        if (kept5yIds.Add(cid))
+                        {
+                            p.Trainings.Add(new PersonTraining5y
+                            {
+                                NationId = nationId,
+                                CourseId = cid
+                            });
+                        }
+                    }
                 }
             }
 

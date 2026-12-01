@@ -210,7 +210,8 @@ export default function Tab5Course() {
                   value={course.id?.toString()}
                   checked={formData.courseType === course.id?.toString()}
                   onChange={() => {
-                    updateData({ courseType: course.id?.toString(), trainingDate: '', previousCourses: [], selectedSubjects: [] });
+                    const stampedKeep = Array.isArray(formData.stampedPreviousCourses) ? formData.stampedPreviousCourses : [];
+                    updateData({ courseType: course.id?.toString(), trainingDate: '', previousCourses: stampedKeep, selectedSubjects: [] });
                     if (errors.courseType) setErrors(prev => ({ ...prev, courseType: '' }));
                   }}
                 />
@@ -229,35 +230,42 @@ export default function Tab5Course() {
               <span className="text-error text-sm font-normal">* สำคัญ * : เพื่อท่านจะต้องไม่อบรมวิชาที่เคยเข้าอบรมซ้ำอีก ตามข้อกำหนดของ สำนักงาน คปภ.</span>
             </span>
             <div className="p-4 border border-border rounded-md bg-gray-50 flex flex-col gap-3 mb-6">
-              {renewCourseCheckboxes.map((course, idx) => (
-                <label key={idx} className="flex items-start gap-3 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    name="previousCourses"
-                    className="mt-1 w-4 h-4 accent-primary cursor-pointer"
-                    value={course.id}
-                    checked={(formData.previousCourses || []).some(val => {
-                      const strVal = val.toString().trim();
-                      if (strVal === course.id.toString()) return true;
-                      if (course.name === strVal) return true;
-                      // Only do substring match if it's NOT a numeric ID
-                      if (!/^\d+$/.test(strVal) && course.name.includes(strVal)) return true;
-                      return false;
-                    })}
-                    onChange={(e) => {
-                      const isChecked = e.target.checked;
-                      handleCheckboxChange('previousCourses', course.id, isChecked);
-                      // Reset selectedSubjects if they overlap?
-                      // The overlap check in the old logic relied on names. For IDs, we check if they are the same ID (if they match).
-                      // However, previousCourses (renewCourse) and selectedSubjects (renewOtherOptions) might not share the same ID space.
-                      // Wait, renewOtherOptions has `course.id` which is `id` of `PersonTraining5y`? No, renewOtherOptions are from `renew-other-courses` which are `MstRenewOther` IDs.
-                      // The old logic disabled selectedSubjects if `course.includes(prev)`. Since they are IDs, this might be tricky if the IDs don't match.
-                      // We will let the next block handle it based on names for disable logic.
-                    }}
-                  />
-                  <span className="text-sm">{course.name}</span>
-                </label>
-              ))}
+              {renewCourseCheckboxes.map((course, idx) => {
+                const isStamped = (formData.stampedPreviousCourses || []).some(val => val.toString().trim() === course.id.toString());
+                const isChecked = isStamped || (formData.previousCourses || []).some(val => {
+                  const strVal = val.toString().trim();
+                  if (strVal === course.id.toString()) return true;
+                  if (course.name === strVal) return true;
+                  // Only do substring match if it's NOT a numeric ID
+                  if (!/^\d+$/.test(strVal) && course.name.includes(strVal)) return true;
+                  return false;
+                });
+                return (
+                  <label key={idx} className={`flex items-start gap-3 p-2 rounded-md border transition-colors ${isStamped ? 'bg-emerald-50/80 border-emerald-300 cursor-default' : 'border-transparent cursor-pointer'}`}>
+                    <input
+                      type="checkbox"
+                      name="previousCourses"
+                      className={`mt-1 w-4 h-4 ${isStamped ? 'accent-emerald-600' : 'accent-primary cursor-pointer'}`}
+                      value={course.id}
+                      checked={isChecked}
+                      disabled={isStamped}
+                      onChange={(e) => {
+                        if (isStamped) return;
+                        const isCheckedNow = e.target.checked;
+                        handleCheckboxChange('previousCourses', course.id, isCheckedNow);
+                      }}
+                    />
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className={`text-sm ${isStamped ? 'font-semibold text-emerald-950' : ''}`}>{course.name}</span>
+                      {isStamped && (
+                        <span className="text-[11px] bg-emerald-100 text-emerald-800 font-bold px-2 py-0.5 rounded-full border border-emerald-300">
+                          ✓ ผ่านการอบรมแล้ว (Stamp ผล)
+                        </span>
+                      )}
+                    </div>
+                  </label>
+                );
+              })}
             </div>
 
             <label className="block mb-3 font-medium text-primary text-lg">{selectedCourseObj.courseName} <span className="text-red-500 font-bold">*</span></label>

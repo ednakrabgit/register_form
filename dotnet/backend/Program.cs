@@ -509,6 +509,25 @@ try
             {
                 Serilog.Log.Warning(syncEx, "Failed to sync default Applicant passwords/accounts: {Message}", syncEx.Message);
             }
+
+            // Sync all passed Renew 4+ stamped training results into persontraining5y & register.past_training_5y
+            try
+            {
+                var stampSync = backend.Services.TrainingImportService
+                    .SyncAllPassedStampsToPersonTraining5yAsync(context)
+                    .GetAwaiter()
+                    .GetResult();
+                if (stampSync.Inserted5y > 0 || stampSync.UpdatedRegisters > 0)
+                {
+                    Serilog.Log.Information(
+                        "Training 5y stamp sync completed: inserted {Inserted5y} persontraining5y rows, updated {UpdatedRegisters} register rows across {AffectedPersons} persons",
+                        stampSync.Inserted5y, stampSync.UpdatedRegisters, stampSync.AffectedPersons);
+                }
+            }
+            catch (Exception stampSyncEx)
+            {
+                Serilog.Log.Warning(stampSyncEx, "Failed to sync passed training stamps into persontraining5y: {Message}", stampSyncEx.Message);
+            }
         }
         catch (Exception ex)
         {

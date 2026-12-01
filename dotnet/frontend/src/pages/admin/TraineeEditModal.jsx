@@ -4,29 +4,55 @@ import Select from 'react-select';
 import ThaiDatePicker from '../../components/ThaiDatePicker';
 import { useAuth } from '../../context/AuthContext';
 
-// Helper: Check if training result matches a specific subject
+// Helper: Check if training result status is truly passed (mirrors TrainingImportService.IsTrainingPassed)
+const isTrainingStatusPassed = (status) => {
+  if (!status) return false;
+  const s = status.trim().toLowerCase();
+  if (s.startsWith('ไม่ผ่าน') || s.startsWith('ไม่สำเร็จ') || s === 'failed' || s === 'fail') return false;
+  if (s.includes('1/2') || s.includes('0 วิชา')) return false;
+  return s.includes('ครบทุกวิชา') || s === 'ผ่าน' || s.startsWith('อนุมัติ') || s === 'passed' || s === 'pass' || s === 'approved' || s === 'สำเร็จ';
+};
+
+// Helper: Check if training result belongs to Renew 4+ (excludes Basic / Renew 1-3)
+const isRenew4TrainingResult = (tr) => {
+  const code = (tr?.trainingCourseCode || '').trim();
+  const name = (tr?.trainingCourseName || '').trim();
+  if (/^(ตว|นว|ตนว)[0-3]/i.test(code) || /^[AB][0-3]/i.test(code) || /(^|[_\s])(ตว|นว)\.[0-3]/i.test(name)) {
+    return false;
+  }
+  if (code && (code.includes('464') || /^(ตนว4|ตว4|นว4|A4|B4)/i.test(code))) return true;
+  if (name && (name.includes('ตนว.4') || name.includes('นว.4') || name.includes('ตว.4') || name.includes('ต่อ 4') || name.includes('ต่ออายุครั้งที่ 4') || name.includes('_4_') || name.includes('.4_'))) return true;
+  return !name.includes('ขอรับ') && !name.includes('ครั้งที่ 1') && !name.includes('ครั้งที่ 2') && !name.includes('ครั้งที่ 3');
+};
+
+const normalizeCompact = (text) => (text || '').replace(/\s+/g, '').toLowerCase();
+
+// Helper: Check if training result matches a specific Renew 4+ subject (supports all 36 OIC courses)
 const isSubjectMatch = (tr, courseName) => {
   if (!tr || !courseName) return false;
-  const isPassed = tr.trainingStatus && (tr.trainingStatus.includes('ผ่าน') || tr.trainingStatus.includes('อนุมัติ'));
-  if (!isPassed) return false;
+  if (!isTrainingStatusPassed(tr.trainingStatus)) return false;
+  if (!isRenew4TrainingResult(tr)) return false;
+
   const sText = `${tr.subjectNames || ''} ${tr.trainingCourseName || ''} ${tr.trainingCourseCode || ''}`;
+  const sCompact = normalizeCompact(sText);
+  const cCompact = normalizeCompact(courseName);
+
   return sText.includes(courseName) ||
+    (cCompact && sCompact.includes(cCompact)) ||
     (courseName === 'การกำกับดูแลบริษัทประกันภัยตามระดับความเสี่ยง' && sText.includes('ระดับความเสี่ยง')) ||
     (courseName === 'การจัดการสินไหมทดแทน Non-Motor' && (sText.toLowerCase().includes('non-motor') || sText.toLowerCase().includes('nonmotor'))) ||
     (courseName === 'การประกันภัยความเสี่ยงภัยทรัพย์สิน' && sText.includes('ความเสี่ยงภัยทรัพย์สิน')) ||
-    (courseName.includes('ทรัพย์สิน') && sText.includes('ทรัพย์สิน')) ||
     (courseName === 'การวางแผนเพื่อวัยเกษียณ' && sText.includes('วัยเกษียณ')) ||
-    (courseName === 'การวางแผนภาษีสำหรับตัวแทนและนายหน้าประกันภัย' && sText.includes('การวางแผนภาษี')) ||
+    (courseName.includes('การวางแผนภาษีสำหรับตัวแทนและนายหน้า') && sText.includes('การวางแผนภาษี')) ||
     (courseName === 'การประกันภัยต่อ' && sText.includes('การประกันภัยต่อ')) ||
     (courseName === 'จรรยาบรรณและศีลธรรมของตัวแทน/นายหน้าประกันภัย' && sText.includes('จรรยาบรรณและศีลธรรม')) ||
-    (courseName === 'พระราชบัญญัติจราจรทางบก พ.ศ.2522 (แก้ไขเพิ่มเติม 2562)และการพิจารณาคดีแพ่ง/คดีอาญา จากเหตุที่เกิดจากอุบัติเหตุจราจร' && sText.includes('จราจร')) ||
-    (courseName.includes('จราจร') && sText.includes('จราจร')) ||
+    (courseName.includes('จราจรทางบก') && sText.includes('จราจร')) ||
     (courseName === 'พระราชบัญญัติคุ้มครองข้อมูลส่วนบุคคล' && (sText.includes('คุ้มครองข้อมูลส่วนบุคคล') || sText.toLowerCase().includes('pdpa'))) ||
     (courseName === 'เสนอขายถูกหลักประกันภัยเติบโต' && sText.includes('เสนอขายถูกหลัก')) ||
     (courseName === 'กฎหมายว่าด้วยการป้องกันและปราบปรามการฟอกเงินและต่อต้านการสนับสนุนทางการเงินแก่การก่อการร้าย' && sText.includes('ฟอกเงิน')) ||
     (courseName === 'กรมธรรม์ประกันภัยรถยนต์ไฟฟ้ารวมการคุ้มครองผู้ประสบภัยจากรถ' && sText.includes('รถยนต์ไฟฟ้า')) ||
     (courseName === 'พ.ร.บ.การทวงถามหนี้' && sText.includes('ทวงถามหนี้')) ||
-    (courseName === 'ความเสี่ยงต่อความรับผิดในฐานะตัวแทน/นายหน้าประกันภัย' && sText.includes('ความรับผิดในฐานะตัวแทน')) ||
+    (courseName.includes('ความเสี่ยงต่อความรับผิดในฐานะตัวแทน/นายหน้า') && sText.includes('ความรับผิดในฐานะตัวแทน')) ||
     (courseName === 'การตลาดยุคใหม่' && sText.includes('การตลาดยุคใหม่')) ||
     (courseName === 'รู้จักประกันภัยสุขภาพ' && sText.includes('ประกันภัยสุขภาพ')) ||
     (courseName === 'การพิจารณารับประกันภัยรถยนต์' && sText.includes('รับประกันภัยรถยนต์'));
@@ -1752,8 +1778,11 @@ export default function TraineeEditModal({ nationId, isReadOnly = false, onClose
                                   type="checkbox"
                                   className="mt-1 w-4 h-4 accent-emerald-600 rounded"
                                   checked={isChecked}
-                                  disabled={effectiveReadOnly}
-                                  onChange={(e) => handleTrainingChange(course.id, e.target.checked)}
+                                  disabled={effectiveReadOnly || isPassedFromStamp}
+                                  onChange={(e) => {
+                                    if (isPassedFromStamp) return;
+                                    handleTrainingChange(course.id, e.target.checked);
+                                  }}
                                 />
                                 <div className="flex-1 min-w-0">
                                   <div className="flex items-center justify-between gap-1 flex-wrap">

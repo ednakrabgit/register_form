@@ -200,5 +200,27 @@ namespace backend.Controllers
 
             return Ok(new { message = "ซิงค์ข้อมูลเรียบร้อยแล้ว", person });
         }
+
+        /// <summary>
+        /// ซิงค์วิชาที่ผ่านการ Stamp แล้วทั้งหมดจาก trn_training_result ไปยัง persontraining5y และ register.past_training_5y
+        /// </summary>
+        [HttpPost("sync-5y")]
+        public async Task<IActionResult> SyncAllPassedStampsTo5y()
+        {
+            var callerRole = backend.Common.RoleHierarchy.GetCallerRole(HttpContext);
+            if (backend.Common.RoleHierarchy.IsViewerOnlyRole(callerRole) || string.Equals(callerRole, "Applicant", StringComparison.OrdinalIgnoreCase))
+                return StatusCode(403, new { message = "ไม่มีสิทธิ์ดำเนินการซิงค์ข้อมูล" });
+
+            var (inserted5y, updatedRegisters, affectedPersons) =
+                await TrainingImportService.SyncAllPassedStampsToPersonTraining5yAsync(_context);
+
+            return Ok(new
+            {
+                message = "ซิงค์วิชาที่ผ่านการอบรมเข้าประวัติ 5 ปีเรียบร้อยแล้ว",
+                inserted5y,
+                updatedRegisters,
+                affectedPersons
+            });
+        }
     }
 }

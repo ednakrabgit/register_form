@@ -47,6 +47,7 @@ namespace backend.Controllers
                 .Include(p => p.Affiliations)
                 .Include(p => p.Courses)
                 .Include(p => p.Trainings)
+                .Include(p => p.TrainingResults)
                 .Include(p => p.Others)
                     .ThenInclude(o => o.SalesAreas)
                 .Include(p => p.Others)
@@ -156,6 +157,29 @@ namespace backend.Controllers
 
             var resolvedTitleName = GetTitleName(rawTitle);
 
+            // Compute officially stamped passed Renew 4+ courses (even if person has not yet submitted a registration)
+            var stamped5yIds = new HashSet<int>();
+            var rawStamps = person?.TrainingResults?.ToList()
+                ?? await _context.TrainingResults.AsNoTracking().Where(t => t.NationId == cleanNationId).ToListAsync();
+            if (rawStamps.Any(t => backend.Services.TrainingImportService.IsTrainingPassed(t.TrainingStatus)))
+            {
+                var allRenewCourses = await _context.RenewCourses.AsNoTracking().ToListAsync();
+                var allCurriculums = await _context.CourseCurriculums.AsNoTracking().ToListAsync();
+                foreach (var tr in rawStamps.Where(t => backend.Services.TrainingImportService.IsTrainingPassed(t.TrainingStatus)))
+                {
+                    var matched = backend.Services.TrainingImportService.MatchRenewCourseIds(
+                        tr.TrainingCourseCode, tr.SubjectNames, tr.TrainingCourseName, allRenewCourses, allCurriculums);
+                    foreach (var cid in matched) stamped5yIds.Add(cid);
+                }
+            }
+
+            var prevCourseSet = new HashSet<string>(
+                (person?.Trainings != null && person.Trainings.Any(t => t.CourseId != null))
+                    ? person.Trainings.Where(t => t.CourseId != null).Select(t => t.CourseId!.Value.ToString())
+                    : (GetStrList("previousCourses") ?? new List<string>()));
+            foreach (var cid in stamped5yIds) prevCourseSet.Add(cid.ToString());
+            var stampedPreviousCoursesList = stamped5yIds.OrderBy(x => x).Select(x => x.ToString()).ToList();
+
             var flatData = new
             {
                 nationalId = person?.NationId ?? cleanNationId,
@@ -223,7 +247,8 @@ namespace backend.Controllers
                 courseType = (person?.Courses != null ? (person.Courses.FirstOrDefault(c => c.CourseId != null && c.CourseId != 9 && c.CourseId != 10)?.CourseId?.ToString() ?? person.Courses.FirstOrDefault(c => c.CourseId == 9 || c.CourseId == 10)?.CourseId?.ToString()) : null) ?? GetStr("courseType"),
                 trainingDate = person?.Courses?.FirstOrDefault(c => c.CourseDateId != null)?.CourseDateId?.ToString() ?? GetStr("trainingDate"),
                 selectedSubjects = (person?.Courses != null && person.Courses.Any(c => c.RenewOtherId != null)) ? person.Courses.Where(c => c.RenewOtherId != null).Select(c => c.RenewOtherId?.ToString() ?? "").Where(s => !string.IsNullOrEmpty(s)).ToList() : (GetStrList("selectedSubjects") ?? new List<string>()),
-                previousCourses = (person?.Trainings != null && person.Trainings.Any(t => t.CourseId != null)) ? person.Trainings.Where(t => t.CourseId != null).Select(t => t.CourseId?.ToString() ?? "").Where(s => !string.IsNullOrEmpty(s)).ToList() : (GetStrList("previousCourses") ?? new List<string>()),
+                previousCourses = prevCourseSet.ToList(),
+                stampedPreviousCourses = stampedPreviousCoursesList,
 
                 // Other
                 insuranceExperienceYears = other?.InsuranceExperienceYears?.ToString() ?? GetStr("insuranceExperienceYears"),

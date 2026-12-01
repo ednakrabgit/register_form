@@ -85,47 +85,122 @@ namespace backend.Services
             return s.Contains("ครบทุกวิชา") || s == "ผ่าน" || s.StartsWith("อนุมัติ") || s == "passed" || s == "pass" || s == "approved" || s == "สำเร็จ";
         }
 
-        public static HashSet<int> MatchRenewCourseIds(string? subjectCode, string? subjectName, string? courseName, List<MstRenewCourse> allCourses, List<MstCourseCurriculum> allCurriculums)
+        private static string NormalizeCompact(string? text)
         {
-            var matched = new HashSet<int>();
-            var sText = $"{subjectName} {courseName} {subjectCode}".Trim();
-            if (string.IsNullOrWhiteSpace(sText)) return matched;
+            if (string.IsNullOrWhiteSpace(text)) return string.Empty;
+            return Regex.Replace(text, @"\s+", "").ToLowerInvariant();
+        }
 
-            // 1. Direct Name Match with MstRenewCourse
-            foreach (var c in allCourses)
+        /// <summary>
+        /// Returns true if the training record belongs to Renew 4+ (ต่ออายุครั้งที่ 4 เป็นต้นไป)
+        /// and NOT a basic/new/renew 1-3 course (e.g. ตว0..3, นว0..3).
+        /// </summary>
+        public static bool IsRenew4Course(string? courseCode, string? courseName, List<MstCourseCurriculum>? allCurriculums = null)
+        {
+            var code = (courseCode ?? "").Trim();
+            var name = (courseName ?? "").Trim();
+
+            // Explicitly exclude basic / renew 1-3 codes (ตว0..3, นว0..3, B0..B3, A0..A3)
+            if (Regex.IsMatch(code, @"^(ตว|นว|ตนว)[0-3]", RegexOptions.IgnoreCase) ||
+                Regex.IsMatch(code, @"^[AB][0-3]", RegexOptions.IgnoreCase) ||
+                Regex.IsMatch(name, @"(^|[_\s])(ตว|นว)\.[0-3]", RegexOptions.IgnoreCase))
             {
-                if (!string.IsNullOrEmpty(c.Name) && sText.Contains(c.Name))
+                return false;
+            }
+
+            if (!string.IsNullOrEmpty(code) &&
+                (code.Contains("464", StringComparison.OrdinalIgnoreCase) ||
+                 code.StartsWith("ตนว4", StringComparison.OrdinalIgnoreCase) ||
+                 code.StartsWith("ตว4", StringComparison.OrdinalIgnoreCase) ||
+                 code.StartsWith("นว4", StringComparison.OrdinalIgnoreCase) ||
+                 code.StartsWith("A4", StringComparison.OrdinalIgnoreCase) ||
+                 code.StartsWith("B4", StringComparison.OrdinalIgnoreCase)))
+            {
+                return true;
+            }
+
+            if (!string.IsNullOrEmpty(name) &&
+                (name.Contains("ตนว.4") || name.Contains("นว.4") || name.Contains("ตว.4") ||
+                 name.Contains("ต่อ 4") || name.Contains("ต่ออายุครั้งที่ 4") ||
+                 name.Contains("_4_") || name.Contains(".4_")))
+            {
+                return true;
+            }
+
+            if (allCurriculums != null && !string.IsNullOrEmpty(code))
+            {
+                var cur = allCurriculums.FirstOrDefault(c =>
+                    (!string.IsNullOrEmpty(c.TrainingCourseCode) && string.Equals(c.TrainingCourseCode.Trim(), code, StringComparison.OrdinalIgnoreCase)) ||
+                    (!string.IsNullOrEmpty(c.CurriculumCode) && string.Equals(c.CurriculumCode.Trim(), code, StringComparison.OrdinalIgnoreCase)));
+                if (cur != null)
                 {
-                    matched.Add(c.Id);
+                    return string.Equals(cur.CourseType, "renew", StringComparison.OrdinalIgnoreCase);
                 }
             }
 
-            // 2. High-accuracy Thai keyword & variation matching for Renew 4 subjects
-            var lowerText = sText.ToLower();
+            // If neither code nor name identifies basic vs renew4 (e.g. subject-only lookup), allow matching unless it looks like a basic syllabus
+            if (string.IsNullOrEmpty(code) && string.IsNullOrEmpty(name))
+            {
+                return true;
+            }
+
+            return !name.Contains("ขอรับ") && !name.Contains("ครั้งที่ 1") && !name.Contains("ครั้งที่ 2") && !name.Contains("ครั้งที่ 3");
+        }
+
+        public static HashSet<int> MatchRenewCourseIds(string? subjectCode, string? subjectName, string? courseName, List<MstRenewCourse> allCourses, List<MstCourseCurriculum> allCurriculums)
+        {
+            var matched = new HashSet<int>();
+
+            // Guard: Basic courses (ขอรับใหม่ / ต่อ 1-3) must NEVER be stamped into Renew 4+ 5-year subjects
+            if (!IsRenew4Course(subjectCode, courseName, allCurriculums))
+            {
+                return matched;
+            }
+
+            var sText = $"{subjectName} {courseName} {subjectCode}".Trim();
+            if (string.IsNullOrWhiteSpace(sText)) return matched;
+
+            var sCompact = NormalizeCompact(sText);
+
+            // 1. Direct & Whitespace-Normalized Name Match with all 36 MstRenewCourse entries
+            foreach (var c in allCourses)
+            {
+                if (!string.IsNullOrWhiteSpace(c.Name))
+                {
+                    if (sText.Contains(c.Name) || sCompact.Contains(NormalizeCompact(c.Name)))
+                    {
+                        matched.Add(c.Id);
+                    }
+                }
+            }
+
+            // 2. High-accuracy Thai keyword & variation matching for Renew 4 subjects (IDs 1-17)
+            var lowerText = sText.ToLowerInvariant();
             if (sText.Contains("การกำกับดูแลบริษัทประกันภัยตามระดับความเสี่ยง") || sText.Contains("ระดับความเสี่ยง")) matched.Add(1);
-            if (sText.Contains("Non-Motor") || lowerText.Contains("non-motor") || lowerText.Contains("nonmotor") || (sText.Contains("สินไหม") && !sText.Contains("ยานยนต์") && !sText.Contains("รถยนต์"))) matched.Add(2);
+            if (lowerText.Contains("non-motor") || lowerText.Contains("nonmotor") || (sText.Contains("สินไหมทดแทน") && !sText.Contains("ยานยนต์") && !sText.Contains("รถยนต์") && !sText.Contains("จ่ายค่าสินไหมทดแทนประกันวินาศภัย"))) matched.Add(2);
             if (sText.Contains("การประกันความเสี่ยงภัยทรัพย์สิน") || sText.Contains("การประกันภัยความเสี่ยงภัยทรัพย์สิน") || sText.Contains("ความเสี่ยงภัยทรัพย์สิน")) matched.Add(3);
             if (sText.Contains("การวางแผนเพื่อวัยเกษียณ") || sText.Contains("วัยเกษียณ")) matched.Add(4);
             if (sText.Contains("การวางแผนภาษีสำหรับตัวแทนและนายหน้า") || sText.Contains("การวางแผนภาษี") || (sText.Contains("ภาษีสำหรับตัวแทน") && !sText.Contains("พื้นฐาน"))) matched.Add(5);
-            if ((sText.Contains("ตนว4642037") || sText.Contains("_4_") || sText.Contains(".4_") || sText.Contains("นว.4") || sText.Contains("ตว.4")) && sText.Contains("การประกันภัยต่อ")) matched.Add(6);
+            if (sText.Contains("การประกันภัยต่อ")) matched.Add(6);
             if (sText.Contains("จรรยาบรรณและศีลธรรมของตัวแทน/นายหน้า") || sText.Contains("จรรยาบรรณและศีลธรรม")) matched.Add(7);
             if (sText.Contains("จราจรทางบก") || sText.Contains("จราจร")) matched.Add(8);
             if (sText.Contains("คุ้มครองข้อมูลส่วนบุคคล") || lowerText.Contains("pdpa")) matched.Add(9);
             if (sText.Contains("เสนอขายถูกหลักประกันภัยเติบโต") || sText.Contains("เสนอขายถูกหลัก")) matched.Add(10);
             if (sText.Contains("ฟอกเงิน") || lowerText.Contains("amlo") || sText.Contains("ปปง") || sText.Contains("ต่อต้านการสนับสนุนทางการเงินแก่การก่อการร้าย")) matched.Add(11);
-            if (sText.Contains("รถยนต์ไฟฟ้า") || lowerText.Contains("ev") || sText.Contains("ผู้ประสบภัยจากรถ")) matched.Add(12);
+            if (sText.Contains("รถยนต์ไฟฟ้า") || (sText.Contains("ผู้ประสบภัยจากรถ") && !sText.Contains("พ.ร.บ."))) matched.Add(12);
             if (sText.Contains("ทวงถามหนี้")) matched.Add(13);
             if (sText.Contains("ความเสี่ยงต่อความรับผิดในฐานะตัวแทน/นายหน้า") || sText.Contains("ความรับผิดในฐานะตัวแทน")) matched.Add(14);
             if (sText.Contains("การตลาดยุคใหม่")) matched.Add(15);
-            if (sText.Contains("รู้จักประกันภัยสุขภาพ") || (sText.Contains("ประกันภัยสุขภาพ") && (sText.Contains("ตนว4642037") || sText.Contains("_4_")))) matched.Add(16);
-            if (sText.Contains("การพิจารณารับประกันภัยรถยนต์") || (sText.Contains("รับประกันภัยรถยนต์") && (sText.Contains("ตนว4642037") || sText.Contains("_4_")))) matched.Add(17);
+            if (sText.Contains("รู้จักประกันภัยสุขภาพ") || sText.Contains("ประกันภัยสุขภาพ")) matched.Add(16);
+            if (sText.Contains("การพิจารณารับประกันภัยรถยนต์") || sText.Contains("รับประกันภัยรถยนต์")) matched.Add(17);
 
             // 3. Direct Code Match with MstCourseCurriculum using TrainingCourseCode (announcement code e.g. A4P1_02, B4P1_03)
-            // NOTE: Do NOT match against CurriculumCode because CurriculumCode ("ตนว4642037") covers all 17 subjects!
+            // NOTE: Do NOT match against CurriculumCode because CurriculumCode ("ตนว4642037") covers multiple subjects!
             if (!string.IsNullOrEmpty(subjectCode))
             {
-                var curMatch = allCurriculums.FirstOrDefault(c => 
-                    !string.IsNullOrEmpty(c.TrainingCourseCode) && 
+                var curMatch = allCurriculums.FirstOrDefault(c =>
+                    string.Equals(c.CourseType, "renew", StringComparison.OrdinalIgnoreCase) &&
+                    !string.IsNullOrEmpty(c.TrainingCourseCode) &&
                     string.Equals(c.TrainingCourseCode.Trim(), subjectCode.Trim(), StringComparison.OrdinalIgnoreCase));
                 if (curMatch != null && curMatch.CourseId > 0)
                 {
@@ -134,6 +209,168 @@ namespace backend.Services
             }
 
             return matched;
+        }
+
+        /// <summary>
+        /// Synchronizes all passed Renew 4+ stamped training results from trn_training_result
+        /// into persontraining5y and legacy register.past_training_5y (idempotent, deduplicated).
+        /// </summary>
+        public static async Task<(int Inserted5y, int UpdatedRegisters, int AffectedPersons)> SyncAllPassedStampsToPersonTraining5yAsync(
+            AppDbContext context,
+            IEnumerable<string>? targetNationIds = null)
+        {
+            var allRenewCourses = await context.RenewCourses.AsNoTracking().ToListAsync();
+            var allCurriculums = await context.CourseCurriculums.AsNoTracking().ToListAsync();
+            var courseNameById = allRenewCourses.ToDictionary(c => c.Id, c => c.Name);
+
+            var filterSet = targetNationIds != null
+                ? new HashSet<string>(targetNationIds.Where(n => !string.IsNullOrWhiteSpace(n)).Select(n => n.Trim()))
+                : null;
+
+            var trQuery = context.TrainingResults.AsNoTracking().AsQueryable();
+            if (filterSet != null && filterSet.Count > 0)
+            {
+                trQuery = trQuery.Where(t => t.NationId != null && filterSet.Contains(t.NationId));
+            }
+            var allStamps = await trQuery.ToListAsync();
+
+            // Build map: NationId -> HashSet<CourseId> of passed Renew 4+ subjects
+            var passedByNation = new Dictionary<string, HashSet<int>>(StringComparer.Ordinal);
+            foreach (var tr in allStamps)
+            {
+                if (string.IsNullOrWhiteSpace(tr.NationId) || !IsTrainingPassed(tr.TrainingStatus)) continue;
+                var matchedIds = MatchRenewCourseIds(tr.TrainingCourseCode, tr.SubjectNames, tr.TrainingCourseName, allRenewCourses, allCurriculums);
+                if (matchedIds.Count == 0) continue;
+
+                var nid = tr.NationId.Trim();
+                if (!passedByNation.TryGetValue(nid, out var set))
+                {
+                    set = new HashSet<int>();
+                    passedByNation[nid] = set;
+                }
+                foreach (var cid in matchedIds) set.Add(cid);
+            }
+
+            if (passedByNation.Count == 0)
+            {
+                return (0, 0, 0);
+            }
+
+            var candidateNationIds = passedByNation.Keys.ToList();
+
+            // Only insert persontraining5y rows for NationIds that exist in person table (preserves FK integrity on SQL Server)
+            var existingPersonIds = new HashSet<string>(
+                await context.Persons
+                    .AsNoTracking()
+                    .Where(p => p.NationId != null && candidateNationIds.Contains(p.NationId))
+                    .Select(p => p.NationId!)
+                    .ToListAsync(),
+                StringComparer.Ordinal);
+
+            var existing5yList = await context.PersonTrainings5y
+                .AsNoTracking()
+                .Where(t => t.NationId != null && existingPersonIds.Contains(t.NationId) && t.CourseId != null)
+                .Select(t => new { t.NationId, t.CourseId })
+                .ToListAsync();
+
+            var existing5ySet = new HashSet<(string, int)>();
+            foreach (var item in existing5yList)
+            {
+                if (!string.IsNullOrEmpty(item.NationId) && item.CourseId.HasValue)
+                {
+                    existing5ySet.Add((item.NationId.Trim(), item.CourseId.Value));
+                }
+            }
+
+            int inserted5y = 0;
+            var affectedPersons = new HashSet<string>(StringComparer.Ordinal);
+            var toInsert = new List<PersonTraining5y>();
+
+            foreach (var kvp in passedByNation)
+            {
+                var nid = kvp.Key;
+                if (!existingPersonIds.Contains(nid)) continue;
+
+                foreach (var cid in kvp.Value.OrderBy(x => x))
+                {
+                    if (!existing5ySet.Contains((nid, cid)))
+                    {
+                        toInsert.Add(new PersonTraining5y
+                        {
+                            NationId = nid,
+                            CourseId = cid
+                        });
+                        existing5ySet.Add((nid, cid));
+                        inserted5y++;
+                        affectedPersons.Add(nid);
+                    }
+                }
+            }
+
+            if (toInsert.Count > 0)
+            {
+                context.PersonTrainings5y.AddRange(toInsert);
+            }
+
+            // Also sync legacy register.past_training_5y for all affected NationIds so Enquiry/Legacy views stay 100% consistent
+            var registers = await context.Registers
+                .Where(r => r.NationalId != null && candidateNationIds.Contains(r.NationalId))
+                .ToListAsync();
+
+            int updatedRegisters = 0;
+            foreach (var reg in registers)
+            {
+                var nid = reg.NationalId?.Trim();
+                if (string.IsNullOrEmpty(nid) || !passedByNation.TryGetValue(nid, out var passedIds) || passedIds.Count == 0)
+                    continue;
+
+                var existingNames = new List<string>();
+                var existingCompact = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+                if (!string.IsNullOrWhiteSpace(reg.PastTraining5y))
+                {
+                    foreach (var part in Regex.Split(reg.PastTraining5y, @"\s*;\s*|\n+"))
+                    {
+                        var trimmed = part.Trim();
+                        if (string.IsNullOrEmpty(trimmed) || trimmed == "ไม่มีข้อมูล" || trimmed == "ไม่เคยผ่านการอบรมมาก่อน") continue;
+                        var key = NormalizeCompact(trimmed);
+                        if (!existingCompact.Contains(key))
+                        {
+                            existingCompact.Add(key);
+                            existingNames.Add(trimmed);
+                        }
+                    }
+                }
+
+                bool regChanged = false;
+                foreach (var cid in passedIds.OrderBy(x => x))
+                {
+                    if (courseNameById.TryGetValue(cid, out var cname) && !string.IsNullOrWhiteSpace(cname))
+                    {
+                        var key = NormalizeCompact(cname);
+                        if (!existingCompact.Contains(key))
+                        {
+                            existingCompact.Add(key);
+                            existingNames.Add(cname);
+                            regChanged = true;
+                        }
+                    }
+                }
+
+                if (regChanged)
+                {
+                    reg.PastTraining5y = string.Join(";", existingNames);
+                    updatedRegisters++;
+                    affectedPersons.Add(nid);
+                }
+            }
+
+            if (toInsert.Count > 0 || updatedRegisters > 0)
+            {
+                await context.SaveChangesAsync();
+            }
+
+            return (inserted5y, updatedRegisters, affectedPersons.Count);
         }
 
         public static int? MatchRenewCourseId(string? subjectCode, string? subjectName, List<MstRenewCourse> allCourses, List<MstCourseCurriculum> allCurriculums)
@@ -617,6 +854,13 @@ namespace backend.Services
             }
 
             await _context.SaveChangesAsync();
+
+            // Guarantee both persontraining5y and legacy register.past_training_5y are synced for all imported NationIds
+            if (nationIds.Count > 0)
+            {
+                await SyncAllPassedStampsToPersonTraining5yAsync(_context, nationIds);
+            }
+
             summary.UpdatedRecordsCount = updatedRecordsCount;
             summary.InsertedRecordsCount = insertedRecordsCount;
 

@@ -297,19 +297,46 @@ namespace backend.Repositories
                 }
             }
 
-            // 9.2 PersonTraining5y
+            // 9.2 PersonTraining5y (submitted + ALWAYS preserve officially passed Renew 4+ stamps)
+            var added5yCourseIds = new HashSet<int>();
             if (!string.IsNullOrEmpty(register.PreviousCourses))
             {
                 var prevCourses = register.PreviousCourses.Split(',');
                 foreach (var pStr in prevCourses)
                 {
-                    if (int.TryParse(pStr, out var pId))
+                    if (int.TryParse(pStr, out var pId) && added5yCourseIds.Add(pId))
                     {
                         _context.PersonTrainings5y.Add(new PersonTraining5y
                         {
                             NationId = cleanNationId,
                             CourseId = pId
                         });
+                    }
+                }
+            }
+
+            var existingStamps = await _context.TrainingResults
+                .AsNoTracking()
+                .Where(t => t.NationId == cleanNationId)
+                .ToListAsync();
+            if (existingStamps.Any(t => backend.Services.TrainingImportService.IsTrainingPassed(t.TrainingStatus)))
+            {
+                var allRenewCourses = await _context.RenewCourses.AsNoTracking().ToListAsync();
+                var allCurriculums = await _context.CourseCurriculums.AsNoTracking().ToListAsync();
+                foreach (var tr in existingStamps.Where(t => backend.Services.TrainingImportService.IsTrainingPassed(t.TrainingStatus)))
+                {
+                    var matchedIds = backend.Services.TrainingImportService.MatchRenewCourseIds(
+                        tr.TrainingCourseCode, tr.SubjectNames, tr.TrainingCourseName, allRenewCourses, allCurriculums);
+                    foreach (var cid in matchedIds)
+                    {
+                        if (added5yCourseIds.Add(cid))
+                        {
+                            _context.PersonTrainings5y.Add(new PersonTraining5y
+                            {
+                                NationId = cleanNationId,
+                                CourseId = cid
+                            });
+                        }
                     }
                 }
             }
