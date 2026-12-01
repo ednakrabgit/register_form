@@ -504,16 +504,36 @@ try
                     .ToHashSet();
 
                 int updatedPwdCount = 0;
+                var toHashList = new List<(backend.Models.User User, string Plain)>();
                 foreach (var u in existingUsers)
                 {
                     if (string.Equals(u.Role, "Applicant", StringComparison.OrdinalIgnoreCase) && u.LastLoginAt == null)
                     {
                         var defaultPwd = backend.Common.RoleHierarchy.GetDefaultPasswordFromNationId(u.NationId);
-                        if (!string.IsNullOrEmpty(defaultPwd) && u.PasswordHash != defaultPwd)
+                        if (!string.IsNullOrEmpty(defaultPwd) && !backend.Common.PasswordSecurityHelper.IsHashed(u.PasswordHash))
                         {
-                            u.PasswordHash = defaultPwd;
-                            updatedPwdCount++;
+                            toHashList.Add((u, defaultPwd));
+                            continue;
                         }
+                    }
+
+                    if (!string.IsNullOrEmpty(u.PasswordHash) && !backend.Common.PasswordSecurityHelper.IsHashed(u.PasswordHash))
+                    {
+                        toHashList.Add((u, u.PasswordHash));
+                    }
+                }
+
+                if (toHashList.Count > 0)
+                {
+                    var hashedResults = new string[toHashList.Count];
+                    Parallel.For(0, toHashList.Count, i =>
+                    {
+                        hashedResults[i] = backend.Common.PasswordSecurityHelper.HashPassword(toHashList[i].Plain);
+                    });
+                    for (int i = 0; i < toHashList.Count; i++)
+                    {
+                        toHashList[i].User.PasswordHash = hashedResults[i];
+                        updatedPwdCount++;
                     }
                 }
 
@@ -540,7 +560,7 @@ try
                         Username = username,
                         Email = canUseEmail ? cleanEmail : null,
                         NationId = cleanNid,
-                        PasswordHash = defaultPwd,
+                        PasswordHash = backend.Common.PasswordSecurityHelper.HashPassword(defaultPwd),
                         Role = "Applicant",
                         FullName = $"{p.TitleTh}{p.FirstNameTh} {p.LastNameTh}".Trim(),
                         Phone = p.PhoneOtp?.Trim(),
@@ -599,13 +619,17 @@ catch (Exception ex)
 
 app.UseSerilogRequestLogging();
 
-// Enable Swagger in all environments for API documentation
-app.UseSwagger();
-app.UseSwaggerUI(c =>
+// Enable Swagger ONLY in Development or when explicitly enabled via EnableSwagger=true (disabled on UAT & Production)
+var enableSwagger = app.Environment.IsDevelopment() || builder.Configuration.GetValue<bool>("EnableSwagger", false);
+if (enableSwagger)
 {
-    c.SwaggerEndpoint("/swagger/v1/swagger.json", "Viriyah Registration API v1");
-    c.RoutePrefix = "swagger";
-});
+    app.UseSwagger();
+    app.UseSwaggerUI(c =>
+    {
+        c.SwaggerEndpoint("/swagger/v1/swagger.json", "Viriyah Registration API v1");
+        c.RoutePrefix = "swagger";
+    });
+}
 
 // app.UseHttpsRedirection();
 
@@ -621,7 +645,14 @@ app.UseStaticFiles(new StaticFileOptions
 
 app.UseAuthorization();
 
-app.MapGet("/", () => Results.Redirect("/swagger"));
+if (enableSwagger)
+{
+    app.MapGet("/", () => Results.Redirect("/swagger"));
+}
+else
+{
+    app.MapGet("/", () => Results.Ok(new { service = "Viriyah Registration API", status = "Running" }));
+}
 app.MapGet("/health", () => Results.Ok(new { status = "Healthy", time = DateTime.UtcNow }));
 
 app.MapControllers();

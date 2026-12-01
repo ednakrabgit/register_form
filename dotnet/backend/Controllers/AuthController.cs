@@ -180,7 +180,7 @@ namespace backend.Controllers
 
                 // Pick the candidate matching the password (handles shared emails & never-logged-in Applicant default password)
 
-                user = candidates.FirstOrDefault(u => u.PasswordHash == request.Password)
+                user = candidates.FirstOrDefault(u => backend.Common.PasswordSecurityHelper.VerifyPassword(u.PasswordHash, request.Password))
                        ?? candidates.FirstOrDefault(u =>
                             string.Equals(u.Role, "Applicant", StringComparison.OrdinalIgnoreCase) &&
                             u.LastLoginAt == null &&
@@ -194,9 +194,10 @@ namespace backend.Controllers
                 {
                     var defaultLast5 = backend.Common.RoleHierarchy.GetDefaultPasswordFromNationId(user.NationId);
                     if (!string.IsNullOrEmpty(defaultLast5) &&
-                        (string.IsNullOrWhiteSpace(user.PasswordHash) || request.Password == defaultLast5))
+                        (string.IsNullOrWhiteSpace(user.PasswordHash) ||
+                         (request.Password == defaultLast5 && !backend.Common.PasswordSecurityHelper.IsHashed(user.PasswordHash))))
                     {
-                        user.PasswordHash = defaultLast5;
+                        user.PasswordHash = backend.Common.PasswordSecurityHelper.HashPassword(defaultLast5);
                     }
                 }
 
@@ -261,7 +262,7 @@ namespace backend.Controllers
 
                                 NationId = cleanPid,
 
-                                PasswordHash = expectedPwd,
+                                PasswordHash = backend.Common.PasswordSecurityHelper.HashPassword(expectedPwd),
 
                                 FullName = $"{person.TitleTh}{person.FirstNameTh} {person.LastNameTh}".Trim(),
 
@@ -301,7 +302,16 @@ namespace backend.Controllers
 
             
 
-            if (user == null || user.PasswordHash != request.Password)
+            bool needsRehash = false;
+            bool passwordValid = user != null && backend.Common.PasswordSecurityHelper.VerifyPassword(user.PasswordHash, request.Password, out needsRehash);
+            if (passwordValid && needsRehash && user != null && user.Id > 0)
+            {
+                user.PasswordHash = backend.Common.PasswordSecurityHelper.HashPassword(request.Password);
+                user.UpdatedAt = DateTime.UtcNow;
+                await _context.SaveChangesAsync();
+            }
+
+            if (user == null || !passwordValid)
 
             {
 
@@ -597,7 +607,7 @@ namespace backend.Controllers
 
                 Email = !string.IsNullOrWhiteSpace(cleanEmail) ? cleanEmail : null,
 
-                PasswordHash = resolvedPassword,
+                PasswordHash = backend.Common.PasswordSecurityHelper.HashPassword(resolvedPassword),
 
                 Role = "Applicant",
 
@@ -1028,7 +1038,7 @@ namespace backend.Controllers
 
 
 
-            user.PasswordHash = request.NewPassword;
+            user.PasswordHash = backend.Common.PasswordSecurityHelper.HashPassword(request.NewPassword);
 
             user.PasswordResetToken = null;
 
@@ -1905,7 +1915,7 @@ namespace backend.Controllers
 
 
 
-            if (user.PasswordHash != request.CurrentPassword)
+            if (!backend.Common.PasswordSecurityHelper.VerifyPassword(user.PasswordHash, request.CurrentPassword))
 
             {
 
@@ -1915,7 +1925,7 @@ namespace backend.Controllers
 
 
 
-            user.PasswordHash = request.NewPassword;
+            user.PasswordHash = backend.Common.PasswordSecurityHelper.HashPassword(request.NewPassword);
 
             user.UpdatedAt = DateTime.UtcNow;
 

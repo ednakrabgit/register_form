@@ -373,7 +373,7 @@ namespace backend.Repositories
                             Username = autoUsername,
                             Email = useEmail ? cleanEmail : null,
                             NationId = cleanNationId,
-                            PasswordHash = defaultPwd,
+                            PasswordHash = backend.Common.PasswordSecurityHelper.HashPassword(defaultPwd),
                             Role = "Applicant",
                             FullName = $"{person.TitleTh}{person.FirstNameTh} {person.LastNameTh}".Trim(),
                             Phone = person.PhoneOtp?.Trim(),

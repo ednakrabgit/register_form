@@ -269,7 +269,7 @@ namespace backend.Controllers
             {
                 Username = cleanUsername,
                 Email = cleanEmail ?? (dto.Role == "Applicant" && cleanUsername.Contains("@") ? cleanUsername.ToLower() : null),
-                PasswordHash = resolvedPassword,
+                PasswordHash = backend.Common.PasswordSecurityHelper.HashPassword(resolvedPassword),
                 Role = dto.Role,
                 AllowedBranchIds = backend.Common.RoleHierarchy.IsBranchScopedRole(dto.Role) ? serializedBranches : serializedBranches,
                 NationId = cleanNationId,
@@ -443,7 +443,7 @@ namespace backend.Controllers
                 return BadRequest(new { message = "รหัสผ่านใหม่ต้องมีความยาวอย่างน้อย 4 ตัวอักษร" });
             }
 
-            user.PasswordHash = dto.NewPassword;
+            user.PasswordHash = backend.Common.PasswordSecurityHelper.HashPassword(dto.NewPassword);
             user.UpdatedAt = DateTime.UtcNow;
             await _context.SaveChangesAsync();
 
