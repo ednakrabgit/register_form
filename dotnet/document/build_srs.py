@@ -2,6 +2,7 @@
 """
 Generate System Requirements Specification (SRS / SRC) for Viriyah Insurance Registration System.
 Output: 2_System_Requirements_Specification_SRS.docx
+Updated: December 2026 (v4.0)
 """
 
 import os
@@ -11,6 +12,7 @@ from doc_helper import (
     add_paragraph, add_bullet, add_callout, add_table_data
 )
 
+
 def build_srs():
     doc = create_document()
 
@@ -18,185 +20,229 @@ def build_srs():
     add_cover_header(
         doc,
         doc_title_th="เอกสารกำหนดข้อกำหนดทางระบบและซอฟต์แวร์\n(System Requirements Specification - SRS / SRC)",
-        doc_title_en="Viriyah Insurance Agent & Broker License Registration System — Technical Architecture, Functional Requirements, API Contracts & Security Specifications",
+        doc_title_en="Viriyah Insurance Agent & Broker License Registration System — Modern Decoupled Architecture, Functional Specs, RBAC Multi-Branch Control, Training Stamp Engine & REST API Contracts",
         doc_type="SYSTEM REQUIREMENTS SPECIFICATION (SRS / SRC)",
-        version="3.0",
-        date_str="30 ตุลาคม 2569"
+        version="4.0",
+        date_str="1 ธันวาคม 2569"
     )
 
     # Section 1: Introduction & Technical Overview
     add_heading_1(doc, "1. บทนำและภาพรวมเชิงเทคนิค (Introduction & Technical Architecture)")
-    add_paragraph(doc, 
-        "เอกสารกำหนดข้อกำหนดทางระบบและซอฟต์แวร์ (System Requirements Specification - SRS / SRC) ฉบับนี้ "
-        "จัดทำขึ้นเพื่อเป็นเอกสารอ้างอิงทางเทคนิคระดับแม่แบบ (Master Technical Baseline) สำหรับระบบลงทะเบียนขอรับและขอต่ออายุใบอนุญาตตัวแทนและนายหน้าประกันวินาศภัย "
-        "ของ บริษัท วิริยะประกันภัย จำกัด (มหาชน) โดยครอบคลุมทั้งสถาปัตยกรรมระบบแบบ Modern Decoupled Architecture, "
-        "ข้อกำหนดเชิงหน้าที่ (Functional Requirements), ข้อกำหนดด้านประสิทธิภาพและความมั่นคงปลอดภัย (Non-Functional Requirements), "
-        "โครงสร้าง RESTful API Contracts และแนวทางการติดตั้งใช้งานบนระบบคลาวด์/เซิร์ฟเวอร์องค์กร"
+    add_paragraph(doc,
+        "เอกสารกำหนดข้อกำหนดทางระบบและซอฟต์แวร์ (System Requirements Specification - SRS / SRC) ฉบับปรับปรุงเวอร์ชัน 4.0 "
+        "จัดทำขึ้นเพื่อเป็นเอกสารอ้างอิงทางเทคนิคฉบับล่าสุด (Master Technical Baseline) ของระบบ Viriyah Agent Portal "
+        "(ระบบลงทะเบียนขอรับและขอต่ออายุใบอนุญาตตัวแทนและนายหน้าประกันวินาศภัย บมจ. วิริยะประกันภัย) "
+        "ครอบคลุมสถาปัตยกรรมระบบที่เปิดใช้งานจริงบน Production (https://agentportal.วิริยะ.com/), "
+        "ข้อกำหนดเชิงหน้าที่ทั้งหมด 6 โมดูล (รวม Multi-Branch RBAC, Training Stamp Engine, Flexible Login และ Public Enquiry), "
+        "ข้อกำหนดด้านคุณภาพและความมั่นคงปลอดภัย (NFR & SonarQube 0 Issues), สัญญาเชื่อมต่อ RESTful API ทั้ง 20 Controllers และโครงสร้างพื้นฐาน Production"
     )
 
     add_heading_2(doc, "1.1 นิยาม คำย่อ และคำศัพท์เทคนิค (Definitions & Acronyms)")
     acronyms_headers = ["คำย่อ / ศัพท์เทคนิค", "ความหมายภาษาอังกฤษ", "คำอธิบายเชิงปฏิบัติการในระบบ"]
     acronyms_rows = [
-        ["SPA", "Single Page Application", "เว็บแอปพลิเคชันหน้าเดียว พัฒนาด้วย React 18 มีความรวดเร็ว โหลดข้อมูลแบบ Asynchronous โดยไม่ต้อง Refresh ทั้งหน้าจอ"],
-        ["RESTful API", "Representational State Transfer", "สถาปัตยกรรมบริการเว็บ สื่อสารด้วยรูปแบบ JSON ผ่านโพรโทคอล HTTP/HTTPS (GET, POST, PUT, DELETE)"],
-        ["EF Core", "Entity Framework Core 8", "ORM (Object-Relational Mapper) สมัยใหม่สำหรับ .NET 8 ทำหน้าที่จัดการ Object Model และเชื่อมต่อฐานข้อมูลแบบ Strongly-Typed"],
-        ["Dapper", "Micro-ORM for .NET", "เครื่องมือประมวลผลคำสั่ง SQL ความเร็วสูง สำหรับคำสั่ง Query และ Search ข้อมูลปริมาณมากในระบบหลังบ้าน"],
-        ["BLOB", "Binary Large Object", "ฟิลด์จัดเก็บข้อมูลไบนารีในฐานข้อมูล ใช้สำหรับจัดเก็บไฟล์ภาพถ่ายและเอกสารหลักฐานลงในตารางโดยตรง ป้องกัน Path Traversal"],
-        ["OIC", "Office of Insurance Commission", "สำนักงานคณะกรรมการกำกับและส่งเสริมการประกอบธุรกิจประกันภัย (คปภ.)"],
-        ["RBAC", "Role-Based Access Control", "ระบบควบคุมการเข้าถึงและสิทธิ์การใช้งานตามบทบาทของผู้ใช้งาน (SuperAdmin, Admin, BranchOfficer, Auditor)"],
-        ["Modulo 11", "Modulus 11 Checksum Algorithm", "อัลกอริทึมการคำนวณเลขตรวจสอบความถูกต้องของเลขประจำตัวประชาชน 13 หลักของกรมการปกครอง"],
-        ["Diff Engine", "Differential Audit Engine", "กลไกตรวจจับความแตกต่างของข้อมูลและบันทึกประวัติเฉพาะฟิลด์ที่มีการเปลี่ยนแปลง แสดงผลเปรียบเทียบในรูปแบบ Visual Diff"]
+        ["SPA", "Single Page Application", "เว็บแอปพลิเคชันหน้าเดียว พัฒนาด้วย React 18 + Vite + Tailwind CSS สื่อสารแบบ Asynchronous กับ .NET 8 API"],
+        ["RESTful API", "Representational State Transfer", "บริการเว็บแบบ JSON ผ่าน HTTPS ครอบคลุม 20 Controllers (~116 Endpoints) บน ASP.NET Core 8"],
+        ["JWT", "JSON Web Token", "โทเคนยืนยันตัวตนแบบ Stateless ส่งผ่าน HTTP Header (Authorization: Bearer) เพื่อตรวจสอบสิทธิ์และบทบาท"],
+        ["EF Core & Dapper", "Entity Framework Core 8 / Dapper", "ORM หลักสำหรับ Entity & Migration ควบคู่กับ Micro-ORM ความเร็วสูงสำหรับคำสั่ง Query/Search ข้อมูลปริมาณมาก"],
+        ["WAL Mode", "Write-Ahead Logging (SQLite)", "โหมดการทำงานของ SQLite 3.40.1 บน Production VM ที่รองรับการอ่านพร้อมกันหลายคำขอโดยไม่ติด Lock ขณะเขียน"],
+        ["BLOB", "Binary Large Object", "การจัดเก็บไฟล์รูปถ่ายและสำเนาเอกสารเป็นข้อมูลไบนารีในตาราง `persondocument` ป้องกัน Path Traversal"],
+        ["Dynamic RBAC", "Role-Based Access Control", "ระบบควบคุมสิทธิ์ตามบทบาทลำดับชั้น (Superadmin/Admin/Viewer/branch.manager/Applicant) และสิทธิ์รายเมนูแบบ Dynamic 13 เมนู"],
+        ["Branch Scope", "Multi-Branch Data Isolation", "กลไกจำกัดขอบเขตข้อมูลระดับสาขา (`BranchScopeHelper`) ที่ตรวจสอบ `admin_users.AllowedBranchIds` จากฐานข้อมูลแบบ Real-Time"],
+        ["Training Stamp", "Official Training Pass Stamping", "กระบวนการนำเข้าไฟล์ผลการอบรม Excel ทางการจาก คปภ./ITA Post เพื่อประทับสถานะผ่านการอบรมจริงแยกขาดจากสถานะลงทะเบียน"],
+        ["Modulo 11", "Modulus 11 Checksum Algorithm", "สูตรตรวจสอบความถูกต้องทางคณิตศาสตร์ของเลขประจำตัวประชาชน 13 หลักตามมาตรฐานกรมการปกครอง"],
+        ["Diff Engine", "Differential Audit Engine", "กลไกเปรียบเทียบความแตกต่างของข้อมูลและบันทึกเฉพาะฟิลด์ที่เปลี่ยนแปลงเป็น JSON Snapshot พร้อม Visual Diff UI"]
     ]
     add_table_data(doc, acronyms_headers, acronyms_rows)
 
-    add_heading_2(doc, "1.2 สถาปัตยกรรมระบบโดยรวม (Modern Decoupled Architecture)")
-    add_paragraph(doc, 
-        "ระบบได้รับการยกระดับโครงสร้างสถาปัตยกรรมจากเดิมที่เป็น PHP Monolith สู่ Enterprise Modern Decoupled Web Architecture "
-        "ซึ่งแยกส่วนการแสดงผล (Front-End) และส่วนการประมวลผลทางธุรกิจ (Back-End) ออกจากกันอย่างสมบูรณ์ เพื่อรองรับการขยายตัว (Scalability) "
-        "และการดูแลรักษาที่ง่ายขึ้นในระยะยาว:"
+    add_heading_2(doc, "1.2 สถาปัตยกรรมระบบโดยรวม (Modern Decoupled Production Architecture)")
+    add_paragraph(doc,
+        "ระบบพัฒนาบนสถาปัตยกรรม Modern Decoupled Architecture แยกชั้น Presentation, Application, Data และ Integration ออกจากกันอย่างชัดเจน:"
     )
-    add_bullet(doc, "Presentation Tier (Front-End Client)", 
-        "พัฒนาด้วย React 18, TypeScript, Tailwind CSS, Lucide Icons, และ SweetAlert2 มีระบบ State Management ผ่าน Context API จัดการ Flow การลงทะเบียน 6 ขั้นตอนอย่างลื่นไหล รองรับ Responsive ทุกขนาดหน้าจอ")
-    add_bullet(doc, "Application Tier (Back-End Web API)", 
-        "พัฒนาด้วย ASP.NET Core 8 Web API (.NET 8 C#) ประมวลผล Business Logic, Data Validation, Security Filters, และ Authentication ผ่าน JWT / Session Cookie")
-    add_bullet(doc, "Data Tier (Database Management System)", 
-        "ใช้ฐานข้อมูลเชิงสัมพันธ์ระดับองค์กร Microsoft SQL Server 2022 / 2025 Enterprise Edition เป็นฐานข้อมูลหลักของระบบอย่างเป็นทางการ โดยยกเลิกการใช้งาน MySQL แล้วอย่างสมบูรณ์เพื่อยกระดับความมั่นคงปลอดภัยและประสิทธิภาพในการประมวลผล ACID Transactions")
-    add_bullet(doc, "Source Code Control & Repository",
-        "จัดเก็บและควบคุมเวอร์ชันซอร์สโค้ดของระบบทั้งหมดผ่าน Git Repository ทางการ: https://github.com/ednakrabgit/register_form")
-    add_bullet(doc, "Integration Tier (OIC Gateway & ETL Adapter)", 
-        "ระบบเชื่อมต่อข้อมูลกับ คปภ. แบบบูรณาการ มี Logging, Raw Store, Mapping Engine และ Profile Normalization Store อัตโนมัติ")
-
-    add_callout(doc, "จุดเด่นของสถาปัตยกรรม Modern Decoupled", 
-        "การแยกชั้น Front-End และ Back-End ช่วยให้สามารถ Deploy หน้าจอเว็บได้โดยไม่ต้องหยุดการทำงานของ API "
-        "และช่วยให้การปรับปรุง UI หรือ Business Rules ในอนาคตสามารถทำได้อย่างรวดเร็วและปลอดภัย โดยไม่กระทบต่อฐานข้อมูลหลัก", "info")
+    add_bullet(doc, "Presentation Tier (Front-End SPA)",
+        "พัฒนาด้วย React 18, Vite, Tailwind CSS, Lucide Icons และ SweetAlert2 รองรับ Responsive ทุกอุปกรณ์ แยกหน้าจอเป็น 3 กลุ่มหลัก: Public (`/`, `/enquiry`, `/my-registrations`), Auth (`/login`, `/register`) และ Back-Office (`/admin/*`) พร้อม Component ควบคุมขอบเขตสาขา (Multi-Branch Picker แยกตามภาค 1–6 และ Branch Scope Banner)")
+    add_bullet(doc, "Application Tier (Back-End .NET 8 Web API)",
+        "พัฒนาด้วย ASP.NET Core 8 Web API (C# .NET 8) ประกอบด้วย 20 Controllers และบริการแกนกลาง ได้แก่ `BranchScopeHelper` (บังคับสิทธิ์สาขา Real-Time), `RoleHierarchy` (ลำดับชั้นสิทธิ์), `TrainingImportService` (นำเข้าและตัดสินผลอบรม), `CitizenIdSecurity` (เข้ารหัส/ถอดรหัส Token สำหรับ Enquiry) และ Auto-Migration/Startup Account Sync ใน `Program.cs`")
+    add_bullet(doc, "Data Tier (Hybrid Dual-Database Architecture)",
+        "• Production VM: SQLite 3.40.1 (WAL Mode) จัดเก็บที่ `/opt/register_form/dotnet/backend/app.db` (46 ตาราง, 494 คอลัมน์) ให้ความเร็วในการ Query ระดับมิลลิวินาทีและสำรองข้อมูลได้แม่นยำ\n"
+        "• Enterprise & Local Standard: รองรับ Microsoft SQL Server 2022/2025 Enterprise Edition ผ่าน EF Core และ Docker Compose (`mssql2025`) ตามมาตรฐานฐานข้อมูลองค์กร")
+    add_bullet(doc, "Reverse Proxy & HTTPS Security Tier",
+        "Nginx 1.22.1 ทำหน้าที่ Serve ไฟล์ Static ของ React SPA และ Reverse Proxy เส้นทาง `/api/*` ไปยัง Kestrel (`127.0.0.1:5000`) ภายใต้ใบรับรอง SSL/TLS จาก Let's Encrypt (Auto-Renew) ที่โดเมน https://agentportal.วิริยะ.com/")
+    add_bullet(doc, "Source Code Control & CI Standard",
+        "จัดเก็บซอร์สโค้ดทั้งหมดที่ https://github.com/ednakrabgit/register_form ผ่านการตรวจคุณภาพโค้ดด้วย SonarQube (0 High/Medium Issues)")
 
     # Section 2: Detailed Functional Requirements
     add_heading_1(doc, "2. ข้อกำหนดเชิงหน้าที่อย่างละเอียด (Detailed Functional Requirements - FR)")
-    add_paragraph(doc, "ข้อกำหนดเชิงหน้าที่แบ่งออกเป็น 4 โมดูลหลัก ครอบคลุมการทำงานทุกขั้นตอนของระบบ:")
+    add_paragraph(doc, "ข้อกำหนดเชิงหน้าที่ของระบบแบ่งออกเป็น 6 โมดูลหลัก ครอบคลุมการทำงานตั้งแต่การตั้งค่า การลงทะเบียน การยืนยันตัวตน การประทับผล การบริหารหลังบ้าน และการเชื่อมโยง คปภ.:")
 
-    add_heading_2(doc, "2.1 โมดูลควบคุมระบบและตารางเวลา (Module 1: System Schedule & Access Control)")
-    add_bullet(doc, "FR-CFG-01: การตั้งเวลาเปิด-ปิดรับสมัคร (Time Windows Engine)", 
-        "ระบบต้องรองรับการกำหนดช่วงเวลาเปิดและปิดรับสมัครล่วงหน้าได้หลายช่วงเวลา ผ่านโครงสร้าง JSON Array ในฐานข้อมูล (ตาราง `sys_config`) เช่น "
-        "[{'open': '2026-07-01 00:00:00', 'close': '2026-07-02 08:37:00'}, {'open': '2026-07-02 08:46:00'}] โดยระบบจะตรวจสอบเวลาเซิร์ฟเวอร์แบบ Real-Time")
-    add_bullet(doc, "FR-CFG-02: หน้านับถอยหลังและแจ้งเตือนระบบปิด (Countdown & Closed View)", 
-        "หากเวลาปัจจุบันอยู่นอกช่วงเวลาเปิดรับสมัคร ระบบต้อง Redirect ผู้สมัครไปยังหน้า Closed View ทันที พร้อมแสดงนาฬิกานับถอยหลัง (Countdown Timer) ไปยังรอบเปิดถัดไป และแสดงข้อความประกาศของบริษัท")
-    add_bullet(doc, "FR-CFG-03: การแยกสภาพแวดล้อมระบบ (Environment Isolation: PRD vs UAT)", 
-        "ระบบต้องสามารถสลับการทำงานระหว่างโหมด 'prd' และ 'uat' ผ่านตัวแปร Configuration ได้ โดยโหมด UAT จะทำงานบนตารางข้อมูลทดสอบแยกต่างหาก ไม่กระทบต่อข้อมูลจริง")
+    # Module 1
+    add_heading_2(doc, "2.1 โมดูลควบคุมระบบและตารางเวลา (Module 1: System Schedule & Configuration)")
+    add_bullet(doc, "FR-CFG-01: การตั้งเวลาเปิด-ปิดรับสมัคร (Time Windows Engine)",
+        "กำหนดช่วงเวลาเปิด-ปิดรับสมัครได้หลายช่วงเวลาผ่าน JSON Array ในตาราง `sys_config` และเรียกดูผ่าน `GET /api/config/system-info` พร้อมรองรับ `POST /api/config/reset-defaults`")
+    add_bullet(doc, "FR-CFG-02: หน้านับถอยหลังและแจ้งเตือนระบบปิด (Countdown & Closed View)",
+        "เมื่อเวลาปัจจุบันอยู่นอกช่วงเปิดรับสมัคร ระบบ Redirect ไปหน้า `SystemClosed.jsx` แสดงนาฬิกานับถอยหลังสู่รอบถัดไปและประกาศจากบริษัท")
+    add_bullet(doc, "FR-CFG-03: ช่วงเวลาเปิด-ปิดรายหลักสูตร (Course Active Schedule Windows)",
+        "ตาราง `mst_course_curriculum` และ `mst_course_sub_detail` รองรับฟิลด์ `is_active_frontend`, `is_active_backend`, `start_active_datetime` และ `end_active_datetime` สำหรับเปิด-ปิดการแสดงผลแยกแต่ละหลักสูตรอัตโนมัติ")
 
-    add_heading_2(doc, "2.2 โมดูลลงทะเบียนผู้สมัครแบบหลายขั้นตอน (Module 2: Multi-Step Registration Wizard)")
-    add_paragraph(doc, "ฟังก์ชันการลงทะเบียนฝั่งหน้าบ้านถูกออกแบบเป็น 6 ขั้นตอนหลัก พร้อมขั้นตอนสรุปผล (Wizard Step 1 ถึง Step 7):")
-
-    reg_fr_headers = ["รหัส FR", "ขั้นตอน / Tab", "ข้อกำหนดทางเทคนิคและการทำงาน (Technical Specification)"]
+    # Module 2
+    add_heading_2(doc, "2.2 โมดูลลงทะเบียนผู้สมัคร 6 ขั้นตอน (Module 2: Multi-Step Registration Wizard)")
+    reg_fr_headers = ["รหัส FR", "ขั้นตอน / Component", "ข้อกำหนดทางเทคนิคและการทำงาน (Technical Specification)"]
     reg_fr_rows = [
-        ["FR-REG-01", "Step 1: PDPA Consent", 
-         "แสดงข้อกำหนด นโยบายคุ้มครองข้อมูลส่วนบุคคล และ Checkbox 'รับทราบและยินยอม' บันทึกสถานะ PdpaConsent=1 และ Timestamp วันเวลาที่กดยินยอม"],
-        ["FR-REG-02", "Step 2: ID Card Modulo 11", 
-         "รับค่าเลขประจำตัวประชาชน 13 หลัก ตรวจสอบความถูกต้องทางคณิตศาสตร์ด้วยสูตร Modulo 11 ทันทีที่ผู้ใช้กรอกครบ ป้องกันการกรอกเลขสุ่มหรือเลขผิด"],
-        ["FR-REG-03", "Step 2: Smart Auto-Fill", 
-         "เมื่อเลขบัตรถูกต้อง ให้ส่งคำขอ GET /api/person/{nationId} ไปค้นหาในตาราง person และ OIC Profile Cache หากพบข้อมูล ให้นำมากรอกลงในฟิลด์ทุก Tab อัตโนมัติ"],
-        ["FR-REG-04", "Step 2: Cascading Address", 
-         "ระบบเลือกที่อยู่แบบลดหลั่น 4 ระดับ (จังหวัด -> อำเภอ -> ตำบล -> รหัสไปรษณีย์) ดึงข้อมูลผ่าน Master API โดยเมื่อเลือกตำบล ระบบต้องเติมรหัสไปรษณีย์ให้อัตโนมัติ"],
-        ["FR-REG-05", "Step 2: Sync Same Address", 
-         "มี Checkbox 'ใช้ที่อยู่ปัจจุบันตามบัตรประชาชน' เมื่อคลิกเลือก ระบบจะคัดลอกค่าที่อยู่บัตรประชาชนไปใส่ในที่อยู่ปัจจุบันและ Disable ช่องกรอกเพื่อป้องกันความสับสน"],
-        ["FR-REG-06", "Step 3: Affiliation & Branch", 
-         "ให้เลือกสังกัดภาคและสาขาของวิริยะประกันภัย โดยสาขาจะกรองตามภาคที่เลือก (Region -> Branch) พร้อมบันทึกข้อมูลการศึกษาและรหัสตัวแทน"],
-        ["FR-REG-07", "Step 3: Multi-Select Experience", 
-         "รองรับการเลือกบริษัทประกันอื่นที่เคยร่วมงาน, พื้นที่การขาย (Sales Territories), และความเชี่ยวชาญพิเศษ (Expertises) บันทึกลงตารางความสัมพันธ์ Many-to-Many"],
-        ["FR-REG-08", "Step 4: License & Exemption", 
-         "เลือกประเภทใบอนุญาต (agent/broker), เลขที่ใบอนุญาต, วันหมดอายุ และ Checkbox 'ขอยกเว้นการอบรมตามเกณฑ์ คปภ.' หากเลือกขอยกเว้น ระบบจะอนุญาตให้ข้าม Step 5 ได้"],
-        ["FR-REG-09", "Step 5: Standard Course", 
-         "สำหรับขอรับใหม่ และต่ออายุ 1-3: แสดงรายชื่อหลักสูตรที่เปิดรับตามประเภทตัวแทน ผู้สมัครเลือก 1 หลักสูตร และเลือก 1 รอบวันเวลาอบรม"],
-        ["FR-REG-10", "Step 5: Complex Renewal 4+", 
-         "สำหรับต่ออายุ 4+: แสดงตาราง Matrix 4 หมวดวิชา (Pillars 1-4) ผู้สมัครเลือกวิชาอิสระ ระบบคำนวณชั่วโมงสะสม Real-Time ต้องครบ 50 ชั่วโมง และมีระบบตรวจเวลาซ้อนทับ"],
-        ["FR-REG-11", "Step 6: BLOB Document Upload", 
-         "อัปโหลดไฟล์ภาพถ่ายหน้าตรง, สำเนาบัตรประชาชน, สำเนาทะเบียนบ้าน, วุฒิการศึกษา ตรวจสอบประเภทไฟล์ (JPG, PNG, PDF ขนาดไม่เกิน 5MB) แปลงเป็น Binary BLOB บันทึกลงตาราง persondocument"],
-        ["FR-REG-12", "Step 7: Transaction Submit", 
-         "แสดงสรุปข้อมูลทั้งหมด ตรวจสอบการสมัครซ้ำซ้อน บันทึกข้อมูลลงตาราง person, personregistration, personaddress, personlicense, personcourse พร้อมกันแบบ Atomic Transaction"]
+        ["FR-REG-01", "Tab 1: Consent",
+         "แสดงนโยบาย PDPA และรับความยินยอมอย่างชัดแจ้ง บันทึก `PdpaConsent=1` พร้อม Timestamp"],
+        ["FR-REG-02", "Tab 2: Modulo 11",
+         "ตรวจสอบเลขประจำตัวประชาชน 13 หลักด้วยสูตร Modulo 11 แบบ Real-Time ป้องกันเลขสุ่มหรือเลขผิด"],
+        ["FR-REG-03", "Tab 2: Smart Auto-Fill",
+         "เรียก `GET /api/person/{nationId}` (และ `POST /api/person/refresh-oic/{nationId}`) เพื่อดึงข้อมูลเดิมและโปรไฟล์ คปภ. มากรอกทุก Tab อัตโนมัติ"],
+        ["FR-REG-04", "Tab 3: Cascading Address",
+         "ที่อยู่ลดหลั่น 4 ระดับ (จังหวัด -> อำเภอ -> ตำบล -> รหัสไปรษณีย์อัตโนมัติ) พร้อมปุ่มคัดลอกที่อยู่ตามบัตรประชาชนไปยังที่อยู่ปัจจุบัน"],
+        ["FR-REG-05", "Tab 4: License & Affiliation",
+         "เลือกสังกัดภาค/สาขาวิริยะ (รองรับ Referral URL Injection), วุฒิการศึกษา, ประสบการณ์ (M:N), ประเภท/เลขใบอนุญาต (agent/broker) และการขอยกเว้น (`MasterDegreeStatus`)"],
+        ["FR-REG-06", "Tab 5: Standard Courses",
+         "หลักสูตรขอรับใหม่และต่ออายุ 1–3 (`mst_renew_basic` 11 หลักสูตร): กรองตามประเภทตัวแทน เลือก 1 หลักสูตรและ 1 รอบวัน"],
+        ["FR-REG-07", "Tab 5: Renewal 4+ Matrix",
+         "หลักสูตรต่ออายุ 4+ (`mst_renew_course` 36 วิชาตาม คปภ., 4 Pillars): คำนวณชั่วโมงสะสมครบ 50 ชั่วโมงแบบ Real-Time พร้อม Collision Detection ป้องกันเวลาชน 100%"],
+        ["FR-REG-08", "Tab 6: BLOB Document Upload",
+         "อัปโหลดเอกสารผ่าน `POST /api/upload` ตรวจชนิดไฟล์และขนาด แปลงเป็น Binary BLOB บันทึกลงตาราง `persondocument`"],
+        ["FR-REG-09", "Tab 6: Atomic Submit & Account Sync",
+         "ส่งข้อมูล `POST /api/registration` บันทึกลงตารางใน Domain 1 แบบ Atomic Transaction พร้อมสร้างบัญชี `Applicant` ใน `admin_users` อัตโนมัติหากยังไม่มี (รหัสผ่านเริ่มต้น = 5 หลักท้ายบัตร ปชช.)"]
     ]
     add_table_data(doc, reg_fr_headers, reg_fr_rows)
 
-    add_heading_2(doc, "2.3 โมดูลบริหารจัดการหลังบ้านและงานธุรการ (Module 3: Back-Office Administration)")
-    add_bullet(doc, "FR-ADM-01: ระบบค้นหาและคัดกรองข้อมูลขั้นสูง (Advanced Search Engine)", 
-        "ระบบต้องสามารถค้นหาข้อมูลผู้สมัครด้วยเงื่อนไขผสมผสาน (Multiple Filters) ได้แก่ เลขบัตรประชาชน, ชื่อนามสกุล, สังกัดสาขา, หลักสูตร, วันที่อบรม, และสถานะการสมัคร โดยให้ผลลัพธ์ภายในเวลาไม่เกิน 500 มิลลิวินาที")
-    add_bullet(doc, "FR-ADM-02: ระบบตรวจสอบประวัติการแก้ไขข้อมูลแบบ Visual Diff (Differential Audit Trail)", 
-        "เมื่อเจ้าหน้าที่มีการแก้ไขข้อมูลผู้สมัคร ระบบต้องคำนวณความแตกต่าง (Diff) ระหว่างค่าเดิมและค่าใหม่ จัดเก็บเป็น JSON Snapshot ลงในตาราง `registrationhistory` "
-        "และมีหน้าจอแสดงผลเปรียบเทียบ โดยแสดงค่าเดิมเป็นสีเทาขีดฆ่า และแสดงค่าใหม่เป็นสีเขียว พร้อมระบุชื่อผู้แก้ไข วันเวลา และ IP Address")
-    add_bullet(doc, "FR-ADM-03: เครื่องมือส่งออกข้อมูลอัจฉริยะ (Advanced Export Engine)", 
-        "ระบบต้องสามารถส่งออกข้อมูลผู้สมัครในรูปแบบ: "
-        "\n• Excel (.xlsx): ทำการ In-Memory Lookup แปลง ID จังหวัด, สาขา, หลักสูตร เป็นข้อความภาษาไทยอัตโนมัติ"
-        "\n• CSV: บันทึกด้วยรหัส UTF-8 with BOM เพื่อให้เปิดใน Microsoft Excel ภาษาไทยได้ทันทีโดยไม่เพี้ยน"
-        "\n• ZIP Archive: บีบอัดไฟล์รายชื่อและไฟล์เอกสารแยกโฟลเดอร์ตามแต่ละหลักสูตรเพื่อความสะดวกในการจัดการ")
-    add_bullet(doc, "FR-ADM-04: ระบบยืนยันตัวตนและการควบคุมสิทธิ์ (Authentication & RBAC)", 
-        "ระบบจัดการผู้ใช้งานหลังบ้าน (Admin Users) รองรับการเข้ารหัสรหัสผ่านด้วย BCrypt / PBKDF2 พร้อมระบบบทบาทและสิทธิ์การเข้าถึงเมนูต่างๆ ตามตาราง `admin_roles` และ `admin_role_permissions`")
+    # Module 3: Auth & Multi-Branch RBAC
+    add_heading_2(doc, "2.3 โมดูลการยืนยันตัวตน สิทธิ์เมนูแบบ Dynamic และขอบเขตสาขา (Module 3: Auth & Multi-Branch RBAC)")
+    add_bullet(doc, "FR-AUTH-01: Flexible Multi-Identifier Login (`POST /api/auth/login`)",
+        "รองรับการเข้าสู่ระบบด้วย (1) เลขประจำตัวประชาชน 13 หลัก (ตัดขีด `-` และช่องว่างอัตโนมัติ), (2) อีเมล (Case-Insensitive), หรือ (3) Username หากเลขบัตรหรืออีเมลพบในตาราง `person` แต่ยังไม่มีบัญชีใน `admin_users` ระบบจะสร้างบัญชี `Applicant` ให้โดยอัตโนมัติแบบ On-the-Fly")
+    add_bullet(doc, "FR-AUTH-02: Default Password Policy (เลข 5 หลักท้ายบัตรประชาชน)",
+        "• สำหรับผู้ใช้งานบทบาท `Applicant` ที่ยังไม่เคยเข้าสู่ระบบ (`LastLoginAt == null`) ระบบตรวจสอบและยอมรับรหัสผ่านเริ่มต้นเป็น **เลข 5 หลักท้ายของรหัสบัตรประชาชน** (พร้อมอัปเดต `PasswordHash` และบันทึก `LastLoginAt` เมื่อเข้าสู่ระบบสำเร็จ)\n"
+        "• สำหรับบัญชีผู้ใช้ใหม่ทุกประเภทที่สร้างโดยไม่ระบุรหัสผ่านผ่าน `POST /api/users`, `POST /api/auth/register` หรือ `POST /api/registration` (`RegisterRepository.CreateAsync`) ระบบจะกำหนดรหัสผ่านเริ่มต้นเป็นเลข 5 หลักท้ายของ `NationId` โดยอัตโนมัติ\n"
+        "• ในขั้นตอน Startup ของระบบ (`Program.cs`) จะรัน Backfill เพื่อซิงค์ข้อมูลจาก `person` ที่ยังไม่มีบัญชีเข้าสู่ `admin_users` จนครบ 100% (ปัจจุบัน 4,444 บัญชี)")
+    add_bullet(doc, "FR-AUTH-03: Dynamic Menu & Role Hierarchy (`RoleHierarchy` + `RolesController`)",
+        "กำหนดลำดับชั้นสิทธิ์: `Superadmin (100)` > `Admin (50)` > `Custom Roles (30)` > `Viewer (20)` / `branch.manager (20)` > `Applicant (10)` "
+        "ป้องกันผู้ใช้ระดับต่ำแก้ไข/สร้าง/ลบบัญชีระดับสูงกว่า และควบคุมการแสดงผลเมนูทั้ง 13 เมนู (`admin_menus`) ตามสิทธิ์ `CanView` / `CanEdit` ในตาราง `admin_role_permissions`")
+    add_bullet(doc, "FR-AUTH-04: Multi-Branch Access Control สำหรับ `branch.manager` (`BranchScopeHelper`)",
+        "• จัดเก็บรายการรหัสสาขาที่อนุญาตในคอลัมน์ `admin_users.AllowedBranchIds` (รูปแบบ CSV เช่น `12,18,25`)\n"
+        "• หน้าจอ `UserManagement.jsx` มี Multi-Branch Picker จัดกลุ่มตามภาค 1–6 (`mst_agent_regions` -> `mst_agent_branches`) สำหรับเลือกได้หลายสาขา\n"
+        "• คลาส `BranchScopeHelper` ตรวจสอบสิทธิ์จากฐานข้อมูลแบบ Real-Time ทุกคำขอ API (ไม่พึ่งพา Claim เก่าใน JWT) และทำงานแบบ **Fail-Closed** (หาก `branch.manager` ไม่มีสาขาใน `AllowedBranchIds` จะส่งคืนชุดข้อมูลว่างหรือ HTTP 403)\n"
+        "• บังคับขอบเขตสาขาครอบคลุมทุกจุด ได้แก่ `AdminController` (Dashboard Stats, Trainee Training Status, Trainees List/Detail/Documents/File), `ReportsController` (Remarks, Export Excel), `TrainingStampController` (Results), และ `UploadController`")
+    add_bullet(doc, "FR-AUTH-05: Profile & Password Management",
+        "รองรับการดู/แก้ไขข้อมูลส่วนตัว (`GET/PUT /api/auth/profile`), เปลี่ยนรหัสผ่าน (`PUT /api/auth/change-password`), และการกู้คืนรหัสผ่าน (`POST /api/auth/forgot-password`, `POST /api/auth/reset-password`)")
 
-    add_heading_2(doc, "2.4 โมดูลเชื่อมต่อและบูรณาการข้อมูล คปภ. (Module 4: OIC Gateway Integration)")
-    add_bullet(doc, "FR-OIC-01: OIC API Request/Response Logging", 
-        "บันทึกประวัติการเรียกใช้งาน Web Service ของ คปภ. ทุกครั้งลงในตาราง `oic_api_request_log` บันทึก Endpoint, Payload ที่ส่งไป, Response ที่ได้รับกลับมา, HTTP Status, และเวลาที่ใช้ในการประมวลผล")
-    add_bullet(doc, "FR-OIC-02: Raw Payload Storage & JSON Normalization", 
-        "จัดเก็บข้อมูลดิบ (Raw JSON Response) ลงในตาราง `oic_raw_api_store` และทำการแปลงข้อมูล (Parse) ลงในตาราง `oic_agent_profile_store` เพื่อเตรียมพร้อมสำหรับการทำ Smart Auto-Fill")
-    add_bullet(doc, "FR-OIC-03: Dynamic Field & Value Mapping Transformation", 
-        "ระบบมีตาราง `oic_field_mapping` และ `oic_value_mapping` สำหรับแปลงชื่อฟิลด์และค่าข้อมูลจากระบบ คปภ. ให้เข้ากับโครงสร้างฐานข้อมูลของวิริยะประกันภัยได้อย่างยืดหยุ่น โดยไม่ต้องแก้ไขซอร์สโค้ด")
+    # Module 4: Training Stamp & Pass Analytics
+    add_heading_2(doc, "2.4 โมดูลนำเข้าผลการอบรม (Stamp ผล) และวิเคราะห์สถานะผ่าน (Module 4: Training Stamp & Analytics)")
+    add_bullet(doc, "FR-TRN-01: Excel Import, Preview & Deduplicated Upsert (`TrainingStampController`)",
+        "รองรับการดาวน์โหลดไฟล์แม่แบบ (`GET /api/trainingstamp/template`), อัปโหลดพรีวิวตรวจสอบความถูกต้องและตรวจจับข้อมูลคลาดเคลื่อน `is_data_mismatch` (`POST /api/trainingstamp/preview`), "
+        "และบันทึกผลจริงแบบ Deduplicated Upsert (`POST /api/trainingstamp/execute`) โดยหากพบผลอบรมซ้ำจะอัปเดตแถวเดิมแทนการสร้างซ้ำ พร้อมอัปเดต `deduction_privilege` ใน `personregistration` และรองรับการซิงค์ข้อมูลที่ยืนยันแล้ว (`POST /api/trainingstamp/sync-verified/{resultId}`)")
+    add_bullet(doc, "FR-TRN-02: Decoupled Training Pass Engine (`IsTrainingPassed` & `IsBasicCourseMatch`)",
+        "รวมศูนย์ตรรกะการตรวจผลผ่านไว้ที่ `TrainingImportService.IsTrainingPassed` และ `AdminController.IsBasicCourseMatch`: "
+        "แยกสถานะยืนยันลงทะเบียน (`confirmed`) ออกจากสถานะผ่านอบรม (`isPassed`) โดยเด็ดขาด และบังคับจับคู่หลักสูตรมาตรฐานให้ตรงทั้งระดับ (ขอรับใหม่ vs ต่ออายุ 1/2/3) และประเภทใบอนุญาต (ตัวแทน vs นายหน้า)")
+    add_bullet(doc, "FR-TRN-03: Auto-Merge วิชาที่ผ่านต่อ 4+ เข้าประวัติ 5 ปี",
+        "เมื่อนำเข้าผลอบรมที่ผ่านแล้วในหลักสูตรต่ออายุครั้งที่ 4+ (เก็บรายวิชาย่อยใน `trn_training_result.subject_names`) ระบบจะผสานรายวิชาที่ผ่านเข้าสู่ตาราง `persontraining5y` โดยอัตโนมัติ (ปัจจุบัน 7,975 แถว)")
+    add_bullet(doc, "FR-TRN-04: Executive Dashboard & Individual Trainee Inspector (`Dashboard.jsx`)",
+        "แสดงสรุปยอดผู้สมัครและผลผ่านแบบลำดับชั้น ปี > เดือน > หลักสูตร, สลับมุมมองระหว่างหลักสูตรและรอบอบรม, Tooltip แสดงรายละเอียด, Shortcut Bar, Branch Scope Banner สำหรับ `branch.manager`, และส่วน 'รายละเอียดรายบุคคล' เปรียบเทียบวิชาที่ลงทะเบียนกับผลประทับอบรมจริงเคียงข้างกัน")
+
+    # Module 5: Back-Office, Enquiry & Export
+    add_heading_2(doc, "2.5 โมดูลบริหารจัดการหลังบ้าน Public Enquiry และรายงาน (Module 5: Back-Office, Enquiry & Reporting)")
+    add_bullet(doc, "FR-ADM-01: Trainee Management & Quick Remark Editing",
+        "ค้นหาและกรองผู้สมัคร (`GET /api/admin/trainees`), ดูรายละเอียดครบ 5 แท็บ (`GET /api/admin/trainees/{nationId}/full`), แก้ไขข้อมูล (`PUT /api/admin/trainees/{nationId}`), และบันทึกหมายเหตุ `person.Remark` / `register.remark` (`PUT /api/admin/trainees/{nationId}/remark`) ได้ทั้งจากโหมดดูและโหมดแก้ไข (จำกัดเฉพาะ Superadmin/Admin)")
+    add_bullet(doc, "FR-ADM-02: Differential Audit Trail & System Logs",
+        "บันทึก Diff ของทุกฟิลด์ที่เปลี่ยนแปลงลง `registrationhistory` / `register_history` แสดงเปรียบเทียบค่าเดิม-ค่าใหม่ในหน้า `AuditLogs.jsx` และเรียกดูไฟล์ Log ระบบผ่าน `SystemLogController`")
+    add_bullet(doc, "FR-ADM-03: Public Enquiry Portal with Encrypted Shareable Token (`EnquiryController`)",
+        "ให้บริการค้นหาสถานะสาธารณะผ่าน `/enquiry` ด้วยเลขบัตร 13 หลัก หรือลิงก์ Token เข้ารหัสที่สร้างจาก `GET /api/enquiry/encode/{citizenId}` (`CitizenIdSecurity`) โดยแสดงเลขบัตรแบบปกปิดบางส่วน (Masked) และรวมวิชาที่ Stamp ผ่านแล้วพร้อมป้าย `(ผ่านการอบรมแล้ว)` เข้าในรายการประวัติอบรมอย่างแม่นยำ")
+    add_bullet(doc, "FR-ADM-04: Master Data CRUD ครบวงจร",
+        "รองรับการจัดการข้อมูลหลักผ่านหน้า `MasterDataDashboard.jsx` ได้แก่ จังหวัด/อำเภอ/ตำบล (`LocationController`), ภาค/สาขา (`AgentMasterController`), คำนำหน้า/เพศ/กรุ๊ปเลือด/ศาสนา/บริษัท/พื้นที่ขาย/ความเชี่ยวชาญ (`MasterDataController`), หลักสูตร/หัวข้อย่อย (`CourseCurriculumController`), หลักสูตรมาตรฐาน (`RenewBasicController`), และรอบวัน/Mapping วิชา (`RenewDataController`)")
+    add_bullet(doc, "FR-ADM-05: Advanced Export & Remarks Report (`ReportsController`)",
+        "ส่งออก Excel (.xlsx) จัดกลุ่มลำดับชั้นตามปี พ.ศ., รูปแบบ LMS Bulk Import, รายงานหมายเหตุ (`GET /api/reports/Remarks`), CSV UTF-8 BOM และ ZIP Archive โดยทุกคำขอต้องส่ง `Authorization: Bearer` Header และถูกกรองตามขอบเขตสาขาของ `branch.manager`")
+
+    # Module 6: OIC Gateway
+    add_heading_2(doc, "2.6 โมดูลเชื่อมต่อและบูรณาการข้อมูล คปภ. (Module 6: OIC Gateway Integration)")
+    add_bullet(doc, "FR-OIC-01: OIC API Request/Response Logging",
+        "บันทึกประวัติการเรียก Web Service คปภ. ทุกครั้งลง `oic_api_request_log` พร้อม Endpoint, Payload, Response, HTTP Status และระยะเวลาประมวลผล")
+    add_bullet(doc, "FR-OIC-02: Raw Store & Normalized Agent Profile",
+        "จัดเก็บ Raw JSON ลง `oic_raw_api_store` และแปลงเป็นโปรไฟล์พร้อมใช้ใน `oic_agent_profile_store` เพื่อทำ Smart Auto-Fill")
+    add_bullet(doc, "FR-OIC-03: Dynamic Field & Value Mapping CRUD (`AdminOicController`)",
+        "จัดการกฎการจับคู่ชื่อฟิลด์ (`oic_field_mapping`) และแปลงค่ารหัส (`oic_value_mapping`) ผ่านหน้า Back-Office โดยไม่ต้องแก้ไขซอร์สโค้ด")
 
     # Section 3: Non-Functional Requirements
-    add_heading_1(doc, "3. ข้อกำหนดด้านประสิทธิภาพและคุณลักษณะระบบ (Non-Functional Requirements - NFR)")
-    add_paragraph(doc, "ข้อกำหนดด้านมาตรฐานเชิงคุณภาพ ความปลอดภัย และประสิทธิภาพในการให้บริการระดับองค์กร:")
-
+    add_heading_1(doc, "3. ข้อกำหนดด้านประสิทธิภาพ ความมั่นคงปลอดภัย และคุณภาพโค้ด (Non-Functional Requirements - NFR)")
     nfr_headers = ["หมวดหมู่ NFR", "รหัสข้อกำหนด", "เกณฑ์มาตรฐานทางเทคนิค (Specification & Target Metrics)"]
     nfr_rows = [
-        ["Performance", "NFR-PERF-01", "เวลาตอบสนองของ RESTful API ต้องไม่เกิน 200 มิลลิวินาทีสำหรับคำขอปกติ (Under normal load)"],
-        ["Performance", "NFR-PERF-02", "การค้นหาข้อมูลผู้สมัคร (Search Query) ในฐานข้อมูลขนาด 100,000 ระเบียน ต้องแสดงผลภายใน 500 มิลลิวินาที"],
-        ["Scalability", "NFR-SCAL-01", "ระบบต้องรองรับผู้สมัครใช้งานพร้อมกัน (Concurrent Users) ไม่น้อยกว่า 1,000 คน โดยมีอัตราความสำเร็จของการส่งคำขอไม่ต่ำกว่า 99.9%"],
-        ["Security", "NFR-SEC-01", "การรับส่งข้อมูลทั้งหมดต้องผ่านโพรโทคอล HTTPS ที่เข้ารหัสด้วยมาตรฐาน TLS 1.3 เป็นอย่างต่ำ"],
-        ["Security", "NFR-SEC-02", "การเข้าถึงฐานข้อมูลต้องใช้ Parameterized Queries หรือ Prepared Statements ทั้งหมด เพื่อป้องกัน SQL Injection 100%"],
-        ["Security", "NFR-SEC-03", "ข้อมูลนำเข้าที่เป็นข้อความต้องผ่านการ Sanitize และ Output Encoding เพื่อป้องกันช่องโหว่ Cross-Site Scripting (XSS)"],
-        ["Security", "NFR-SEC-04", "ไฟล์เอกสารและภาพถ่ายถูกจัดเก็บบน Database BLOB ป้องกันปัญหา Path Traversal และไม่อนุญาตให้เข้าถึงไฟล์โดยตรงผ่าน URL"],
-        ["Availability", "NFR-AVAL-01", "ระบบต้องมีความพร้อมในการให้บริการ (System Uptime) ไม่น้อยกว่า 99.9% ในช่วงเวลาที่เปิดรับสมัคร"],
-        ["Reliability", "NFR-RELI-01", "การบันทึกข้อมูลการลงทะเบียนต้องเป็นแบบ ACID Transaction หากขั้นตอนใดล้มเหลว ระบบจะทำการ Rollback ข้อมูลทั้งหมด"],
-        ["Usability", "NFR-USAB-01", "หน้าจอระบบต้องรองรับการแสดงผลแบบ Responsive Design บนอุปกรณ์ Desktop, Tablet และ Smart Phone (iOS / Android)"]
+        ["Performance", "NFR-PERF-01", "เวลาตอบสนองของ RESTful API ปกติไม่เกิน 200 มิลลิวินาที และคำสั่งค้นหา/กรองรายชื่อผู้สมัครไม่เกิน 500 มิลลิวินาที"],
+        ["Concurrency", "NFR-CONC-01", "SQLite ทำงานใน WAL Mode (PRAGMA journal_mode=WAL; busy_timeout) รองรับ Concurrent Reads ระดับสูงบน Production VM และรองรับการย้ายสู่ SQL Server Enterprise"],
+        ["Scalability", "NFR-SCAL-01", "รองรับผู้สมัครใช้งานพร้อมกันไม่น้อยกว่า 1,000 Concurrent Users โดยมีอัตราความสำเร็จของคำขอ ≥ 99.9%"],
+        ["Security", "NFR-SEC-01", "การสื่อสารทั้งหมดบังคับ HTTPS (TLS 1.2/1.3) ผ่าน Nginx + Let's Encrypt Auto-Renew และยืนยันตัวตนด้วย JWT Bearer + รหัสผ่าน BCrypt"],
+        ["Security", "NFR-SEC-02", "ป้องกัน SQL Injection 100% ด้วย Parameterized Queries (EF Core/Dapper) และป้องกัน Path Traversal ด้วยการเก็บไฟล์เอกสารเป็น Database BLOB"],
+        ["Security", "NFR-SEC-03", "บังคับการแยกข้อมูลระดับสาขา (Multi-Branch Isolation) แบบ Real-Time ที่ Backend (`BranchScopeHelper`) และ Fail-Closed เมื่อไม่ระบุสาขา"],
+        ["Security", "NFR-SEC-04", "ป้องกันการเปิดเผยเลขบัตรประชาชนใน URL สาธารณะด้วย Encrypted Shareable Token (`CitizenIdSecurity`) และการปกปิดเลขบัตรบางส่วน (Masked ID)"],
+        ["Code Quality", "NFR-QUAL-01", "ผ่านการตรวจสอบ Static Analysis ด้วย SonarQube ระดับ 0 High / 0 Medium Issues (จัดการ Promise, Regex Hardening, No Security Hotspots)"],
+        ["Accessibility", "NFR-A11Y-01", "องค์ประกอบฟอร์มและปุ่มควบคุมรองรับมาตรฐาน WCAG Accessibility (การผูก `htmlFor`/`id`, Keyboard Navigation และ Responsive Design)"],
+        ["Reliability", "NFR-RELI-01", "การลงทะเบียนและนำเข้าผลอบรมทำงานภายใต้ ACID Transaction พร้อม Health Check Endpoint (`/health`) และ Systemd Auto-Restart"]
     ]
     add_table_data(doc, nfr_headers, nfr_rows)
 
-    # Section 4: API Specifications
-    add_heading_1(doc, "4. รายละเอียดส่วนต่อประสานโปรแกรม (Interface Requirements & API Specifications)")
-    add_paragraph(doc, "ระบบ Back-End ให้บริการ RESTful API สำหรับการทำงานของ Front-End และระบบภายนอก โดยมี Endpoint สำคัญดังนี้:")
+    # Section 4: API Specifications (Actual Live Endpoints)
+    add_heading_1(doc, "4. รายละเอียดส่วนต่อประสานโปรแกรม (RESTful API Contracts — 20 Controllers)")
+    add_paragraph(doc,
+        "ระบบ Back-End ให้บริการ RESTful API บน ASP.NET Core 8 รวมทั้งสิ้น 20 Controllers (~116 Endpoints) โดยสรุป Endpoint หลักที่ใช้งานจริงในระบบปัจจุบันดังนี้:"
+    )
 
-    api_headers = ["HTTP Method", "API Route", "คำอธิบายการทำงาน", "รูปแบบ Request / Response"]
+    api_headers = ["หมวด / Controller", "HTTP & API Route", "สิทธิ์เข้าถึง", "คำอธิบายการทำงานหลัก"]
     api_rows = [
-        ["GET", "/api/config/system-status", "ตรวจสอบสถานะเปิด-ปิดรับสมัคร และเวลาที่กำหนด", "Res: { isOnline: bool, openPeriods: [...], serverTime: string }"],
-        ["GET", "/api/person/{nationId}", "ค้นหาข้อมูลผู้สมัครและประวัติเดิมตามเลขบัตรประชาชน", "Res: ข้อมูล person, address, license, affiliation ครบชุด"],
-        ["GET", "/api/locations/provinces", "ดึงรายชื่อจังหวัดทั้งหมดที่เปิดใช้งาน", "Res: [{ id: 1, name: 'กรุงเทพมหานคร' }, ...]"],
-        ["GET", "/api/locations/districts/{provinceId}", "ดึงรายชื่ออำเภอตามรหัสจังหวัด", "Res: [{ id: 101, name: 'พระนคร', provinceId: 1 }, ...]"],
-        ["GET", "/api/locations/sub-districts/{districtId}", "ดึงรายชื่อตำบลและรหัสไปรษณีย์ตามรหัสอำเภอ", "Res: [{ id: 1001, name: 'พระบรมมหาราชวัง', zipcode: '10200' }, ...]"],
-        ["GET", "/api/courses/list?agent_type={type}", "ดึงรายชื่อหลักสูตรที่เปิดรับตามประเภทตัวแทน", "Res: รายการคอร์ส พร้อมรอบวันเวลาอบรมที่ยังว่าง"],
-        ["GET", "/api/courses/pillars-matrix", "ดึงโครงสร้างตารางวิชา 4 Pillars สำหรับต่อ 4+", "Res: ข้อมูลวิชาในแต่ละ Pillar พร้อมจำนวนชั่วโมงและรอบวัน"],
-        ["POST", "/api/register/submit", "บันทึกข้อมูลการลงทะเบียนแบบ Multi-Table Transaction", "Req: JSON Payload ข้อมูลผู้สมัครทั้ง 6 Tab + ไฟล์เอกสาร Base64"],
-        ["GET", "/api/admin/enquiry", "ค้นหาและคัดกรองข้อมูลผู้สมัครสำหรับเจ้าหน้าที่", "Req Query: search, courseId, branchId, status, date / Res: Paginated List"],
-        ["GET", "/api/admin/audit-diff/{historyId}", "ดึงข้อมูลเปรียบเทียบประวัติการแก้ไขข้อมูล", "Res: { changedFields: [{ field: string, oldVal: string, newVal: string }] }"],
-        ["GET", "/api/admin/export/excel", "ส่งออกไฟล์รายงานผู้สมัครเป็น Excel (.xlsx)", "Res: Binary File Content-Disposition: attachment; filename=...xlsx"],
-        ["GET", "/api/admin/export/zip", "ส่งออกไฟล์บีบอัด ZIP แยกโฟลเดอร์ตามหลักสูตร", "Res: Binary ZIP Archive"]
+        ["System Health & Config", "GET /health\nGET /api/config/system-info\nGET, PUT /api/config", "Public / Admin",
+         "ตรวจสอบสถานะระบบ, ช่วงเวลาเปิด-ปิดรับสมัคร (Time Windows) และแก้ไขค่าตั้งค่าระบบ"],
+        ["Authentication", "POST /api/auth/login\nPOST /api/auth/register\nGET /api/auth/me", "Public / Auth",
+         "เข้าสู่ระบบด้วยเลขบัตร ปชช./Email/Username (รองรับ Default 5 หลักท้าย), สมัครสมาชิก และดึงสิทธิ์เมนูตาม Role"],
+        ["Profile & Password", "GET, PUT /api/auth/profile\nPUT /api/auth/change-password\nPOST /api/auth/forgot-password", "Authenticated",
+         "จัดการข้อมูลส่วนตัว เปลี่ยนรหัสผ่าน และขอรีเซ็ตรหัสผ่าน"],
+        ["Registration & Upload", "GET /api/person/{nationId}\nPOST /api/person/refresh-oic/{nationId}\nPOST /api/registration\nPOST /api/upload", "Public / Auth",
+         "Smart Auto-Fill จาก DB/คปภ., บันทึกใบสมัคร 6 ขั้นตอนแบบ Transaction + สร้างบัญชี Applicant อัตโนมัติ, อัปโหลดเอกสาร BLOB"],
+        ["Public Enquiry", "GET /api/enquiry/encode/{citizenId}\nGET /api/enquiry/{citizenIdOrCode}", "Public",
+         "สร้างลิงก์ Token เข้ารหัส และตรวจสอบสถานะการสมัคร/ประวัติผ่านอบรมจริงแบบปกปิดเลขบัตร"],
+        ["Admin Dashboard & Trainees", "GET /api/admin/dashboard-stats\nGET /api/admin/trainee-training-status\nGET /api/admin/trainees\nGET /api/admin/trainees/{nationId}/full", "Admin / Viewer /\nbranch.manager",
+         "สถิติ Dashboard ลำดับชั้น, สืบค้นผลผ่านรายบุคคล, รายชื่อและรายละเอียดผู้สมัคร (บังคับ Branch Scope สำหรับ branch.manager)"],
+        ["Trainee Edit, Remark & Docs", "PUT /api/admin/trainees/{nationId}\nPUT /api/admin/trainees/{nationId}/remark\nGET /api/admin/trainees/{nationId}/documents\nGET /api/admin/documents/{id}/file", "Admin (Edit) /\nScoped Viewer (Read)",
+         "แก้ไขข้อมูลผู้สมัคร/หมายเหตุพร้อม Audit Diff และเปิดดูไฟล์เอกสาร BLOB ตามขอบเขตสาขา"],
+        ["Training Stamp Import", "GET /api/trainingstamp/template\nPOST /api/trainingstamp/preview\nPOST /api/trainingstamp/execute\nGET /api/trainingstamp/results\nPOST /api/trainingstamp/sync-verified/{resultId}", "Admin (Import) /\nbranch.manager (View)",
+         "ดาวน์โหลดแม่แบบ, พรีวิว, ประทับผลอบรม Excel คปภ./ITA Post แบบ Upsert, ดูผลประทับ (Scoped) และซิงค์ข้อมูลยืนยัน"],
+        ["Reports & Export", "GET /api/reports/Remarks\nPOST /api/reports/export", "Admin / Viewer /\nbranch.manager",
+         "รายงานหมายเหตุผู้สมัคร และส่งออก Excel (จัดกลุ่ม พ.ศ. / LMS Bulk), CSV UTF-8 BOM, ZIP ตามขอบเขตสาขา"],
+        ["Users & RBAC Roles", "GET, POST, PUT, DELETE /api/users\nPATCH /api/users/{id}/toggle-status\nGET, POST, PUT, DELETE /api/roles\nGET, POST, PUT, DELETE /api/roles/menus", "Superadmin / Admin",
+         "จัดการบัญชีผู้ใช้ (รวม `AllowedBranchIds` และ Default 5-digit password), จัดการบทบาท 7 Roles และ Dynamic Menus 13 เมนู"],
+        ["Master Data & OIC", "/api/location/* | /api/agentmaster/*\n/api/masterdata/* | /api/coursecurriculum/*\n/api/renewbasic/* | /api/renewdata/*\n/api/admin/oic/*", "Public (Read) /\nAdmin (CRUD)",
+         "จัดการจังหวัด/อำเภอ/ตำบล, ภาค/สาขา, 36 วิชา คปภ., รอบวันอบรม, กฎ Field/Value Mapping คปภ."],
+        ["Audit & System Logs", "GET /api/auditlog\nGET /api/auditlog/register/{registerId}\nGET /api/systemlog/files", "Superadmin / Admin",
+         "ตรวจสอบประวัติการแก้ไขข้อมูลแบบ Visual Diff และดาวน์โหลด/ดู Log ระบบหลังบ้าน"]
     ]
     add_table_data(doc, api_headers, api_rows)
 
     # Section 5: Deployment & Infrastructure
-    add_heading_1(doc, "5. โครงสร้างพื้นฐานและการติดตั้งใช้งาน (Deployment & Infrastructure)")
-    add_paragraph(doc, "ข้อกำหนดด้านสถาปัตยกรรมโครงสร้างพื้นฐานสำหรับรองรับการติดตั้งใช้งานระบบในสภาพแวดล้อมจริง (Production Environment):")
+    add_heading_1(doc, "5. โครงสร้างพื้นฐานและการติดตั้งใช้งานจริง (Production Deployment & Infrastructure)")
+    add_paragraph(doc,
+        "ระบบถูกออกแบบให้รองรับการทำงานทั้งบน Production Cloud VM ที่เปิดให้บริการจริงอยู่ในปัจจุบัน และสภาพแวดล้อม Local Docker / Enterprise SQL Server:"
+    )
 
-    add_heading_2(doc, "5.1 คุณลักษณะฮาร์ดแวร์และซอฟต์แวร์เซิร์ฟเวอร์ (Server Specifications)")
-    add_bullet(doc, "Application Server", "CPU: 4 Cores ขึ้นไป, RAM: 16 GB, OS: Windows Server 2022 หรือ Ubuntu Linux 22.04 LTS, รันผ่าน .NET 8 Runtime / Kestrel")
-    add_bullet(doc, "Database Server", "CPU: 8 Cores ขึ้นไป, RAM: 32 GB, Storage: SSD NVMe 500 GB (RAID 10), RDBMS: Microsoft SQL Server 2022 / 2025 Enterprise Edition")
-    add_bullet(doc, "Web Server / Reverse Proxy", "Apache HTTP Server 2.4 หรือ Microsoft IIS 10 พร้อมเปิดใช้งาน mod_proxy / Application Request Routing (ARR) และเปิดใช้งาน HTTP/2 และ TLS 1.3")
+    add_heading_2(doc, "5.1 สถาปัตยกรรม Production ปัจจุบัน (Live Google Compute Engine VM)")
+    infra_headers = ["องค์ประกอบ (Component)", "รายละเอียดการติดตั้งจริง (Live Production Specification)"]
+    infra_rows = [
+        ["Domain & Public Endpoint", "https://agentportal.วิริยะ.com/ (Punycode: https://agentportal.xn--z3cbl2brb.com) | Static IP: 34.29.162.204"],
+        ["Cloud Compute Node", "Google Compute Engine VM `free-tier-vm` (Zone: us-central1-a) | OS: Debian GNU/Linux 12 (Bookworm)"],
+        ["Web Server & TLS", "Nginx 1.22.1 Serve React Static Build (`/opt/register_form/dotnet/frontend/dist`) + Reverse Proxy `/api/*` -> `127.0.0.1:5000` | SSL/TLS: Let's Encrypt Auto-Renew"],
+        ["Application Runtime", "Native ASP.NET Core 8.0 (`viriyah-backend.service` ควบคุมด้วย systemd พร้อม Auto-Restart และ Health Check `/health`)"],
+        ["Production Database", "SQLite 3.40.1 (WAL Mode) ที่ `/opt/register_form/dotnet/backend/app.db` (46 ตาราง, 494 คอลัมน์) พร้อมสคริปต์ตรวจสอบ Integrity (`PRAGMA integrity_check`) และ Backup ก่อน Deploy ทุกครั้ง"],
+        ["Deployment Pipeline", "Deploy ผ่าน Git Pull + `dotnet publish` / `npm run build` + Sync/Backup Database + Restart `viriyah-backend.service` และตรวจ `/health`"]
+    ]
+    add_table_data(doc, infra_headers, infra_rows)
 
-    add_heading_2(doc, "5.2 การติดตั้งแบบ Containerization (Docker Compose Architecture)")
-    add_paragraph(doc, "ระบบรองรับการรันผ่าน Docker Container เพื่อความสะดวกในการเคลื่อนย้ายและทดสอบระบบ โดยมีไฟล์ `docker-compose.yml` ควบคุม Service ดังนี้:")
-    add_bullet(doc, "frontend-app", "Service สำหรับ Serve React Static Build ผ่าน Nginx หรือ Apache ทำหน้าที่รับคำขอจากผู้ใช้งาน")
-    add_bullet(doc, "backend-api", "Service สำหรับรัน ASP.NET Core 8 Web API เชื่อมต่อฐานข้อมูลและประมวลผลคำขอทั้งหมด")
-    add_bullet(doc, "database-node", "Service ฐานข้อมูลสำหรับการทดสอบ หรือเชื่อมต่อต่อไปยัง SQL Server คลัสเตอร์หลักขององค์กร")
+    add_heading_2(doc, "5.2 การติดตั้งแบบ Containerization และมาตรฐานองค์กร (Docker Compose & Enterprise SQL Server)")
+    add_bullet(doc, "Local Development & UAT (`docker-compose.yml`)",
+        "ประกอบด้วย 3 Containers หลัก: `dotnet-frontend` (React/Vite + Nginx), `dotnet-backend` (ASP.NET Core 8 Web API bind-mount `app.db`), และ `mssql2025` (Microsoft SQL Server 2025 สำหรับการทดสอบและซิงค์มาตรฐานองค์กร)")
+    add_bullet(doc, "Enterprise On-Premise / High-Scale Option",
+        "สามารถสลับ Connection String ใน `appsettings.json` ไปยัง Microsoft SQL Server 2022/2025 Enterprise Cluster (8+ Cores, 32 GB RAM, NVMe RAID 10, TDE Encryption) ได้ทันทีโดยไม่ต้องปรับแก้ Business Logic")
 
     # Save Document
     out_path = r"c:\Users\ednak\OneDrive\Desktop\datamangement\www\register_form\dotnet\document\2_System_Requirements_Specification_SRS.docx"
     doc.save(out_path)
     print(f"SRS generated successfully at: {out_path}")
 
+
 if __name__ == "__main__":
     build_srs()
-
