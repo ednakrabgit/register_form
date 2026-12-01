@@ -113,7 +113,7 @@ export default function PublicLayout() {
                         แบบฟอร์มลงทะเบียน
                       </Link>
 
-                      {['Superadmin', 'Admin', 'Viewer'].includes(user?.role) && (
+                      {['superadmin', 'admin', 'viewer', 'branch.manager'].includes(String(user?.role || '').toLowerCase()) && (
                         <Link 
                           to="/admin" 
                           onClick={() => setDropdownOpen(false)}

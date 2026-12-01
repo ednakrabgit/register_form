@@ -22,8 +22,13 @@ namespace backend.Models
         public string PasswordHash { get; set; } = null!;
 
         [Required]
-        [MaxLength(20)]
-        public string Role { get; set; } = "Applicant"; // e.g., "Superadmin", "Admin", "Viewer", "Applicant"
+        [MaxLength(50)]
+        public string Role { get; set; } = "Applicant"; // e.g., "Superadmin", "Admin", "Viewer", "branch.manager", "Applicant"
+
+        /// <summary>
+        /// รายการรหัสสาขาที่อนุญาตให้เข้าดู/จัดการ (คั่นด้วยจุลภาค เช่น "5,6,7") สำหรับบทบาท branch.manager
+        /// </summary>
+        public string? AllowedBranchIds { get; set; }
 
         [MaxLength(13)]
         public string? NationId { get; set; }

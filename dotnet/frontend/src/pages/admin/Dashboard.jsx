@@ -9,7 +9,7 @@ import {
   Filter, RotateCcw, ChevronLeft, ChevronRight, Award, GraduationCap,
   CheckCircle2, XCircle, AlertTriangle, Search, FileCheck2, Sparkles,
   BookOpen, CalendarDays, ExternalLink, HelpCircle, ChevronDown, ChevronUp,
-  Layers, ListFilter, CheckSquare
+  Layers, ListFilter, CheckSquare, Building2
 } from 'lucide-react';
 
 
@@ -391,6 +391,24 @@ export default function Dashboard() {
           </button>
         </div>
       </div>
+
+      {/* Branch Manager Scope Banner */}
+      {stats?.branchScope?.isBranchScoped && (
+        <div className="px-4 py-3 rounded-xl bg-teal-50 border border-teal-200 text-teal-900 text-sm flex flex-wrap items-center justify-between gap-2 shadow-2xs">
+          <div className="flex items-center gap-2.5">
+            <Building2 className="w-5 h-5 text-teal-600 shrink-0" />
+            <span>
+              <strong>ขอบเขตสิทธิ์ผู้จัดการสาขา (branch.manager):</strong> ข้อมูลสถิติและผลการค้นหาทั้งหมดแสดงเฉพาะสาขา{' '}
+              <strong className="underline">
+                {Array.isArray(stats.branchScope.allowedBranches) && stats.branchScope.allowedBranches.length > 0
+                  ? stats.branchScope.allowedBranches.map(b => b.branchName).join(', ')
+                  : 'ยังไม่ได้กำหนดสาขา'}
+              </strong>{' '}
+              เท่านั้น (โหมดดูข้อมูล / Read-Only)
+            </span>
+          </div>
+        </div>
+      )}
 
       {/* System Shortcuts & Tools (Full width row with 4 cols) */}
       <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-5">

@@ -26,6 +26,12 @@ namespace backend.Controllers
         [HttpPost]
         public async Task<IActionResult> UploadDocuments([FromForm] string nationalId, [FromForm] string? phone = null)
         {
+            var uploadCallerRole = backend.Common.RoleHierarchy.GetCallerRole(HttpContext);
+            if (backend.Common.RoleHierarchy.IsViewerOnlyRole(uploadCallerRole))
+            {
+                return StatusCode(403, new { message = "ผู้ใช้งานในบทบาท Viewer / branch.manager ไม่มีสิทธิ์อัปโหลดหรือแก้ไขเอกสาร" });
+            }
+
             if (string.IsNullOrEmpty(nationalId)) return BadRequest("National ID is required");
             
             var cleanNationId = nationalId.Replace("-", "");

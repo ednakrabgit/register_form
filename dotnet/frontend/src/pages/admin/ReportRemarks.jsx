@@ -1,22 +1,25 @@
 import { API_BASE_URL, API_ORIGIN } from '../../config/api';
 import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
-
-
+import { useAuth } from '../../context/AuthContext';
 
 export default function ReportRemarks() {
+  const { token, isBranchManager, allowedBranches } = useAuth();
   const [data, setData] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
   useEffect(() => {
     void fetchData();
-  }, []);
+  }, [token]);
 
   const fetchData = async () => {
     try {
       setLoading(true);
-      const res = await fetch(`${API_BASE_URL}/Reports/Remarks`);
+      const authToken = token || localStorage.getItem('authToken');
+      const res = await fetch(`${API_BASE_URL}/Reports/Remarks`, {
+        headers: authToken ? { 'Authorization': `Bearer ${authToken}` } : {}
+      });
       if (!res.ok) throw new Error('Failed to fetch data');
       const json = await res.json();
       setData(json);
@@ -31,6 +34,15 @@ export default function ReportRemarks() {
 
   return (
     <div className="max-w-6xl mx-auto">
+      {isBranchManager && (
+        <div className="mb-4 px-4 py-3 rounded-xl bg-teal-50 border border-teal-200 text-teal-900 text-sm flex items-center gap-2.5">
+          <i className="fas fa-building text-teal-600"></i>
+          <span>
+            <strong>ขอบเขตสิทธิ์ผู้จัดการสาขา (branch.manager):</strong> แสดงเฉพาะข้อมูลในสาขา{' '}
+            <strong className="underline">{allowedBranches.length > 0 ? allowedBranches.map(b => b.branchName).join(', ') : 'ยังไม่ได้กำหนดสาขา'}</strong>
+          </span>
+        </div>
+      )}
       <div className="mb-6 border-b-2 border-primary pb-4 flex justify-between items-center">
         <div>
           <h2 className="text-3xl font-bold text-primary mb-2">รายงานหมายเหตุ (Remarks)</h2>

@@ -20,9 +20,23 @@ namespace backend.Controllers
         [HttpGet("Remarks")]
         public async Task<IActionResult> GetRemarksReport()
         {
+            var caller = backend.Common.BranchScopeHelper.GetCallerContext(HttpContext, _context);
+            HashSet<string>? allowedNationIds = null;
+            if (caller.IsBranchScoped)
+            {
+                allowedNationIds = await backend.Common.BranchScopeHelper.GetAllowedNationIdsAsync(_context, caller.AllowedBranchIds);
+            }
+
             // Fetch trainees where Remark is not null or empty
-            var trainees = await _context.Registers
-                .Where(r => !string.IsNullOrEmpty(r.Remark))
+            var query = _context.Registers
+                .Where(r => !string.IsNullOrEmpty(r.Remark));
+
+            if (allowedNationIds != null)
+            {
+                query = query.Where(r => r.NationalId != null && allowedNationIds.Contains(r.NationalId));
+            }
+
+            var trainees = await query
                 .OrderByDescending(r => r.CreatedAt)
                 .Select(r => new {
                     r.Id,
@@ -55,9 +69,16 @@ namespace backend.Controllers
             public bool CustomColumns { get; set; }
         }
 
-                [HttpPost("export")]
+        [HttpPost("export")]
         public async Task<IActionResult> ExportData([FromBody] ExportRequest request)
         {
+            var caller = backend.Common.BranchScopeHelper.GetCallerContext(HttpContext, _context);
+            HashSet<string>? allowedNationIds = null;
+            if (caller.IsBranchScoped)
+            {
+                allowedNationIds = await backend.Common.BranchScopeHelper.GetAllowedNationIdsAsync(_context, caller.AllowedBranchIds);
+            }
+
             var query = _context.Persons
                 .Include(p => p.Registrations)
                 .Include(p => p.Licenses)
@@ -72,6 +93,11 @@ namespace backend.Controllers
                 .Include(p => p.Others)
                     .ThenInclude(o => o.Specialties)
                 .AsQueryable();
+
+            if (allowedNationIds != null)
+            {
+                query = query.Where(p => p.NationId != null && allowedNationIds.Contains(p.NationId));
+            }
 
             if (!string.IsNullOrEmpty(request.SearchTerm))
             {

@@ -63,6 +63,18 @@ export default function AdminLayout() {
             <span className="text-xs bg-[#ffc107] text-[#003B6F] font-bold px-2.5 py-0.5 rounded-full mt-1">
               {user?.role || 'Admin'}
             </span>
+            {String(user?.role || '').toLowerCase() === 'branch.manager' && (
+              <div className="mt-2 w-full bg-white/10 rounded-lg px-2 py-1.5 text-[11px] text-white/95 border border-white/20">
+                <div className="text-[10px] text-[#ffc107] font-semibold mb-0.5">
+                  <i className="fas fa-building mr-1"></i>สาขาที่ได้รับสิทธิ์:
+                </div>
+                <div className="leading-snug break-words">
+                  {Array.isArray(user?.allowedBranches) && user.allowedBranches.length > 0
+                    ? user.allowedBranches.map(b => b.branchName).join(', ')
+                    : 'ยังไม่ได้กำหนดสาขา'}
+                </div>
+              </div>
+            )}
           </div>
         </div>
 

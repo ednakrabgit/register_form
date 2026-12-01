@@ -22,7 +22,7 @@ namespace backend.Controllers
             public string Username { get; set; } = null!;
             public string? Email { get; set; }
             public string Password { get; set; } = null!;
-            public string Role { get; set; } = "Applicant"; // Superadmin, Admin, Viewer, Applicant
+            public string Role { get; set; } = "Applicant"; // Superadmin, Admin, Viewer, branch.manager, Applicant
             public string? NationId { get; set; }
             public string? TitleTh { get; set; }
             public string? FirstName { get; set; }
@@ -30,6 +30,7 @@ namespace backend.Controllers
             public string? FullName { get; set; }
             public string? Phone { get; set; }
             public bool IsActive { get; set; } = true;
+            public List<int>? AllowedBranchIds { get; set; }
         }
 
         public class UpdateUserDto
@@ -43,6 +44,7 @@ namespace backend.Controllers
             public string? FullName { get; set; }
             public string? Phone { get; set; }
             public bool IsActive { get; set; } = true;
+            public List<int>? AllowedBranchIds { get; set; }
         }
 
         public class ChangePasswordDto
@@ -56,6 +58,12 @@ namespace backend.Controllers
         [HttpGet]
         public async Task<IActionResult> GetUsers([FromQuery] string? search, [FromQuery] string? role, [FromQuery] bool? isActive)
         {
+            var callerRole = backend.Common.RoleHierarchy.GetCallerRole(HttpContext);
+            if (backend.Common.RoleHierarchy.IsViewerOnlyRole(callerRole))
+            {
+                return StatusCode(403, new { message = "ไม่มีสิทธิ์เข้าถึงข้อมูลจัดการผู้ใช้งาน" });
+            }
+
             var query = _context.Users.AsQueryable();
 
             if (!string.IsNullOrWhiteSpace(role) && role != "all")
@@ -80,9 +88,23 @@ namespace backend.Controllers
                 );
             }
 
-            var users = await query
+            var branchDict = await _context.AgentBranches
+                .AsNoTracking()
+                .ToDictionaryAsync(b => b.Id, b => b.Name);
+
+            var rawUsers = await query
                 .OrderByDescending(u => u.CreatedAt)
-                .Select(u => new
+                .ToListAsync();
+
+            var users = rawUsers.Select(u =>
+            {
+                var branchIds = backend.Common.BranchScopeHelper.ParseBranchIds(u.AllowedBranchIds);
+                var branchNames = branchIds
+                    .Where(id => branchDict.ContainsKey(id))
+                    .Select(id => branchDict[id])
+                    .ToList();
+
+                return new
                 {
                     u.Id,
                     u.Username,
@@ -95,9 +117,11 @@ namespace backend.Controllers
                     u.IsEmailVerified,
                     u.LastLoginAt,
                     u.CreatedAt,
-                    u.UpdatedAt
-                })
-                .ToListAsync();
+                    u.UpdatedAt,
+                    AllowedBranchIds = branchIds,
+                    AllowedBranchNames = branchNames
+                };
+            }).ToList();
 
             return Ok(users);
         }
@@ -108,8 +132,17 @@ namespace backend.Controllers
         [HttpGet("{id}")]
         public async Task<IActionResult> GetUser(int id)
         {
+            var callerRole = backend.Common.RoleHierarchy.GetCallerRole(HttpContext);
+            if (backend.Common.RoleHierarchy.IsViewerOnlyRole(callerRole))
+            {
+                return StatusCode(403, new { message = "ไม่มีสิทธิ์เข้าถึงข้อมูลจัดการผู้ใช้งาน" });
+            }
+
             var user = await _context.Users.FindAsync(id);
             if (user == null) return NotFound(new { message = "ไม่พบผู้ใช้งาน" });
+
+            var branchIds = backend.Common.BranchScopeHelper.ParseBranchIds(user.AllowedBranchIds);
+            var allowedBranches = await backend.Common.BranchScopeHelper.GetBranchDetailsAsync(_context, branchIds);
 
             return Ok(new
             {
@@ -124,7 +157,9 @@ namespace backend.Controllers
                 user.IsEmailVerified,
                 user.LastLoginAt,
                 user.CreatedAt,
-                user.UpdatedAt
+                user.UpdatedAt,
+                AllowedBranchIds = branchIds,
+                AllowedBranches = allowedBranches
             });
         }
 
@@ -186,12 +221,19 @@ namespace backend.Controllers
                 ? dto.FullName.Trim()
                 : $"{dto.TitleTh}{dto.FirstName} {dto.LastName}".Trim();
 
+            string? serializedBranches = backend.Common.BranchScopeHelper.SerializeBranchIds(dto.AllowedBranchIds);
+            if (backend.Common.RoleHierarchy.IsBranchScopedRole(dto.Role) && string.IsNullOrEmpty(serializedBranches))
+            {
+                return BadRequest(new { message = "กรุณากำหนดสาขาที่อนุญาตอย่างน้อย 1 สาขาสำหรับบทบาท branch.manager" });
+            }
+
             var newUser = new User
             {
                 Username = cleanUsername,
                 Email = cleanEmail ?? (dto.Role == "Applicant" ? cleanUsername : null),
                 PasswordHash = dto.Password, // Plain/hash
                 Role = dto.Role,
+                AllowedBranchIds = backend.Common.RoleHierarchy.IsBranchScopedRole(dto.Role) ? serializedBranches : serializedBranches,
                 NationId = cleanNationId,
                 FullName = cleanFullName,
                 Phone = dto.Phone?.Trim(),
@@ -297,7 +339,14 @@ namespace backend.Controllers
                 ? dto.FullName.Trim()
                 : $"{dto.TitleTh}{dto.FirstName} {dto.LastName}".Trim();
 
+            string? serializedBranches = backend.Common.BranchScopeHelper.SerializeBranchIds(dto.AllowedBranchIds);
+            if (backend.Common.RoleHierarchy.IsBranchScopedRole(dto.Role) && string.IsNullOrEmpty(serializedBranches))
+            {
+                return BadRequest(new { message = "กรุณากำหนดสาขาที่อนุญาตอย่างน้อย 1 สาขาสำหรับบทบาท branch.manager" });
+            }
+
             user.Role = dto.Role;
+            user.AllowedBranchIds = backend.Common.RoleHierarchy.IsBranchScopedRole(dto.Role) ? serializedBranches : serializedBranches;
             user.FullName = cleanFullName;
             user.Phone = dto.Phone?.Trim();
             user.IsActive = dto.IsActive;

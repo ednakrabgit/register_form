@@ -279,9 +279,63 @@ try
         }
         }
 
-        // Auto-seed and synchronize admin_menus & admin_role_permissions across all environments
+        // Ensure AllowedBranchIds column exists on admin_users (SQLite & SQL Server)
         try
         {
+            if (context.Database.IsSqlite())
+            {
+                using var cmd = context.Database.GetDbConnection().CreateCommand();
+                cmd.CommandText = "PRAGMA table_info(admin_users);";
+                if (cmd.Connection!.State != System.Data.ConnectionState.Open) cmd.Connection.Open();
+                bool hasAllowedBranchIds = false;
+                using (var reader = cmd.ExecuteReader())
+                {
+                    while (reader.Read())
+                    {
+                        if (string.Equals(reader.GetString(1), "AllowedBranchIds", StringComparison.OrdinalIgnoreCase))
+                        {
+                            hasAllowedBranchIds = true;
+                            break;
+                        }
+                    }
+                }
+                if (!hasAllowedBranchIds)
+                {
+                    context.Database.ExecuteSqlRaw("ALTER TABLE admin_users ADD COLUMN AllowedBranchIds TEXT NULL;");
+                    Serilog.Log.Information("Added AllowedBranchIds column to SQLite admin_users");
+                }
+            }
+            else
+            {
+                context.Database.ExecuteSqlRaw(@"
+                    IF OBJECT_ID('admin_users', 'U') IS NOT NULL AND COL_LENGTH('admin_users', 'AllowedBranchIds') IS NULL
+                    BEGIN
+                        ALTER TABLE admin_users ADD AllowedBranchIds NVARCHAR(MAX) NULL;
+                    END
+                ");
+            }
+        }
+        catch (Exception ex)
+        {
+            Serilog.Log.Warning(ex, "Failed to ensure AllowedBranchIds column on admin_users: {Message}", ex.Message);
+        }
+
+        // Auto-seed and synchronize admin_roles, admin_menus & admin_role_permissions across all environments
+        try
+        {
+            if (!context.Roles.Any(r => r.RoleCode.ToLower() == "branch.manager"))
+            {
+                context.Roles.Add(new backend.Models.Role
+                {
+                    RoleCode = "branch.manager",
+                    RoleName = "ผู้จัดการสาขา (Branch Manager)",
+                    Description = "ดูข้อมูลผู้สมัครและรายงานเฉพาะสาขาที่กำหนดสิทธิ์เท่านั้น (Read-Only)",
+                    IsSystem = true,
+                    CreatedAt = DateTime.UtcNow
+                });
+                context.SaveChanges();
+            }
+
             var defaultMenus = new (string Key, string Name, string Cat, string Icon, string Path, int Sort)[]
             {
                 ("dashboard", "หน้าแรก (Dashboard)", "Admin", "fas fa-home", "/admin", 1),
@@ -345,7 +399,8 @@ try
                             canView = menu.Category == "Admin" || menu.MenuKey == "profile";
                             canEdit = menu.Category == "Admin" || menu.MenuKey == "profile";
                         }
-                        else if (role.RoleCode.Equals("Viewer", StringComparison.OrdinalIgnoreCase))
+                        else if (role.RoleCode.Equals("Viewer", StringComparison.OrdinalIgnoreCase) ||
+                                 role.RoleCode.Equals("branch.manager", StringComparison.OrdinalIgnoreCase))
                         {
                             canView = new[] { "dashboard", "trainees", "reports", "profile" }.Contains(menu.MenuKey);
                             canEdit = menu.MenuKey == "profile";

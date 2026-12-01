@@ -103,7 +103,11 @@ export function AuthProvider({ children }) {
   const role = user?.role || null;
   const normalizedRole = String(role || '').toLowerCase();
   const isApplicant = normalizedRole === 'applicant';
-  const isAdminOrViewer = ['superadmin', 'admin', 'viewer', 'admin2', 'admin3'].includes(normalizedRole) || (user?.permissions && user.permissions.some(p => p.canView && p.menuKey !== 'registration_form' && p.menuKey !== 'my_registrations'));
+  const isBranchManager = normalizedRole === 'branch.manager';
+  const isViewerOnly = normalizedRole === 'viewer' || normalizedRole === 'branch.manager';
+  const allowedBranchIds = Array.isArray(user?.allowedBranchIds) ? user.allowedBranchIds : [];
+  const allowedBranches = Array.isArray(user?.allowedBranches) ? user.allowedBranches : [];
+  const isAdminOrViewer = ['superadmin', 'admin', 'viewer', 'branch.manager', 'admin2', 'admin3'].includes(normalizedRole) || (user?.permissions && user.permissions.some(p => p.canView && p.menuKey !== 'registration_form' && p.menuKey !== 'my_registrations'));
 
   // Dynamic permission checkers
   const hasPermission = (menuKey, action = 'view') => {
@@ -116,7 +120,10 @@ export function AuthProvider({ children }) {
     if (!user.permissions || !Array.isArray(user.permissions) || user.permissions.length === 0) {
       // Fallback defaults for standard roles if permissions not loaded
       if (userRole.startsWith('admin')) return !['registration_form', 'my_registrations'].includes(targetKey);
-      if (userRole === 'viewer') return action === 'view' && ['dashboard', 'trainees', 'reports', 'profile'].includes(targetKey);
+      if (userRole === 'viewer' || userRole === 'branch.manager') {
+        if (targetKey === 'profile') return true;
+        return action === 'view' && ['dashboard', 'trainees', 'reports'].includes(targetKey);
+      }
       if (userRole === 'applicant') return ['registration_form', 'my_registrations', 'trainees', 'profile'].includes(targetKey);
       return false;
     }
@@ -127,6 +134,11 @@ export function AuthProvider({ children }) {
     if (!perm) {
       if (userRole.startsWith('admin') || userRole === 'superadmin') return !['registration_form', 'my_registrations'].includes(targetKey);
       if (userRole === 'applicant' && targetKey === 'trainees') return true;
+      return false;
+    }
+
+    // Viewer & branch.manager are strictly read-only except on their own profile
+    if ((userRole === 'viewer' || userRole === 'branch.manager') && action === 'edit' && targetKey !== 'profile') {
       return false;
     }
 
@@ -145,6 +157,10 @@ export function AuthProvider({ children }) {
       role,
       isAuthenticated,
       isApplicant,
+      isBranchManager,
+      isViewerOnly,
+      allowedBranchIds,
+      allowedBranches,
       isAdminOrViewer,
       isLoading,
       login,

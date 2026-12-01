@@ -390,6 +390,8 @@ namespace backend.Controllers
 
             if (!string.IsNullOrEmpty(user.FullName)) claims.Add(new Claim("FullName", user.FullName));
 
+            if (!string.IsNullOrEmpty(user.AllowedBranchIds)) claims.Add(new Claim("AllowedBranchIds", user.AllowedBranchIds));
+
 
 
             var tokenDescriptor = new SecurityTokenDescriptor
@@ -456,6 +458,9 @@ namespace backend.Controllers
 
             
 
+            var allowedBranchIds = backend.Common.BranchScopeHelper.ParseBranchIds(user.AllowedBranchIds);
+            var allowedBranches = await backend.Common.BranchScopeHelper.GetBranchDetailsAsync(_context, allowedBranchIds);
+
             return Ok(new 
 
             { 
@@ -479,6 +484,10 @@ namespace backend.Controllers
                     fullName = user.FullName,
 
                     phone = user.Phone,
+
+                    allowedBranchIds = allowedBranchIds,
+
+                    allowedBranches = allowedBranches,
 
                     permissions = permissions
 
@@ -858,6 +867,9 @@ namespace backend.Controllers
 
 
 
+                var allowedBranchIds = backend.Common.BranchScopeHelper.ParseBranchIds(user.AllowedBranchIds);
+                var allowedBranches = await backend.Common.BranchScopeHelper.GetBranchDetailsAsync(_context, allowedBranchIds);
+
                 return Ok(new
 
                 {
@@ -875,6 +887,10 @@ namespace backend.Controllers
                     fullName = user.FullName,
 
                     phone = user.Phone,
+
+                    allowedBranchIds = allowedBranchIds,
+
+                    allowedBranches = allowedBranches,
 
                     permissions = permissions
 

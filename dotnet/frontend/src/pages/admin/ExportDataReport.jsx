@@ -361,9 +361,13 @@ export default function ExportDataReport() {
         customColumns: exportType === 'custom'
       };
 
+      const authToken = localStorage.getItem('authToken');
       const res = await fetch(`${API_BASE_URL}/reports/export`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(authToken ? { 'Authorization': `Bearer ${authToken}` } : {})
+        },
         body: JSON.stringify(payload)
       });
 

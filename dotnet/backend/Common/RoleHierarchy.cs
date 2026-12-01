@@ -40,14 +40,27 @@ namespace backend.Common
 
         public static int GetRoleLevel(string? roleCode)
         {
-            return (roleCode?.ToLower()) switch
+            return (roleCode?.Trim().ToLower()) switch
             {
                 "superadmin" => 100,
                 "admin" => 50,
+                "branch.manager" => 20,
                 "viewer" => 20,
                 "applicant" => 10,
                 _ => 30 // Custom created roles default to level 30 (below Admin)
             };
+        }
+
+        public static bool IsViewerOnlyRole(string? roleCode)
+        {
+            var r = roleCode?.Trim().ToLower();
+            return r == "viewer" || r == "branch.manager";
+        }
+
+        public static bool IsBranchScopedRole(string? roleCode)
+        {
+            var r = roleCode?.Trim().ToLower();
+            return r == "branch.manager";
         }
 
         /// <summary>

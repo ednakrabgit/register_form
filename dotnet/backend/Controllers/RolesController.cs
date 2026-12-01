@@ -298,10 +298,10 @@ namespace backend.Controllers
         [HttpPost]
         public async Task<IActionResult> CreateRole([FromBody] CreateRoleDto dto)
         {
-            var callerRole = User.FindFirst(System.Security.Claims.ClaimTypes.Role)?.Value;
-            if (string.Equals(callerRole, "Viewer", StringComparison.OrdinalIgnoreCase))
+            var callerRole = backend.Common.RoleHierarchy.GetCallerRole(HttpContext);
+            if (backend.Common.RoleHierarchy.IsViewerOnlyRole(callerRole))
             {
-                return StatusCode(403, new { message = "บทบาท Viewer มีสิทธิ์สำหรับค้นหาและดูข้อมูล (Enquiry Only) เท่านั้น ไม่ได้รับอนุญาตให้สร้างหรือแก้ไขสิทธิ์" });
+                return StatusCode(403, new { message = "บทบาท Viewer / branch.manager มีสิทธิ์สำหรับค้นหาและดูข้อมูลเท่านั้น ไม่ได้รับอนุญาตให้สร้างหรือแก้ไขสิทธิ์" });
             }
 
             if (string.IsNullOrWhiteSpace(dto.RoleCode) || string.IsNullOrWhiteSpace(dto.RoleName))

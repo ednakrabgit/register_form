@@ -52,7 +52,6 @@ const formatStampDateDisplay = (dateStr) => {
 
 export default function TraineeEditModal({ nationId, isReadOnly = false, onClose, onSuccess }) {
   const { user, canEditMenu } = useAuth();
-  const effectiveReadOnly = isReadOnly || user?.role === 'Viewer' || !canEditMenu('trainees');
   const storedUser = (() => {
     try {
       return JSON.parse(localStorage.getItem('admin_user') || localStorage.getItem('user') || '{}');
@@ -61,6 +60,7 @@ export default function TraineeEditModal({ nationId, isReadOnly = false, onClose
     }
   })();
   const effectiveRole = (user?.role || storedUser?.role || '').toLowerCase();
+  const effectiveReadOnly = isReadOnly || effectiveRole === 'viewer' || effectiveRole === 'branch.manager' || !canEditMenu('trainees');
   const canManageRemark = effectiveRole === 'superadmin' || effectiveRole.startsWith('admin');
   const [activeTab, setActiveTab] = useState('personal'); // 'personal' | 'address' | 'license' | 'course' | 'other'
   const [loading, setLoading] = useState(true);

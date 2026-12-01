@@ -332,6 +332,22 @@ export default function TraineesList() {
 
   return (
     <div>
+      {String(user?.role || '').toLowerCase() === 'branch.manager' && (
+        <div className="mb-4 px-4 py-3 rounded-xl bg-teal-50 border border-teal-200 text-teal-900 text-sm flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5">
+            <i className="fas fa-building text-teal-600"></i>
+            <span>
+              <strong>ขอบเขตสิทธิ์ผู้จัดการสาขา (branch.manager):</strong> แสดงและส่งออกข้อมูลเฉพาะสาขา{' '}
+              <strong className="underline">
+                {Array.isArray(user?.allowedBranches) && user.allowedBranches.length > 0
+                  ? user.allowedBranches.map(b => b.branchName).join(', ')
+                  : 'ยังไม่ได้กำหนดสาขา'}
+              </strong>{' '}
+              (ดูข้อมูลเท่านั้น / Read-Only)
+            </span>
+          </div>
+        </div>
+      )}
       <div className="flex flex-col md:flex-row justify-between items-center mb-6 gap-4">
         <h2 className="text-2xl font-bold text-primary">
           {user?.role === 'Applicant' ? 'ข้อมูลผู้สมัครของฉัน (My Trainee Profile)' : 'รายชื่อผู้ลงทะเบียนอบรม'}

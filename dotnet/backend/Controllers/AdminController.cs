@@ -71,26 +71,44 @@ namespace backend.Controllers
         {
             try
             {
-                var totalApplicants = await context.Persons.CountAsync();
+                var caller = backend.Common.BranchScopeHelper.GetCallerContext(HttpContext, context);
+                HashSet<string>? allowedNationIds = null;
+                if (caller.IsBranchScoped)
+                {
+                    allowedNationIds = await backend.Common.BranchScopeHelper.GetAllowedNationIdsAsync(context, caller.AllowedBranchIds);
+                }
+
+                var personsBaseQuery = context.Persons.AsNoTracking().AsQueryable();
+                var regsBaseQuery = context.PersonRegistrations.AsNoTracking().AsQueryable();
+                var licensesBaseQuery = context.PersonLicenses.AsNoTracking().AsQueryable();
+
+                if (allowedNationIds != null)
+                {
+                    personsBaseQuery = personsBaseQuery.Where(p => p.NationId != null && allowedNationIds.Contains(p.NationId));
+                    regsBaseQuery = regsBaseQuery.Where(r => r.NationId != null && allowedNationIds.Contains(r.NationId));
+                    licensesBaseQuery = licensesBaseQuery.Where(l => l.NationId != null && allowedNationIds.Contains(l.NationId));
+                }
+
+                var totalApplicants = await personsBaseQuery.CountAsync();
                 
                 var today = DateTime.UtcNow.Date;
                 var tomorrow = today.AddDays(1);
                 var startOfMonth = new DateTime(today.Year, today.Month, 1);
 
                 // Today registrations
-                var todayApplicants = await context.PersonRegistrations
+                var todayApplicants = await regsBaseQuery
                     .Where(r => r.start_time != null && r.start_time.Value >= today && r.start_time.Value < tomorrow)
                     .Select(r => r.NationId)
                     .Distinct()
                     .CountAsync();
 
-                var thisMonthApplicants = await context.PersonRegistrations
+                var thisMonthApplicants = await regsBaseQuery
                     .Where(r => r.start_time != null && r.start_time.Value >= startOfMonth)
                     .Select(r => r.NationId)
                     .Distinct()
                     .CountAsync();
 
-                var confirmedCount = await context.PersonRegistrations
+                var confirmedCount = await regsBaseQuery
                     .Where(r => r.confirmed == true)
                     .Select(r => r.NationId)
                     .Distinct()
@@ -100,13 +118,13 @@ namespace backend.Controllers
                 if (pendingCount < 0) pendingCount = 0;
 
                 // License Type Breakdown
-                var agentCount = await context.PersonLicenses
+                var agentCount = await licensesBaseQuery
                     .Where(l => l.CourseType != null && (l.CourseType.ToLower().Contains("agent") || l.CourseType.Contains("ตัวแทน")))
                     .Select(l => l.NationId)
                     .Distinct()
                     .CountAsync();
 
-                var brokerCount = await context.PersonLicenses
+                var brokerCount = await licensesBaseQuery
                     .Where(l => l.CourseType != null && (l.CourseType.ToLower().Contains("broker") || l.CourseType.Contains("นายหน้า")))
                     .Select(l => l.NationId)
                     .Distinct()
@@ -121,7 +139,11 @@ namespace backend.Controllers
                 var renewPillars = await context.RenewPillars.ToListAsync();
                 var renewDates = await context.RenewDates.ToListAsync();
 
-                var allPersonCourses = await context.PersonCourses.ToListAsync();
+                var allPersonCourses = await context.PersonCourses.AsNoTracking().ToListAsync();
+                if (allowedNationIds != null)
+                {
+                    allPersonCourses = allPersonCourses.Where(pc => pc.NationId != null && allowedNationIds.Contains(pc.NationId)).ToList();
+                }
                 
                 // Filter by Course Date Range if specified
                 int baseApplicantsForPercentage = totalApplicants;
@@ -129,7 +151,7 @@ namespace backend.Controllers
                 {
                     cStart = cStart.Date;
                     var cEndNext = cEnd.Date.AddDays(1);
-                    var filteredNations = await context.PersonRegistrations
+                    var filteredNations = await regsBaseQuery
                         .Where(r => r.start_time != null && r.start_time.Value >= cStart && r.start_time.Value < cEndNext)
                         .Select(r => r.NationId)
                         .Distinct()
@@ -226,7 +248,7 @@ namespace backend.Controllers
                     .ToList();
 
                 var tEndNext = tEnd.AddDays(1);
-                var regDatesRaw = await context.PersonRegistrations
+                var regDatesRaw = await regsBaseQuery
                     .Where(r => r.start_time != null && r.start_time.Value >= tStart && r.start_time.Value < tEndNext)
                     .Select(r => new { r.NationId, Date = r.start_time!.Value.Date })
                     .ToListAsync();
@@ -244,7 +266,7 @@ namespace backend.Controllers
                 }).ToList();
 
                 // Recent Registrations (latest 7)
-                var recentRegs = await context.PersonRegistrations
+                var recentRegs = await regsBaseQuery
                     .Where(r => r.start_time != null)
                     .OrderByDescending(r => r.start_time)
                     .Take(20)
@@ -296,7 +318,13 @@ namespace backend.Controllers
                 }).ToList();
 
             // Training Results Analytics from trn_training_result
-            var rawTrainingResults = await context.TrainingResults.ToListAsync();
+            var rawTrainingResults = await context.TrainingResults.AsNoTracking().ToListAsync();
+            if (allowedNationIds != null)
+            {
+                rawTrainingResults = rawTrainingResults
+                    .Where(r => r.NationId != null && allowedNationIds.Contains(r.NationId))
+                    .ToList();
+            }
             // Deduplicate per trainee per file/course to guarantee no duplicate counting
             var trainingResults = rawTrainingResults
                 .GroupBy(r => new { r.NationId, r.ImportFileName })
@@ -490,8 +518,13 @@ namespace backend.Controllers
                 .ToList();
 
             // Registration & System Matching Analytics (วิชาและผู้สมัครที่ยังไม่ประทับ / ยังไม่ผ่าน)
-            var rawPersonCourses = await context.PersonCourses.ToListAsync();
-            var allTrainings5y = await context.PersonTrainings5y.ToListAsync();
+            var rawPersonCourses = await context.PersonCourses.AsNoTracking().ToListAsync();
+            var allTrainings5y = await context.PersonTrainings5y.AsNoTracking().ToListAsync();
+            if (allowedNationIds != null)
+            {
+                rawPersonCourses = rawPersonCourses.Where(pc => pc.NationId != null && allowedNationIds.Contains(pc.NationId)).ToList();
+                allTrainings5y = allTrainings5y.Where(t => t.NationId != null && allowedNationIds.Contains(t.NationId)).ToList();
+            }
             var allCurriculums = await context.CourseCurriculums.ToListAsync();
             var roSubjectDict = renewOthers.ToDictionary(ro => ro.Id, ro => ro.SubjectId);
             var train5yByNation = allTrainings5y
@@ -596,6 +629,10 @@ namespace backend.Controllers
                 incompleteApplicants
             };
 
+                var allowedBranchDetails = caller.IsBranchScoped
+                    ? await backend.Common.BranchScopeHelper.GetBranchDetailsAsync(context, caller.AllowedBranchIds)
+                    : new List<object>();
+
                 return Ok(new
                 {
                     totalApplicants,
@@ -611,7 +648,13 @@ namespace backend.Controllers
                     trainingOverview,
                     courseDateCompletion,
                     courseHierarchyAnalytics,
-                    recentTrainingStamps
+                    recentTrainingStamps,
+                    branchScope = new
+                    {
+                        isBranchScoped = caller.IsBranchScoped,
+                        allowedBranchIds = caller.AllowedBranchIds.OrderBy(x => x).ToList(),
+                        allowedBranches = allowedBranchDetails
+                    }
                 });
             }
             catch (Exception ex)
@@ -631,6 +674,17 @@ namespace backend.Controllers
                 return Ok(new List<object>());
             }
 
+            var caller = backend.Common.BranchScopeHelper.GetCallerContext(HttpContext, context);
+            HashSet<string>? allowedNationIds = null;
+            if (caller.IsBranchScoped)
+            {
+                allowedNationIds = await backend.Common.BranchScopeHelper.GetAllowedNationIdsAsync(context, caller.AllowedBranchIds);
+                if (allowedNationIds.Count == 0)
+                {
+                    return Ok(new List<object>());
+                }
+            }
+
             var cleanSearch = search.Trim();
             var query = context.Persons
                 .Include(p => p.Registrations)
@@ -639,6 +693,11 @@ namespace backend.Controllers
                 .Include(p => p.Trainings)
                 .Include(p => p.TrainingResults)
                 .AsQueryable();
+
+            if (allowedNationIds != null)
+            {
+                query = query.Where(p => p.NationId != null && allowedNationIds.Contains(p.NationId));
+            }
 
             query = query.Where(p => 
                 p.NationId.Contains(cleanSearch) || 
@@ -957,7 +1016,7 @@ namespace backend.Controllers
             [FromQuery] string sortBy = "date",
             [FromQuery] string sortDir = "desc")
         {
-            var caller = GetCallerInfo(context);
+            var caller = backend.Common.BranchScopeHelper.GetCallerContext(HttpContext, context);
 
             var query = context.Persons
                 .Include(p => p.Registrations)
@@ -981,6 +1040,11 @@ namespace backend.Controllers
                     var email = caller.Email.ToLower();
                     query = query.Where(p => p.EmailAlt != null && p.EmailAlt.ToLower() == email);
                 }
+            }
+            else if (caller.IsBranchScoped)
+            {
+                var allowedNationIds = await backend.Common.BranchScopeHelper.GetAllowedNationIdsAsync(context, caller.AllowedBranchIds);
+                query = query.Where(p => p.NationId != null && allowedNationIds.Contains(p.NationId));
             }
 
             if (!string.IsNullOrEmpty(search))
@@ -1134,6 +1198,25 @@ namespace backend.Controllers
         [HttpGet("trainees/{nationId}/full")]
         public async Task<IActionResult> GetTraineeFull(string nationId, [FromServices] AppDbContext context)
         {
+            var caller = backend.Common.BranchScopeHelper.GetCallerContext(HttpContext, context);
+            if (caller.Role?.ToLower() == "applicant")
+            {
+                var cleanCallerNationId = caller.NationId?.Replace("-", "");
+                var cleanTargetNationId = nationId.Replace("-", "");
+                if (cleanCallerNationId != cleanTargetNationId)
+                {
+                    return StatusCode(403, new { message = "ผู้สมัครสามารถดูข้อมูลได้เฉพาะของตนเองเท่านั้น" });
+                }
+            }
+            else if (caller.IsBranchScoped)
+            {
+                var inBranch = await backend.Common.BranchScopeHelper.IsPersonInAllowedBranchesAsync(context, nationId, caller.AllowedBranchIds);
+                if (!inBranch)
+                {
+                    return StatusCode(403, new { message = "ท่านไม่มีสิทธิ์ดูข้อมูลผู้สมัครนอกสาขาที่ได้รับมอบหมาย" });
+                }
+            }
+
             var p = await context.Persons
                 .Include(x => x.Registrations)
                 .Include(x => x.Licenses)
@@ -1190,11 +1273,20 @@ namespace backend.Controllers
         [HttpPut("trainees/{nationId}")]
         public async Task<IActionResult> UpdateTraineeFull(string nationId, [FromBody] Person updatedPerson, [FromServices] AppDbContext context)
         {
-            var caller = GetCallerInfo(context);
+            var caller = backend.Common.BranchScopeHelper.GetCallerContext(HttpContext, context);
 
-            if (caller.Role?.ToLower() == "viewer")
+            if (backend.Common.RoleHierarchy.IsViewerOnlyRole(caller.Role))
             {
-                return StatusCode(403, new { message = "ผู้ใช้งานในบทบาท Viewer ไม่มีสิทธิ์แก้ไขข้อมูล" });
+                return StatusCode(403, new { message = "ผู้ใช้งานในบทบาท Viewer / branch.manager ไม่มีสิทธิ์แก้ไขข้อมูล" });
+            }
+
+            if (caller.IsBranchScoped)
+            {
+                var inBranch = await backend.Common.BranchScopeHelper.IsPersonInAllowedBranchesAsync(context, nationId, caller.AllowedBranchIds);
+                if (!inBranch)
+                {
+                    return StatusCode(403, new { message = "ท่านไม่มีสิทธิ์แก้ไขข้อมูลผู้สมัครนอกสาขาที่ได้รับมอบหมาย" });
+                }
             }
 
             // If caller is Applicant, ensure they can ONLY edit their own nationId
@@ -1415,12 +1507,20 @@ namespace backend.Controllers
         [HttpPut("trainees/{nationId}/remark")]
         public async Task<IActionResult> UpdateTraineeRemark(string nationId, [FromBody] TraineeRemarkDto dto, [FromServices] AppDbContext context)
         {
-            var caller = GetCallerInfo(context);
+            var caller = backend.Common.BranchScopeHelper.GetCallerContext(HttpContext, context);
             var roleLower = (caller.Role ?? "").ToLower();
             bool canManageRemark = roleLower == "superadmin" || roleLower.StartsWith("admin");
             if (!canManageRemark)
             {
                 return StatusCode(403, new { message = "เฉพาะ Super Admin และ เจ้าหน้าที่ฝ่ายฝึกอบรม (Admin) เท่านั้นที่สามารถแก้ไขหมายเหตุได้" });
+            }
+            if (caller.IsBranchScoped)
+            {
+                var inBranch = await backend.Common.BranchScopeHelper.IsPersonInAllowedBranchesAsync(context, nationId, caller.AllowedBranchIds);
+                if (!inBranch)
+                {
+                    return StatusCode(403, new { message = "ท่านไม่มีสิทธิ์แก้ไขหมายเหตุผู้สมัครนอกสาขาที่ได้รับมอบหมาย" });
+                }
             }
 
             var cleanNationId = (nationId ?? "").Replace("-", "").Trim();
@@ -1483,10 +1583,10 @@ namespace backend.Controllers
         [HttpDelete("trainees/{id}")]
         public async Task<IActionResult> DeleteTrainee(int id, [FromServices] AppDbContext context)
         {
-            var caller = GetCallerInfo(context);
-            if (caller.Role?.ToLower() == "viewer")
+            var caller = backend.Common.BranchScopeHelper.GetCallerContext(HttpContext, context);
+            if (backend.Common.RoleHierarchy.IsViewerOnlyRole(caller.Role))
             {
-                return StatusCode(403, new { message = "ผู้ใช้งานในบทบาท Viewer ไม่มีสิทธิ์ลบข้อมูล" });
+                return StatusCode(403, new { message = "ผู้ใช้งานในบทบาท Viewer / branch.manager ไม่มีสิทธิ์ลบข้อมูล" });
             }
 
             await _repository.DeleteAsync(id);
@@ -1497,6 +1597,16 @@ namespace backend.Controllers
         public async Task<IActionResult> GetTraineeDocuments(string nationId, [FromServices] AppDbContext context)
         {
             var cleanNationId = nationId.Replace("-", "");
+            var caller = backend.Common.BranchScopeHelper.GetCallerContext(HttpContext, context);
+            if (caller.IsBranchScoped)
+            {
+                var inBranch = await backend.Common.BranchScopeHelper.IsPersonInAllowedBranchesAsync(context, cleanNationId, caller.AllowedBranchIds);
+                if (!inBranch)
+                {
+                    return StatusCode(403, new { message = "ท่านไม่มีสิทธิ์ดูเอกสารผู้สมัครนอกสาขาที่ได้รับมอบหมาย" });
+                }
+            }
+
             var documents = await context.PersonDocuments
                 .Where(d => d.NationId == cleanNationId)
                 .Select(d => new
@@ -1518,6 +1628,16 @@ namespace backend.Controllers
             var doc = await context.PersonDocuments.FindAsync(id);
             if (doc == null)
                 return NotFound("Document file not found");
+
+            var caller = backend.Common.BranchScopeHelper.GetCallerContext(HttpContext, context);
+            if (caller.IsBranchScoped)
+            {
+                var inBranch = await backend.Common.BranchScopeHelper.IsPersonInAllowedBranchesAsync(context, doc.NationId, caller.AllowedBranchIds);
+                if (!inBranch)
+                {
+                    return StatusCode(403, new { message = "ท่านไม่มีสิทธิ์ดูเอกสารผู้สมัครนอกสาขาที่ได้รับมอบหมาย" });
+                }
+            }
 
             if (doc.FileData != null && doc.FileData.Length > 0)
             {

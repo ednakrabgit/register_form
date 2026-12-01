@@ -3,7 +3,7 @@ import { useState, useEffect } from 'react';
 import { 
   Users, UserPlus, Search, Filter, Shield, ShieldCheck, Eye, 
   UserCheck, Edit2, Trash2, Key, CheckCircle2, XCircle, AlertCircle, 
-  RefreshCw, X, Lock, Phone, Mail, CreditCard, Sliders, Plus, Layers
+  RefreshCw, X, Lock, Phone, Mail, CreditCard, Sliders, Plus, Layers, Building2
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 
@@ -31,6 +31,8 @@ export default function UserManagement() {
   // Users State
   const [users, setUsers] = useState([]);
   const [roles, setRoles] = useState([]);
+  const [branches, setBranches] = useState([]);
+  const [branchSearch, setBranchSearch] = useState('');
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [selectedRole, setSelectedRole] = useState('all');
@@ -68,7 +70,8 @@ export default function UserManagement() {
     lastName: '',
     fullName: '',
     phone: '',
-    isActive: true
+    isActive: true,
+    allowedBranchIds: []
   });
   const [newPassword, setNewPassword] = useState('');
 
@@ -132,6 +135,22 @@ export default function UserManagement() {
     }
   };
 
+  const fetchBranches = async () => {
+    try {
+      const res = await fetch(`${API_BASE_URL}/masterdata/agent-branches?all=true`, { headers: getAuthOnlyHeaders() });
+      if (res.ok) {
+        const data = await res.json();
+        setBranches(Array.isArray(data) ? data : []);
+      }
+    } catch (err) {
+      console.error("Failed to fetch agent branches", err);
+    }
+  };
+
+  useEffect(() => {
+    void fetchBranches();
+  }, []);
+
   useEffect(() => {
     setCurrentPage(1);
     void fetchUsers();
@@ -146,6 +165,7 @@ export default function UserManagement() {
   // --- User Handlers ---
   const handleOpenAddUser = () => {
     setCurrentUser(null);
+    setBranchSearch('');
     setUserFormData({
       username: '',
       email: '',
@@ -157,7 +177,8 @@ export default function UserManagement() {
       lastName: '',
       fullName: '',
       phone: '',
-      isActive: true
+      isActive: true,
+      allowedBranchIds: []
     });
     setIsModalOpen(true);
   };
@@ -168,6 +189,7 @@ export default function UserManagement() {
       return;
     }
     setCurrentUser(user);
+    setBranchSearch('');
     const parsed = parseFullName(user.fullName);
     setUserFormData({
       username: user.username,
@@ -180,7 +202,8 @@ export default function UserManagement() {
       lastName: parsed.lastName || '',
       fullName: user.fullName || '',
       phone: user.phone || '',
-      isActive: user.isActive
+      isActive: user.isActive,
+      allowedBranchIds: Array.isArray(user.allowedBranchIds) ? user.allowedBranchIds : []
     });
     setIsModalOpen(true);
   };
@@ -207,6 +230,12 @@ export default function UserManagement() {
   const handleUserSubmit = async (e) => {
     e.preventDefault();
     try {
+      const isBranchMgr = String(userFormData.role || '').toLowerCase() === 'branch.manager';
+      if (isBranchMgr && (!userFormData.allowedBranchIds || userFormData.allowedBranchIds.length === 0)) {
+        showAlert("error", "กรุณากำหนดสาขาที่อนุญาตอย่างน้อย 1 สาขาสำหรับบทบาท branch.manager");
+        return;
+      }
+
       const combinedFullName = `${userFormData.titleTh || ''}${userFormData.firstName || ''} ${userFormData.lastName || ''}`.trim();
       const payload = {
         username: userFormData.username,
@@ -219,7 +248,8 @@ export default function UserManagement() {
         lastName: userFormData.lastName?.trim() || null,
         fullName: combinedFullName || userFormData.fullName || null,
         phone: userFormData.phone || null,
-        isActive: userFormData.isActive
+        isActive: userFormData.isActive,
+        allowedBranchIds: isBranchMgr ? userFormData.allowedBranchIds : (userFormData.allowedBranchIds?.length ? userFormData.allowedBranchIds : null)
       };
 
       if (currentUser) {
@@ -557,14 +587,15 @@ export default function UserManagement() {
   // Stats calculation
   const totalCount = users.length;
   const adminCount = users.filter(u => u.role === 'Admin' || u.role === 'Superadmin').length;
-  const viewerCount = users.filter(u => u.role === 'Viewer').length;
+  const viewerCount = users.filter(u => u.role === 'Viewer' || u.role?.toLowerCase() === 'branch.manager').length;
   const applicantCount = users.filter(u => u.role === 'Applicant').length;
 
-  // Hierarchy Levels: Superadmin = 100, Admin = 50, Custom = 30, Viewer = 20, Applicant = 10
+  // Hierarchy Levels: Superadmin = 100, Admin = 50, Custom = 30, Viewer / branch.manager = 20, Applicant = 10
   const getRoleLevel = (roleCode) => {
     switch (roleCode?.toLowerCase()) {
       case 'superadmin': return 100;
       case 'admin': return 50;
+      case 'branch.manager': return 20;
       case 'viewer': return 20;
       case 'applicant': return 10;
       default: return 30; // custom roles
@@ -582,17 +613,60 @@ export default function UserManagement() {
   const getRoleBadge = (roleCode) => {
     switch (roleCode) {
       case 'Superadmin':
-        return <span className="bg-purple-100 text-purple-800 text-xs px-2.5 py-0.5 rounded-full font-bold flex items-center gap-1"><Shield className="w-3 h-3 text-purple-600" /> Superadmin</span>;
+        return <span className="bg-purple-100 text-purple-800 text-xs px-2.5 py-0.5 rounded-full font-bold inline-flex items-center gap-1"><Shield className="w-3 h-3 text-purple-600" /> Superadmin</span>;
       case 'Admin':
-        return <span className="bg-amber-100 text-amber-800 text-xs px-2.5 py-0.5 rounded-full font-bold flex items-center gap-1"><ShieldCheck className="w-3 h-3 text-amber-600" /> Admin</span>;
+        return <span className="bg-amber-100 text-amber-800 text-xs px-2.5 py-0.5 rounded-full font-bold inline-flex items-center gap-1"><ShieldCheck className="w-3 h-3 text-amber-600" /> Admin</span>;
+      case 'branch.manager':
+        return <span className="bg-teal-100 text-teal-800 text-xs px-2.5 py-0.5 rounded-full font-bold inline-flex items-center gap-1"><Building2 className="w-3 h-3 text-teal-600" /> branch.manager</span>;
       case 'Viewer':
-        return <span className="bg-emerald-100 text-emerald-800 text-xs px-2.5 py-0.5 rounded-full font-bold flex items-center gap-1"><Eye className="w-3 h-3 text-emerald-600" /> Viewer (สาขา)</span>;
+        return <span className="bg-emerald-100 text-emerald-800 text-xs px-2.5 py-0.5 rounded-full font-bold inline-flex items-center gap-1"><Eye className="w-3 h-3 text-emerald-600" /> Viewer (สาขา)</span>;
       case 'Applicant':
-        return <span className="bg-blue-100 text-blue-800 text-xs px-2.5 py-0.5 rounded-full font-bold flex items-center gap-1"><UserCheck className="w-3 h-3 text-blue-600" /> ผู้สมัคร (Applicant)</span>;
+        return <span className="bg-blue-100 text-blue-800 text-xs px-2.5 py-0.5 rounded-full font-bold inline-flex items-center gap-1"><UserCheck className="w-3 h-3 text-blue-600" /> ผู้สมัคร (Applicant)</span>;
       default:
-        return <span className="bg-slate-100 text-slate-800 text-xs px-2.5 py-0.5 rounded-full font-bold flex items-center gap-1"><Sliders className="w-3 h-3 text-slate-600" /> {roleCode}</span>;
+        return <span className="bg-slate-100 text-slate-800 text-xs px-2.5 py-0.5 rounded-full font-bold inline-flex items-center gap-1"><Sliders className="w-3 h-3 text-slate-600" /> {roleCode}</span>;
     }
   };
+
+  // Branch selector helpers
+  const toggleBranchId = (branchId) => {
+    setUserFormData(prev => {
+      const current = Array.isArray(prev.allowedBranchIds) ? prev.allowedBranchIds : [];
+      const exists = current.includes(branchId);
+      return {
+        ...prev,
+        allowedBranchIds: exists ? current.filter(id => id !== branchId) : [...current, branchId]
+      };
+    });
+  };
+
+  const toggleRegionBranches = (regionBranchIds) => {
+    setUserFormData(prev => {
+      const current = new Set(Array.isArray(prev.allowedBranchIds) ? prev.allowedBranchIds : []);
+      const allSelected = regionBranchIds.every(id => current.has(id));
+      if (allSelected) {
+        regionBranchIds.forEach(id => current.delete(id));
+      } else {
+        regionBranchIds.forEach(id => current.add(id));
+      }
+      return { ...prev, allowedBranchIds: Array.from(current) };
+    });
+  };
+
+  const groupedBranches = (() => {
+    const q = branchSearch.trim().toLowerCase();
+    const filtered = branches.filter(b =>
+      !q ||
+      (b.branchName || '').toLowerCase().includes(q) ||
+      (b.regionName || '').toLowerCase().includes(q)
+    );
+    const map = {};
+    filtered.forEach(b => {
+      const key = `${b.regionId || 0}|${b.regionName || 'อื่นๆ'}`;
+      if (!map[key]) map[key] = { regionId: b.regionId || 0, regionName: b.regionName || 'อื่นๆ', items: [] };
+      map[key].items.push(b);
+    });
+    return Object.values(map).sort((a, b) => a.regionId - b.regionId);
+  })();
 
   // Filter selectable roles in user modal: Can only assign roles that are strictly lower than caller's role
   const selectableRoles = roles.filter(r => canManageRole(r.roleCode));
@@ -851,7 +925,18 @@ export default function UserManagement() {
                           </td>
 
                           <td className="py-3.5 px-4">
-                            {getRoleBadge(u.role)}
+                            <div className="flex flex-col items-start gap-1">
+                              {getRoleBadge(u.role)}
+                              {Array.isArray(u.allowedBranchNames) && u.allowedBranchNames.length > 0 && (
+                                <div className="flex flex-wrap gap-1 mt-0.5 max-w-[220px]">
+                                  {u.allowedBranchNames.map((bName, bIdx) => (
+                                    <span key={bIdx} className="text-[10px] px-1.5 py-0.5 rounded bg-teal-50 text-teal-800 border border-teal-200 font-medium">
+                                      {bName}
+                                    </span>
+                                  ))}
+                                </div>
+                              )}
+                            </div>
                           </td>
 
                           <td className="py-3.5 px-4">
@@ -1269,7 +1354,7 @@ export default function UserManagement() {
       {/* Add / Edit User Modal */}
       {isModalOpen && (
         <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-100 animate-in fade-in zoom-in-95 duration-150">
+          <div className="bg-white rounded-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto p-6 shadow-2xl border border-slate-100 animate-in fade-in zoom-in-95 duration-150">
             <div className="flex justify-between items-center pb-3 border-b border-slate-100 mb-4">
               <h3 className="text-lg font-bold text-slate-900">
                 {currentUser ? 'แก้ไขข้อมูลผู้ใช้งาน' : 'เพิ่มผู้ใช้งานใหม่'}
@@ -1350,6 +1435,92 @@ export default function UserManagement() {
                   />
                 </div>
               </div>
+
+              {/* Branch Scope Picker for branch.manager */}
+              {String(userFormData.role || '').toLowerCase() === 'branch.manager' && (
+                <div className="p-4 rounded-xl bg-teal-50/70 border border-teal-200 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <span className="text-xs font-bold text-teal-900 flex items-center gap-1.5">
+                        <Building2 className="w-4 h-4 text-teal-700" />
+                        กำหนดสาขาที่มีสิทธิ์เข้าดู (Allowed Branches) <span className="text-red-500">*</span>
+                      </span>
+                      <p className="text-[11px] text-teal-700 mt-0.5">
+                        ผู้ใช้งานนี้จะดูข้อมูล Dashboard, รายชื่อผู้สมัคร และรายงานได้เฉพาะสาขาที่เลือกเท่านั้น
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2 text-xs">
+                      <span className="px-2 py-0.5 rounded-full bg-teal-600 text-white font-bold">
+                        เลือกแล้ว {(userFormData.allowedBranchIds || []).length} สาขา
+                      </span>
+                      {(userFormData.allowedBranchIds || []).length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setUserFormData({ ...userFormData, allowedBranchIds: [] })}
+                          className="text-red-600 hover:underline font-medium"
+                        >
+                          ล้างทั้งหมด
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  <input
+                    type="text"
+                    value={branchSearch}
+                    onChange={(e) => setBranchSearch(e.target.value)}
+                    placeholder="ค้นหาชื่อสาขาหรือภาค..."
+                    className="w-full px-3 py-1.5 border border-teal-300 rounded-lg text-xs bg-white focus:outline-none focus:ring-2 focus:ring-teal-400"
+                  />
+
+                  <div className="max-h-52 overflow-y-auto space-y-2.5 pr-1">
+                    {groupedBranches.map(group => {
+                      const groupIds = group.items.map(b => b.branchId);
+                      const allChecked = groupIds.length > 0 && groupIds.every(id => (userFormData.allowedBranchIds || []).includes(id));
+                      return (
+                        <div key={group.regionId} className="bg-white rounded-lg border border-teal-100 p-2.5">
+                          <div className="flex items-center justify-between pb-1.5 mb-1.5 border-b border-slate-100">
+                            <span className="text-xs font-bold text-slate-700">{group.regionName}</span>
+                            <button
+                              type="button"
+                              onClick={() => toggleRegionBranches(groupIds)}
+                              className="text-[11px] text-teal-700 hover:text-teal-900 font-semibold"
+                            >
+                              {allChecked ? 'ยกเลิกทั้งภาค' : 'เลือกทั้งภาค'}
+                            </button>
+                          </div>
+                          <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                            {group.items.map(b => {
+                              const checked = (userFormData.allowedBranchIds || []).includes(b.branchId);
+                              return (
+                                <label
+                                  key={b.branchId}
+                                  className={`flex items-center gap-1.5 px-2 py-1 rounded-md text-xs cursor-pointer border transition-colors ${
+                                    checked
+                                      ? 'bg-teal-50 border-teal-400 text-teal-900 font-semibold'
+                                      : 'bg-slate-50/50 border-slate-200 text-slate-600 hover:bg-slate-100'
+                                  }`}
+                                >
+                                  <input
+                                    type="checkbox"
+                                    checked={checked}
+                                    onChange={() => toggleBranchId(b.branchId)}
+                                    className="h-3.5 w-3.5 rounded border-slate-300 text-teal-600 focus:ring-teal-500"
+                                  />
+                                  <span className="truncate">{b.branchName}</span>
+                                </label>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      );
+                    })}
+                    {groupedBranches.length === 0 && (
+                      <div className="text-center text-xs text-slate-400 py-4">ไม่พบสาขาที่ค้นหา</div>
+                    )}
+                  </div>
+                </div>
+              )}
 
               <div className="grid grid-cols-12 gap-3">
                 <div className="col-span-12 sm:col-span-3">

@@ -46,6 +46,10 @@ namespace backend.Controllers
         [HttpPost("preview")]
         public async Task<IActionResult> Preview([FromForm] IFormFile file)
         {
+            var callerRole = backend.Common.RoleHierarchy.GetCallerRole(HttpContext);
+            if (backend.Common.RoleHierarchy.IsViewerOnlyRole(callerRole))
+                return StatusCode(403, new { message = "ผู้ใช้งานในบทบาท Viewer / branch.manager ไม่มีสิทธิ์นำเข้าผลการอบรม" });
+
             if (file == null || file.Length == 0)
                 return BadRequest(new { message = "กรุณาแนบไฟล์ Excel (.xlsx)" });
 
@@ -73,6 +77,10 @@ namespace backend.Controllers
         [HttpPost("execute")]
         public async Task<IActionResult> Execute([FromForm] IFormFile file, [FromQuery] bool syncVerifiedData = false)
         {
+            var callerRole = backend.Common.RoleHierarchy.GetCallerRole(HttpContext);
+            if (backend.Common.RoleHierarchy.IsViewerOnlyRole(callerRole))
+                return StatusCode(403, new { message = "ผู้ใช้งานในบทบาท Viewer / branch.manager ไม่มีสิทธิ์ Stamp ผลการอบรม" });
+
             if (file == null || file.Length == 0)
                 return BadRequest(new { message = "กรุณาแนบไฟล์ Excel (.xlsx)" });
 
@@ -101,7 +109,14 @@ namespace backend.Controllers
         [HttpGet("results")]
         public async Task<IActionResult> GetResults([FromQuery] string? nationId, [FromQuery] string? trainingCourseCode, [FromQuery] int page = 1, [FromQuery] int pageSize = 50)
         {
+            var caller = backend.Common.BranchScopeHelper.GetCallerContext(HttpContext, _context);
             var query = _context.TrainingResults.AsNoTracking().AsQueryable();
+
+            if (caller.IsBranchScoped)
+            {
+                var allowedNationIds = await backend.Common.BranchScopeHelper.GetAllowedNationIdsAsync(_context, caller.AllowedBranchIds);
+                query = query.Where(r => r.NationId != null && allowedNationIds.Contains(r.NationId));
+            }
 
             if (!string.IsNullOrEmpty(nationId))
             {
@@ -135,6 +150,10 @@ namespace backend.Controllers
         [HttpPost("sync-verified/{resultId}")]
         public async Task<IActionResult> SyncVerifiedToPerson(int resultId)
         {
+            var callerRole = backend.Common.RoleHierarchy.GetCallerRole(HttpContext);
+            if (backend.Common.RoleHierarchy.IsViewerOnlyRole(callerRole))
+                return StatusCode(403, new { message = "ผู้ใช้งานในบทบาท Viewer / branch.manager ไม่มีสิทธิ์แก้ไขข้อมูล" });
+
             var result = await _context.TrainingResults.FindAsync(resultId);
             if (result == null) return NotFound(new { message = "ไม่พบรายการผลการอบรม" });
 
