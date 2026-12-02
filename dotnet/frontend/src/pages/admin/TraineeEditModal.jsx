@@ -2,6 +2,7 @@ import { API_BASE_URL, API_ORIGIN } from '../../config/api';
 import { useState, useEffect } from 'react';
 import Select from 'react-select';
 import ThaiDatePicker from '../../components/ThaiDatePicker';
+import ImagePreviewModal from '../../components/ImagePreviewModal';
 import { useAuth } from '../../context/AuthContext';
 
 // Helper: Check if training result status is truly passed (mirrors TrainingImportService.IsTrainingPassed)
@@ -88,7 +89,7 @@ export default function TraineeEditModal({ nationId, isReadOnly = false, onClose
   const effectiveRole = (user?.role || storedUser?.role || '').toLowerCase();
   const effectiveReadOnly = isReadOnly || effectiveRole === 'viewer' || effectiveRole === 'branch.manager' || !canEditMenu('trainees');
   const canManageRemark = effectiveRole === 'superadmin' || effectiveRole.startsWith('admin');
-  const [activeTab, setActiveTab] = useState('personal'); // 'personal' | 'address' | 'license' | 'course' | 'other'
+  const [activeTab, setActiveTab] = useState('personal'); // 'personal' | 'address' | 'license' | 'course' | 'other' | 'documents'
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [savingRemark, setSavingRemark] = useState(false);
@@ -96,6 +97,9 @@ export default function TraineeEditModal({ nationId, isReadOnly = false, onClose
   const [sameAddress, setSameAddress] = useState(true);
   const [saveSuccessMsg, setSaveSuccessMsg] = useState('');
   const [saveErrorMsg, setSaveErrorMsg] = useState('');
+  const [documents, setDocuments] = useState([]);
+  const [uploadingDocType, setUploadingDocType] = useState(null);
+  const [previewDoc, setPreviewDoc] = useState(null);
 
   const [formData, setFormData] = useState({
     nationId: '',
@@ -161,7 +165,7 @@ export default function TraineeEditModal({ nationId, isReadOnly = false, onClose
 
         const [
           titles, religions, genders, bloods, provinces, courses, agentBranches, 
-          territories, expertises, companies, renewCourseCheckboxes, renewOtherOptions, fullData
+          territories, expertises, companies, renewCourseCheckboxes, renewOtherOptions, fullData, docsData
         ] = await Promise.all([
           safeFetchArray(`${API_BASE_URL}/masterdata/titles?all=true`),
           safeFetchArray(`${API_BASE_URL}/masterdata/religion?all=true`),
@@ -177,7 +181,10 @@ export default function TraineeEditModal({ nationId, isReadOnly = false, onClose
           safeFetchArray(`${API_BASE_URL}/masterdata/renew-other-courses?all=true`),
           fetch(`${API_BASE_URL}/admin/trainees/${nationId}/full`, { 
             headers: token ? { 'Authorization': `Bearer ${token}` } : {} 
-          }).then(r => r.ok ? r.json() : {}).catch(() => ({}))
+          }).then(r => r.ok ? r.json() : {}).catch(() => ({})),
+          safeFetchArray(`${API_BASE_URL}/admin/trainees/${nationId}/documents?_t=${Date.now()}`, {
+            headers: token ? { 'Authorization': `Bearer ${token}` } : {}
+          })
         ]);
 
         // Ensure addresses has A and C/M
@@ -226,6 +233,7 @@ export default function TraineeEditModal({ nationId, isReadOnly = false, onClose
           renewOtherOptions: Array.isArray(renewOtherOptions) ? renewOtherOptions : []
         });
         setFormData(fullData);
+        setDocuments(Array.isArray(docsData) ? docsData : []);
       } catch (err) {
         console.error('Failed to load trainee full data', err);
       } finally {
@@ -820,6 +828,61 @@ export default function TraineeEditModal({ nationId, isReadOnly = false, onClose
     });
   };
 
+  const documentTypes = [
+    { key: 'Profile', altKeys: ['profile', 'Profile'], label: 'ภาพถ่ายหน้าตรง (Profile)' },
+    { key: 'IDCardFace', altKeys: ['idCardWithFace', 'IDCardFace', 'idcardface', 'idcardwithface'], label: 'ภาพถ่ายคู่บัตร ปชช. (IDCardFace)' },
+    { key: 'IDCard', altKeys: ['idCard', 'IDCard', 'idcard'], label: 'ภาพถ่ายบัตร ปชช. (IDCard)' }
+  ];
+
+  const handleUploadDocument = async (e, docType) => {
+    const file = e.target.files?.[0];
+    if (!file || effectiveReadOnly) return;
+
+    const targetNationId = formData?.nationId || nationId;
+    if (!targetNationId) return;
+
+    setUploadingDocType(docType);
+    setSaveErrorMsg('');
+    try {
+      const fd = new FormData();
+      fd.append('nationalId', targetNationId);
+      fd.append('phone', formData?.phoneOtp || '0000000000');
+      fd.append(docType, file);
+
+      const token = localStorage.getItem('authToken') || localStorage.getItem('admin_token');
+      const res = await fetch(`${API_BASE_URL}/upload`, {
+        method: 'POST',
+        headers: token ? { 'Authorization': `Bearer ${token}` } : {},
+        body: fd
+      });
+
+      if (res.ok) {
+        const docRes = await fetch(`${API_BASE_URL}/admin/trainees/${targetNationId}/documents?_t=${Date.now()}`, {
+          headers: token ? { 'Authorization': `Bearer ${token}` } : {}
+        });
+        if (docRes.ok) {
+          const updatedDocs = await docRes.json();
+          setDocuments(Array.isArray(updatedDocs) ? updatedDocs : []);
+        }
+        setSaveSuccessMsg('อัปโหลดรูปภาพเรียบร้อยแล้ว');
+      } else {
+        const errData = await res.json().catch(() => ({}));
+        setSaveErrorMsg(errData.message || 'อัปโหลดรูปภาพไม่สำเร็จ');
+      }
+    } catch (err) {
+      console.error('Failed to upload document:', err);
+      setSaveErrorMsg('เกิดข้อผิดพลาดในการเชื่อมต่อเพื่ออัปโหลดรูปภาพ');
+    } finally {
+      setUploadingDocType(null);
+      e.target.value = '';
+    }
+  };
+
+  const selectTab = (tabKey, event) => {
+    setActiveTab(tabKey);
+    event?.currentTarget?.scrollIntoView?.({ block: 'nearest', inline: 'nearest', container: 'nearest' });
+  };
+
   const fieldsetDisabledClass = "border-0 p-0 m-0 min-w-0 space-y-4 disabled:opacity-100 [&_input:disabled]:bg-gray-100 [&_input:disabled]:text-gray-800 [&_input:disabled]:cursor-not-allowed [&_select:disabled]:bg-gray-100 [&_select:disabled]:text-gray-800 [&_select:disabled]:cursor-not-allowed [&_textarea:disabled]:bg-gray-100 [&_textarea:disabled]:text-gray-800 [&_textarea:disabled]:cursor-not-allowed";
 
   return (
@@ -846,55 +909,80 @@ export default function TraineeEditModal({ nationId, isReadOnly = false, onClose
         </div>
 
         {/* Tab Navigation */}
-        <div className="flex border-b border-gray-200 bg-white overflow-x-auto flex-shrink-0 px-4">
+        <div
+          role="tablist"
+          aria-label="หมวดหมู่ข้อมูลผู้สมัคร"
+          className="flex border-b border-gray-200 bg-white overflow-x-auto flex-shrink-0 px-4"
+        >
           <button 
-            type="button" 
-            onClick={() => setActiveTab('personal')} 
-            className={`px-4 py-3 text-sm font-bold whitespace-nowrap flex-shrink-0 border-b-2 transition-all ${
-              activeTab === 'personal' ? 'border-primary text-primary' : 'border-transparent text-gray-500 hover:text-gray-700'
-            }`}
+            type="button"
+            role="tab"
+            id="trainee-tab-personal"
+            aria-selected={activeTab === 'personal'}
+            onClick={(e) => selectTab('personal', e)} 
+            className="px-4 py-3 text-sm font-bold whitespace-nowrap flex-shrink-0 border-b-2 transition-all border-transparent text-gray-500 hover:text-gray-700 aria-selected:border-primary aria-selected:text-primary"
           >
             1. ข้อมูลส่วนตัว
           </button>
 
           <button 
-            type="button" 
-            onClick={() => setActiveTab('address')} 
-            className={`px-4 py-3 text-sm font-bold whitespace-nowrap flex-shrink-0 border-b-2 transition-all ${
-              activeTab === 'address' ? 'border-primary text-primary' : 'border-transparent text-gray-500 hover:text-gray-700'
-            }`}
+            type="button"
+            role="tab"
+            id="trainee-tab-address"
+            aria-selected={activeTab === 'address'}
+            onClick={(e) => selectTab('address', e)} 
+            className="px-4 py-3 text-sm font-bold whitespace-nowrap flex-shrink-0 border-b-2 transition-all border-transparent text-gray-500 hover:text-gray-700 aria-selected:border-primary aria-selected:text-primary"
           >
             2. ข้อมูลที่อยู่
           </button>
 
           <button 
-            type="button" 
-            onClick={() => setActiveTab('license')} 
-            className={`px-4 py-3 text-sm font-bold whitespace-nowrap flex-shrink-0 border-b-2 transition-all ${
-              activeTab === 'license' ? 'border-primary text-primary' : 'border-transparent text-gray-500 hover:text-gray-700'
-            }`}
+            type="button"
+            role="tab"
+            id="trainee-tab-license"
+            aria-selected={activeTab === 'license'}
+            onClick={(e) => selectTab('license', e)} 
+            className="px-4 py-3 text-sm font-bold whitespace-nowrap flex-shrink-0 border-b-2 transition-all border-transparent text-gray-500 hover:text-gray-700 aria-selected:border-primary aria-selected:text-primary"
           >
             3. ใบอนุญาตและการทำงาน
           </button>
 
           <button 
-            type="button" 
-            onClick={() => setActiveTab('course')} 
-            className={`px-4 py-3 text-sm font-bold whitespace-nowrap flex-shrink-0 border-b-2 transition-all ${
-              activeTab === 'course' ? 'border-primary text-primary' : 'border-transparent text-gray-500 hover:text-gray-700'
-            }`}
+            type="button"
+            role="tab"
+            id="trainee-tab-course"
+            aria-selected={activeTab === 'course'}
+            onClick={(e) => selectTab('course', e)} 
+            className="px-4 py-3 text-sm font-bold whitespace-nowrap flex-shrink-0 border-b-2 transition-all border-transparent text-gray-500 hover:text-gray-700 aria-selected:border-primary aria-selected:text-primary"
           >
             4. หลักสูตรที่อบรม
           </button>
 
           <button 
-            type="button" 
-            onClick={() => setActiveTab('other')} 
-            className={`px-4 py-3 text-sm font-bold whitespace-nowrap flex-shrink-0 border-b-2 transition-all ${
-              activeTab === 'other' ? 'border-primary text-primary' : 'border-transparent text-gray-500 hover:text-gray-700'
-            }`}
+            type="button"
+            role="tab"
+            id="trainee-tab-other"
+            aria-selected={activeTab === 'other'}
+            onClick={(e) => selectTab('other', e)} 
+            className="px-4 py-3 text-sm font-bold whitespace-nowrap flex-shrink-0 border-b-2 transition-all border-transparent text-gray-500 hover:text-gray-700 aria-selected:border-primary aria-selected:text-primary"
           >
             5. ข้อมูลอื่นๆ & ธุรกิจ
+          </button>
+
+          <button 
+            type="button"
+            role="tab"
+            id="trainee-tab-documents"
+            aria-selected={activeTab === 'documents'}
+            onClick={(e) => selectTab('documents', e)} 
+            className="px-4 py-3 text-sm font-bold whitespace-nowrap flex-shrink-0 border-b-2 transition-all border-transparent text-gray-500 hover:text-gray-700 aria-selected:border-primary aria-selected:text-primary inline-flex items-center gap-1.5"
+          >
+            <span>6. รูปภาพ & เอกสาร</span>
+            {documents.length > 0 && (
+              <span className="px-1.5 py-0.5 text-[11px] font-bold rounded-full bg-blue-100 text-primary">
+                {documents.length}
+              </span>
+            )}
           </button>
         </div>
 
@@ -2112,6 +2200,107 @@ export default function TraineeEditModal({ nationId, isReadOnly = false, onClose
             </fieldset>
           )}
 
+          {/* TAB 6: DOCUMENTS & PHOTOS (kept outside disabled fieldset so Read-Only users can click images & copy public link) */}
+          {activeTab === 'documents' && (
+            <div
+              role="tabpanel"
+              aria-labelledby="trainee-tab-documents"
+              className="space-y-4 animate-in fade-in duration-150"
+            >
+              <div className="bg-white p-5 rounded-xl border border-gray-200 shadow-sm space-y-5">
+                <div className="border-b pb-3">
+                  <h4 className="font-bold text-gray-700 flex items-center gap-2">
+                    <i className="fas fa-images text-primary"></i> รูปภาพและเอกสารประจำตัว (Documents & Photos)
+                  </h4>
+                  <p className="text-xs text-gray-500 mt-1">
+                    คลิกที่รูปภาพเพื่อเปิดหน้าต่างดูภาพขยายและคัดลอก Public Link{!effectiveReadOnly ? ' หรืออัปโหลด / เปลี่ยนรูปภาพใหม่ได้จากหน้านี้' : ''}
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                  {documentTypes.map(type => {
+                    const doc = documents.find(d =>
+                      d.documentType?.toLowerCase() === type.key.toLowerCase() ||
+                      (type.altKeys && type.altKeys.some(k => k.toLowerCase() === d.documentType?.toLowerCase()))
+                    );
+                    const isUploadingThis = uploadingDocType === type.key;
+                    const isExternalUrl = doc?.publicUrl && (doc.publicUrl.startsWith('http://') || doc.publicUrl.startsWith('https://'));
+                    const fallbackApiUrl = doc ? `${API_ORIGIN}${doc.filePath}` : '';
+                    const displayUrl = doc
+                      ? (isExternalUrl ? doc.publicUrl : `${fallbackApiUrl}?t=${new Date(doc.uploadedAt || Date.now()).getTime()}`)
+                      : '';
+                    const publicUrl = doc
+                      ? (isExternalUrl ? doc.publicUrl : (fallbackApiUrl.startsWith('http') ? fallbackApiUrl : `${window.location.origin}${fallbackApiUrl}`))
+                      : '';
+                    const traineeFullName = `${formData?.firstNameTh || ''} ${formData?.lastNameTh || ''}`.trim();
+
+                    return (
+                      <div key={type.key} className="border border-gray-200 rounded-xl p-4 flex flex-col items-center bg-gray-50 shadow-sm">
+                        <h5 className="font-bold text-sm text-gray-700 mb-3 text-center">{type.label}</h5>
+
+                        <div className="w-full aspect-[3/4] bg-gray-200 rounded-xl flex items-center justify-center mb-4 overflow-hidden border border-gray-300 relative group">
+                          {doc ? (
+                            <button
+                              type="button"
+                              onClick={() => setPreviewDoc({
+                                imageUrl: displayUrl,
+                                publicUrl,
+                                title: traineeFullName ? `${type.label} — ${traineeFullName}` : type.label,
+                                subtitle: doc.uploadedAt ? `อัปเดตล่าสุด: ${new Date(doc.uploadedAt).toLocaleString('th-TH')}` : ''
+                              })}
+                              aria-label={`ดูภาพขยาย ${type.label}`}
+                              className="w-full h-full block relative cursor-zoom-in focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                            >
+                              <img
+                                src={displayUrl}
+                                alt={type.label}
+                                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                              />
+                              <span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-slate-900/75 via-slate-900/35 to-transparent text-white text-xs font-semibold py-2 px-2 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity">
+                                <i className="fas fa-search-plus mr-1"></i>คลิกเพื่อดูภาพขยาย / Copy Link
+                              </span>
+                            </button>
+                          ) : (
+                            <span className="text-gray-400 text-sm flex flex-col items-center">
+                              <i className="fas fa-image text-3xl mb-2 opacity-60"></i>
+                              ไม่มีรูปภาพ
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="w-full mt-auto space-y-2">
+                          {!effectiveReadOnly && (
+                            <label className={`w-full block text-center text-sm font-semibold py-2 px-4 rounded-xl cursor-pointer transition-colors ${
+                              isUploadingThis ? 'bg-gray-300 text-gray-500 cursor-not-allowed' : 'bg-primary text-white hover:bg-[#002882]'
+                            }`}>
+                              {isUploadingThis ? (
+                                <span><i className="fas fa-spinner fa-spin mr-1.5"></i>กำลังอัปโหลด...</span>
+                              ) : (
+                                <span><i className="fas fa-upload mr-1.5"></i>{doc ? 'เปลี่ยนรูปภาพ' : 'อัปโหลดรูปภาพ'}</span>
+                              )}
+                              <input
+                                type="file"
+                                accept="image/jpeg,image/png,image/gif"
+                                className="hidden"
+                                disabled={isUploadingThis}
+                                onChange={(e) => handleUploadDocument(e, type.key)}
+                              />
+                            </label>
+                          )}
+                          {doc?.uploadedAt && (
+                            <p className="text-xs text-gray-500 text-center">
+                              <i className="far fa-clock mr-1"></i>อัปเดตล่าสุด: {new Date(doc.uploadedAt).toLocaleString('th-TH')}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          )}
+
           </form>
         </div>
 
@@ -2182,6 +2371,15 @@ export default function TraineeEditModal({ nationId, isReadOnly = false, onClose
         </div>
 
       </div>
+
+      <ImagePreviewModal
+        isOpen={Boolean(previewDoc)}
+        imageUrl={previewDoc?.imageUrl || ''}
+        publicUrl={previewDoc?.publicUrl || ''}
+        title={previewDoc?.title || 'แสดงรูปภาพ'}
+        subtitle={previewDoc?.subtitle || ''}
+        onClose={() => setPreviewDoc(null)}
+      />
     </div>
   );
 }
