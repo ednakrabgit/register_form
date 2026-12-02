@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Mvc;
 using backend.Data;
 using backend.Models;
+using backend.Services;
 using System.IO;
 using System;
 using System.Linq;
@@ -16,11 +17,13 @@ namespace backend.Controllers
     {
         private readonly AppDbContext _context;
         private readonly IWebHostEnvironment _env;
+        private readonly IGcsStorageService _gcsStorage;
 
-        public UploadController(AppDbContext context, IWebHostEnvironment env)
+        public UploadController(AppDbContext context, IWebHostEnvironment env, IGcsStorageService gcsStorage)
         {
             _context = context;
             _env = env;
+            _gcsStorage = gcsStorage;
         }
 
         [HttpPost]
@@ -43,18 +46,13 @@ namespace backend.Controllers
                 
             if (person == null) return NotFound("Person not found");
 
-            var uploadPath = Path.Combine(_env.ContentRootPath, "LocalData", "uploads", cleanNationId);
-            if (!Directory.Exists(uploadPath))
-            {
-                Directory.CreateDirectory(uploadPath);
-            }
-
             // Snapshot old documents before updating
             var oldDocs = await _context.PersonDocuments
                 .Where(d => d.NationId == cleanNationId)
                 .Select(d => new
                 {
                     d.DocumentType,
+                    d.FilePath,
                     UploadedAt = d.UploadedAt.HasValue ? d.UploadedAt.Value.ToString("yyyy-MM-dd HH:mm:ss") : null,
                     SizeBytes = d.FileData != null ? d.FileData.Length : 0
                 })
@@ -62,6 +60,7 @@ namespace backend.Controllers
 
             var files = Request.Form.Files;
             var uploadedSummary = new System.Collections.Generic.List<object>();
+            var oldGcsObjectsToDelete = new System.Collections.Generic.List<string>();
 
             foreach (var file in files)
             {
@@ -74,45 +73,61 @@ namespace backend.Controllers
                     else if (rawDocType.Equals("idcardface", StringComparison.OrdinalIgnoreCase) || rawDocType.Equals("idcardwithface", StringComparison.OrdinalIgnoreCase)) docType = "IDCardFace";
                     else if (rawDocType.Equals("idcard", StringComparison.OrdinalIgnoreCase)) docType = "IDCard";
 
-                    using (var ms = new MemoryStream())
+                    var contentType = string.IsNullOrWhiteSpace(file.ContentType) ? "image/jpeg" : file.ContentType;
+
+                    string objectName;
+                    string publicUrl;
+                    using (var uploadStream = file.OpenReadStream())
                     {
-                        await file.CopyToAsync(ms);
-                        var fileBytes = ms.ToArray();
-                        var contentType = file.ContentType;
-
-                        var existingDoc = await _context.PersonDocuments.FirstOrDefaultAsync(d => d.NationId == cleanNationId && d.DocumentType == docType);
-                        if (existingDoc != null)
-                        {
-                            // Update existing record
-                            existingDoc.FileData = fileBytes;
-                            existingDoc.ContentType = contentType;
-                            existingDoc.UploadedAt = DateTime.Now;
-                            existingDoc.FilePath = null;
-                            _context.PersonDocuments.Update(existingDoc);
-                        }
-                        else
-                        {
-                            // Add new record
-                            var doc = new PersonDocument
-                            {
-                                NationId = cleanNationId,
-                                DocumentType = docType,
-                                FileData = fileBytes,
-                                ContentType = contentType,
-                                UploadedAt = DateTime.Now
-                            };
-                            _context.PersonDocuments.Add(doc);
-                        }
-
-                        uploadedSummary.Add(new
-                        {
-                            DocumentType = docType,
-                            FileName = file.FileName,
-                            SizeBytes = file.Length,
-                            ContentType = contentType,
-                            UploadedAt = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss")
-                        });
+                        (objectName, publicUrl) = await _gcsStorage.UploadDocumentAsync(
+                            cleanNationId,
+                            docType,
+                            uploadStream,
+                            contentType,
+                            file.FileName,
+                            HttpContext.RequestAborted);
                     }
+
+                    var existingDoc = await _context.PersonDocuments.FirstOrDefaultAsync(d => d.NationId == cleanNationId && d.DocumentType == docType);
+                    if (existingDoc != null)
+                    {
+                        if (_gcsStorage.TryExtractObjectName(existingDoc.FilePath, out var prevObj) && prevObj != objectName)
+                        {
+                            oldGcsObjectsToDelete.Add(prevObj);
+                        }
+
+                        // Update existing record with GCS public URL (no longer bloating SQLite with BLOB bytes)
+                        existingDoc.FilePath = publicUrl;
+                        existingDoc.FileData = null;
+                        existingDoc.ContentType = contentType;
+                        existingDoc.UploadedAt = DateTime.Now;
+                        _context.PersonDocuments.Update(existingDoc);
+                    }
+                    else
+                    {
+                        // Add new record pointing to GCS bucket
+                        var doc = new PersonDocument
+                        {
+                            NationId = cleanNationId,
+                            DocumentType = docType,
+                            FilePath = publicUrl,
+                            FileData = null,
+                            ContentType = contentType,
+                            UploadedAt = DateTime.Now
+                        };
+                        _context.PersonDocuments.Add(doc);
+                    }
+
+                    uploadedSummary.Add(new
+                    {
+                        DocumentType = docType,
+                        FileName = file.FileName,
+                        SizeBytes = file.Length,
+                        ContentType = contentType,
+                        PublicUrl = publicUrl,
+                        StoragePath = $"gs://{_gcsStorage.BucketName}/{objectName}",
+                        UploadedAt = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss")
+                    });
                 }
             }
 
@@ -193,7 +208,13 @@ namespace backend.Controllers
 
             await _context.SaveChangesAsync();
 
-            return Ok(new { message = "Files uploaded successfully and history recorded", files = uploadedSummary });
+            // Clean up replaced GCS objects only after DB commit succeeds
+            foreach (var prevObj in oldGcsObjectsToDelete)
+            {
+                await _gcsStorage.DeleteObjectAsync(prevObj, HttpContext.RequestAborted);
+            }
+
+            return Ok(new { message = "Files uploaded successfully to Google Cloud Storage and history recorded", files = uploadedSummary });
         }
     }
 }

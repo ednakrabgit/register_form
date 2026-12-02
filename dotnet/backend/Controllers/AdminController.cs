@@ -1636,16 +1636,40 @@ namespace backend.Controllers
                 }
             }
 
-            var documents = await context.PersonDocuments
+            var rawDocs = await context.PersonDocuments
                 .Where(d => d.NationId == cleanNationId)
                 .Select(d => new
                 {
                     d.Id,
                     d.DocumentType,
-                    FilePath = $"/api/admin/documents/{d.Id}/file",
+                    d.FilePath,
                     d.UploadedAt
                 })
                 .ToListAsync();
+
+            var scheme = Request.Headers["X-Forwarded-Proto"].FirstOrDefault() ?? Request.Scheme;
+            var host = Request.Headers["X-Forwarded-Host"].FirstOrDefault() ?? Request.Host.Value;
+
+            var documents = rawDocs.Select(d =>
+            {
+                var apiPath = $"/api/admin/documents/{d.Id}/file";
+                var isExternalUrl = !string.IsNullOrWhiteSpace(d.FilePath) &&
+                    (d.FilePath.StartsWith("https://", StringComparison.OrdinalIgnoreCase) ||
+                     d.FilePath.StartsWith("http://", StringComparison.OrdinalIgnoreCase));
+                var publicUrl = isExternalUrl
+                    ? d.FilePath!
+                    : $"{scheme}://{host}{apiPath}";
+
+                return new
+                {
+                    d.Id,
+                    d.DocumentType,
+                    FilePath = apiPath,
+                    PublicUrl = publicUrl,
+                    StorageProvider = isExternalUrl ? "gcs" : "local",
+                    d.UploadedAt
+                };
+            }).ToList();
 
             return Ok(documents);
         }
@@ -1666,6 +1690,13 @@ namespace backend.Controllers
                 {
                     return StatusCode(403, new { message = "ท่านไม่มีสิทธิ์ดูเอกสารผู้สมัครนอกสาขาที่ได้รับมอบหมาย" });
                 }
+            }
+
+            if (!string.IsNullOrEmpty(doc.FilePath) &&
+                (doc.FilePath.StartsWith("https://", StringComparison.OrdinalIgnoreCase) ||
+                 doc.FilePath.StartsWith("http://", StringComparison.OrdinalIgnoreCase)))
+            {
+                return Redirect(doc.FilePath);
             }
 
             if (doc.FileData != null && doc.FileData.Length > 0)

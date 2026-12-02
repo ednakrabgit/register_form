@@ -62,6 +62,7 @@ builder.Services.AddDbContext<MySqlDbContext>(options =>
 builder.Services.AddScoped<IRegisterRepository, RegisterRepository>();
 builder.Services.AddScoped<IRegisterHistoryRepository, RegisterHistoryRepository>();
 builder.Services.AddScoped<backend.Services.TrainingImportService>();
+builder.Services.AddSingleton<backend.Services.IGcsStorageService, backend.Services.GcsStorageService>();
 builder.Services.AddHttpClient<backend.Services.OicApiService>();
 builder.Services.AddHostedService<backend.Services.OicFileWatcherService>();
 

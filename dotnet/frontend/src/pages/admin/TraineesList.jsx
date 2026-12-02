@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom';
 import * as XLSX from 'xlsx';
 import { saveAs } from 'file-saver';
 import TraineeEditModal from './TraineeEditModal';
+import ImagePreviewModal from '../../components/ImagePreviewModal';
 import { useAuth } from '../../context/AuthContext';
 
 export default function TraineesList() {
@@ -20,6 +21,7 @@ export default function TraineesList() {
 
   const [selectedTrainee, setSelectedTrainee] = useState(null);
   const [documents, setDocuments] = useState([]);
+  const [previewDoc, setPreviewDoc] = useState(null);
   const [isUploading, setIsUploading] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
   const [expandedRows, setExpandedRows] = useState({});
@@ -852,16 +854,40 @@ export default function TraineesList() {
                     d.documentType?.toLowerCase() === type.key.toLowerCase() || 
                     (type.altKeys && type.altKeys.some(k => k.toLowerCase() === d.documentType?.toLowerCase()))
                   );
+                  const isExternalUrl = doc?.publicUrl && (doc.publicUrl.startsWith('http://') || doc.publicUrl.startsWith('https://'));
+                  const fallbackApiUrl = doc ? `${API_ORIGIN}${doc.filePath}` : '';
+                  const displayUrl = doc
+                    ? (isExternalUrl ? doc.publicUrl : `${fallbackApiUrl}?t=${new Date(doc.uploadedAt || Date.now()).getTime()}`)
+                    : '';
+                  const publicUrl = doc
+                    ? (isExternalUrl ? doc.publicUrl : (fallbackApiUrl.startsWith('http') ? fallbackApiUrl : `${window.location.origin}${fallbackApiUrl}`))
+                    : '';
+
                   return (
                     <div key={type.key} className="border border-gray-200 rounded-lg p-4 flex flex-col items-center bg-gray-50">
                       <h4 className="font-semibold text-sm mb-3 text-center">{type.label}</h4>
-                      <div className="w-full aspect-[3/4] bg-gray-200 rounded flex items-center justify-center mb-4 overflow-hidden border border-gray-300">
+                      <div className="w-full aspect-[3/4] bg-gray-200 rounded flex items-center justify-center mb-4 overflow-hidden border border-gray-300 relative group">
                         {doc ? (
-                          <img 
-                            src={`${API_ORIGIN}${doc.filePath}?t=${new Date(doc.uploadedAt || Date.now()).getTime()}`} 
-                            alt={type.label} 
-                            className="w-full h-full object-cover" 
-                          />
+                          <button
+                            type="button"
+                            onClick={() => setPreviewDoc({
+                              imageUrl: displayUrl,
+                              publicUrl,
+                              title: `${type.label} — ${selectedTrainee?.name || ''}`,
+                              subtitle: doc.uploadedAt ? `อัปเดตล่าสุด: ${new Date(doc.uploadedAt).toLocaleString('th-TH')}` : ''
+                            })}
+                            aria-label={`ดูภาพขยาย ${type.label}`}
+                            className="w-full h-full block relative cursor-zoom-in focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                          >
+                            <img 
+                              src={displayUrl} 
+                              alt={type.label} 
+                              className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" 
+                            />
+                            <span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-slate-900/75 via-slate-900/35 to-transparent text-white text-xs font-semibold py-2 px-2 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity">
+                              <i className="fas fa-search-plus mr-1"></i>คลิกเพื่อดูภาพขยาย / Copy Link
+                            </span>
+                          </button>
                         ) : (
                           <span className="text-gray-400 text-sm flex flex-col items-center">
                             <i className="fas fa-image text-3xl mb-2"></i>ไม่มีรูปภาพ
@@ -913,6 +939,15 @@ export default function TraineesList() {
           }} 
         />
       )}
+
+      <ImagePreviewModal
+        isOpen={Boolean(previewDoc)}
+        imageUrl={previewDoc?.imageUrl || ''}
+        publicUrl={previewDoc?.publicUrl || ''}
+        title={previewDoc?.title || 'แสดงรูปภาพ'}
+        subtitle={previewDoc?.subtitle || ''}
+        onClose={() => setPreviewDoc(null)}
+      />
     </div>
   );
 }

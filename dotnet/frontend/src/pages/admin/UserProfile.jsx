@@ -8,6 +8,7 @@ import {
 import Select from 'react-select';
 import ThaiDatePicker from '../../components/ThaiDatePicker';
 import HistorySnapshotViewer from '../../components/HistorySnapshotViewer';
+import ImagePreviewModal from '../../components/ImagePreviewModal';
 import { useAuth } from '../../context/AuthContext';
 
 // Helper: Check if training result matches a specific subject
@@ -76,6 +77,7 @@ export default function UserProfile() {
   const [alert, setAlert] = useState(null);
   const [documents, setDocuments] = useState([]);
   const [uploadingDocType, setUploadingDocType] = useState(null);
+  const [previewDoc, setPreviewDoc] = useState(null);
 
   // Form State
   const [accountData, setAccountData] = useState({
@@ -2234,7 +2236,7 @@ export default function UserProfile() {
               <Image className="w-5 h-5 text-primary" /> รูปภาพและเอกสารประจำตัว (Documents & Photos)
             </h2>
             <p className="text-xs text-slate-500 mt-1">
-              ท่านสามารถดูรูปภาพปัจจุบัน และคลิกปุ่ม <strong>"เปลี่ยนรูปภาพ / อัปโหลดใหม่"</strong> เพื่ออัปเดตรูปของตนเองได้ทันที
+              ท่านสามารถคลิกที่รูปภาพเพื่อดูภาพขยายพร้อมคัดลอก Public Link หรือคลิกปุ่ม <strong>"เปลี่ยนรูปภาพ / อัปโหลดใหม่"</strong> เพื่ออัปเดตรูปของตนเองได้ทันที
             </p>
           </div>
 
@@ -2249,6 +2251,14 @@ export default function UserProfile() {
                 (type.altKeys && type.altKeys.some(k => k.toLowerCase() === d.documentType?.toLowerCase()))
               );
               const isUploadingThis = uploadingDocType === type.key;
+              const isExternalUrl = doc?.publicUrl && (doc.publicUrl.startsWith('http://') || doc.publicUrl.startsWith('https://'));
+              const fallbackApiUrl = doc ? `${API_ORIGIN}${doc.filePath}` : '';
+              const displayUrl = doc
+                ? (isExternalUrl ? doc.publicUrl : `${fallbackApiUrl}?t=${new Date(doc.uploadedAt || Date.now()).getTime()}`)
+                : '';
+              const publicUrl = doc
+                ? (isExternalUrl ? doc.publicUrl : (fallbackApiUrl.startsWith('http') ? fallbackApiUrl : `${window.location.origin}${fallbackApiUrl}`))
+                : '';
 
               return (
                 <div key={type.key} className="border border-slate-200 rounded-2xl p-5 flex flex-col items-center bg-slate-50 shadow-sm hover:shadow-md transition-all">
@@ -2256,11 +2266,26 @@ export default function UserProfile() {
                   
                   <div className="w-full aspect-[3/4] bg-slate-200 rounded-xl flex items-center justify-center mb-4 overflow-hidden border border-slate-300 relative group">
                     {doc ? (
-                      <img 
-                        src={`${API_ORIGIN}${doc.filePath}?t=${new Date(doc.uploadedAt).getTime()}`} 
-                        alt={type.label} 
-                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" 
-                      />
+                      <button
+                        type="button"
+                        onClick={() => setPreviewDoc({
+                          imageUrl: displayUrl,
+                          publicUrl,
+                          title: type.label,
+                          subtitle: doc.uploadedAt ? `อัปเดต: ${new Date(doc.uploadedAt).toLocaleString('th-TH')}` : ''
+                        })}
+                        aria-label={`ดูภาพขยาย ${type.label}`}
+                        className="w-full h-full block relative cursor-zoom-in focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                      >
+                        <img 
+                          src={displayUrl} 
+                          alt={type.label} 
+                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" 
+                        />
+                        <span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-slate-900/75 via-slate-900/35 to-transparent text-white text-xs font-semibold py-2.5 px-3 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity flex items-center justify-center gap-1.5">
+                          <Eye className="w-3.5 h-3.5" aria-hidden="true" /> คลิกเพื่อดูภาพขยาย / Copy Link
+                        </span>
+                      </button>
                     ) : (
                       <span className="text-slate-400 text-sm flex flex-col items-center">
                         <Image className="w-10 h-10 mb-2 opacity-40" />
@@ -2459,6 +2484,15 @@ export default function UserProfile() {
           )}
         </div>
       )}
+
+      <ImagePreviewModal
+        isOpen={Boolean(previewDoc)}
+        imageUrl={previewDoc?.imageUrl || ''}
+        publicUrl={previewDoc?.publicUrl || ''}
+        title={previewDoc?.title || 'แสดงรูปภาพ'}
+        subtitle={previewDoc?.subtitle || ''}
+        onClose={() => setPreviewDoc(null)}
+      />
     </div>
   );
 }

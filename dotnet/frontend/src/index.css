@@ -30,3 +30,41 @@
     scrollbar-width: none;
   }
 }
+
+/* Native modal dialog scroll containment & backdrop (modern-web-guidance: dialog, light-dismiss-a-dialog) */
+dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog::backdrop {
+  background-color: rgba(15, 23, 42, 0.78);
+  backdrop-filter: blur(4px);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+dialog.image-preview-dialog {
+  margin: auto;
+  padding: 0;
+  border: none;
+  background: transparent;
+  width: min(94vw, 54rem);
+  max-width: min(94vw, 54rem);
+  max-height: 92vh;
+  overflow: visible;
+}
+
+.copy-feedback-tip {
+  opacity: 0;
+  transition: opacity 150ms ease;
+}
+
+.copy-feedback-tip[data-visible="true"] {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .copy-feedback-tip {
+    transition: opacity 100ms linear;
+  }
+}
