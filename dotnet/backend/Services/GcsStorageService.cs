@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -52,7 +53,7 @@ namespace backend.Services
                 ? $"https://storage.googleapis.com/{BucketName}"
                 : configuredPublicBase.TrimEnd('/');
 
-            _keyPrefix = (configuration["GcsStorage:KeyPrefix"] ?? "documents").Trim('/');
+            _keyPrefix = (configuration["GcsStorage:KeyPrefix"] ?? "uploads").Trim('/');
 
             _clientLazy = new Lazy<Task<StorageClient>>(async () =>
             {
@@ -77,9 +78,14 @@ namespace backend.Services
             var ext = ResolveExtension(contentType, originalFileName);
             var uniqueToken = Guid.NewGuid().ToString("N");
 
+            var bangkokNow = GetBangkokNow();
+            var yearFolder = bangkokNow.ToString("yyyy", CultureInfo.InvariantCulture);
+            var monthFolder = bangkokNow.ToString("MM", CultureInfo.InvariantCulture);
+            var fileName = $"{safeNationId}_{safeDocType}_{uniqueToken}{ext}";
+
             var objectName = string.IsNullOrEmpty(_keyPrefix)
-                ? $"{safeNationId}/{safeDocType}_{uniqueToken}{ext}"
-                : $"{_keyPrefix}/{safeNationId}/{safeDocType}_{uniqueToken}{ext}";
+                ? $"{yearFolder}/{monthFolder}/{fileName}"
+                : $"{_keyPrefix}/{yearFolder}/{monthFolder}/{fileName}";
 
             var normalizedContentType = string.IsNullOrWhiteSpace(contentType)
                 ? "image/jpeg"
@@ -187,6 +193,19 @@ namespace backend.Services
             }
 
             return false;
+        }
+
+        private static DateTime GetBangkokNow()
+        {
+            try
+            {
+                var tz = TimeZoneInfo.FindSystemTimeZoneById("Asia/Bangkok");
+                return TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, tz);
+            }
+            catch
+            {
+                return DateTime.UtcNow.AddHours(7);
+            }
         }
 
         private static string SanitizeSegment(string value)

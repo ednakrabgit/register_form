@@ -26,6 +26,7 @@ services:
       - ConnectionStrings__MySqlConnection=Server=host.docker.internal;Database=thaiairp_iptc;User=thaiairp_iptc;Password=Pass@456981@XKTT;SslMode=none;AllowPublicKeyRetrieval=True;
       - GcsStorage__BucketName=iptc-register
       - GcsStorage__PublicBaseUrl=https://storage.googleapis.com/iptc-register
+      - GcsStorage__KeyPrefix=uploads
       - GOOGLE_APPLICATION_CREDENTIALS=/root/.config/gcloud/application_default_credentials.json
     volumes:
       - ./backend/LocalData:/App/LocalData
