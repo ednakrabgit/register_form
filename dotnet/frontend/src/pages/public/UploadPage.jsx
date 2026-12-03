@@ -123,7 +123,13 @@ export default function UploadPage() {
         throw new Error(errData.message || 'อัปโหลดไม่สำเร็จ หรือไม่พบข้อมูลการลงทะเบียน');
       }
 
-      alert("อัปโหลดเอกสารเรียบร้อยแล้ว");
+      const upData = await res.json().catch(() => ({}));
+      const rotatedFiles = (upData?.files || []).filter(f => f.wasAutoRotated);
+      const rotateNote = rotatedFiles.length > 0
+        ? `\n(ตรวจพบภาพกลับด้าน ${rotatedFiles.length} ไฟล์ ระบบได้หมุนปรับทิศทางให้ถูกต้องอัตโนมัติแล้ว)`
+        : '';
+
+      alert(`อัปโหลดเอกสารเรียบร้อยแล้ว${rotateNote}`);
       void navigate('/enquiry?national_id=' + nationalId);
 
     } catch (error) {

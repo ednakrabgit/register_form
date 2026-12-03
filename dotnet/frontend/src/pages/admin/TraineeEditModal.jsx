@@ -861,6 +861,8 @@ export default function TraineeEditModal({ nationId, isReadOnly = false, onClose
       });
 
       if (res.ok) {
+        const upData = await res.json().catch(() => ({}));
+        const upFile = upData?.files?.[0];
         const docRes = await fetch(`${API_BASE_URL}/admin/trainees/${targetNationId}/documents?_t=${Date.now()}`, {
           headers: token ? { 'Authorization': `Bearer ${token}` } : {}
         });
@@ -868,10 +870,16 @@ export default function TraineeEditModal({ nationId, isReadOnly = false, onClose
           const updatedDocs = await docRes.json();
           setDocuments(Array.isArray(updatedDocs) ? updatedDocs : []);
         }
-        const compressNote = prepared.wasCompressed
-          ? ` (ย่อขนาดอัตโนมัติจาก ${formatFileSize(prepared.originalSize)} เหลือ ${formatFileSize(prepared.finalSize)})`
-          : ` (${formatFileSize(prepared.finalSize)})`;
-        setSaveSuccessMsg(`อัปโหลดรูปภาพเรียบร้อยแล้ว${compressNote}`);
+        const notes = [];
+        if (prepared.wasCompressed) {
+          notes.push(`ย่อขนาดจาก ${formatFileSize(prepared.originalSize)} เหลือ ${formatFileSize(upFile?.sizeBytes ?? prepared.finalSize)}`);
+        } else {
+          notes.push(formatFileSize(upFile?.sizeBytes ?? prepared.finalSize));
+        }
+        if (upFile?.wasAutoRotated) {
+          notes.push(upFile.autoRotatedDegrees ? `หมุนปรับภาพกลับด้านอัตโนมัติ ${upFile.autoRotatedDegrees}°` : 'หมุนปรับทิศทางภาพอัตโนมัติ');
+        }
+        setSaveSuccessMsg(`อัปโหลดรูปภาพเรียบร้อยแล้ว (${notes.join(' • ')})`);
       } else {
         const errData = await res.json().catch(() => ({}));
         setSaveErrorMsg(errData.message || 'อัปโหลดรูปภาพไม่สำเร็จ');

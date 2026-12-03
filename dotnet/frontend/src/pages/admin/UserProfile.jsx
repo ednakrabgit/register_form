@@ -378,10 +378,18 @@ export default function UserProfile() {
       });
 
       if (res.ok) {
-        const compressNote = prepared.wasCompressed
-          ? ` (ย่อขนาดอัตโนมัติจาก ${formatFileSize(prepared.originalSize)} เหลือ ${formatFileSize(prepared.finalSize)})`
-          : ` (${formatFileSize(prepared.finalSize)})`;
-        showAlert('success', `อัปโหลดรูปภาพเรียบร้อยแล้ว${compressNote}`);
+        const upData = await res.json().catch(() => ({}));
+        const upFile = upData?.files?.[0];
+        const notes = [];
+        if (prepared.wasCompressed) {
+          notes.push(`ย่อขนาดจาก ${formatFileSize(prepared.originalSize)} เหลือ ${formatFileSize(upFile?.sizeBytes ?? prepared.finalSize)}`);
+        } else {
+          notes.push(formatFileSize(upFile?.sizeBytes ?? prepared.finalSize));
+        }
+        if (upFile?.wasAutoRotated) {
+          notes.push(upFile.autoRotatedDegrees ? `หมุนปรับภาพกลับด้านอัตโนมัติ ${upFile.autoRotatedDegrees}°` : 'หมุนปรับทิศทางภาพอัตโนมัติ');
+        }
+        showAlert('success', `อัปโหลดรูปภาพเรียบร้อยแล้ว (${notes.join(' • ')})`);
         const docRes = await fetch(`${API_BASE_URL}/admin/trainees/${nationId}/documents?_t=${Date.now()}`, {
           headers: token ? { 'Authorization': `Bearer ${token}` } : {}
         });

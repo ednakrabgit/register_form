@@ -63,6 +63,7 @@ builder.Services.AddScoped<IRegisterRepository, RegisterRepository>();
 builder.Services.AddScoped<IRegisterHistoryRepository, RegisterHistoryRepository>();
 builder.Services.AddScoped<backend.Services.TrainingImportService>();
 builder.Services.AddSingleton<backend.Services.IGcsStorageService, backend.Services.GcsStorageService>();
+builder.Services.AddSingleton<backend.Services.IImageOrientationService, backend.Services.ImageOrientationService>();
 builder.Services.AddSingleton<backend.Services.IImageProcessingService, backend.Services.ImageProcessingService>();
 builder.Services.AddHttpClient<backend.Services.OicApiService>();
 builder.Services.AddHostedService<backend.Services.OicFileWatcherService>();

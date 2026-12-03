@@ -178,10 +178,18 @@ export default function TraineesList() {
       });
       
       if (res.ok) {
-        const compressNote = prepared.wasCompressed
-          ? `\n(ย่อขนาดอัตโนมัติจาก ${formatFileSize(prepared.originalSize)} เหลือ ${formatFileSize(prepared.finalSize)})`
-          : ` (${formatFileSize(prepared.finalSize)})`;
-        alert(`อัปโหลดไฟล์สำเร็จ${compressNote}`);
+        const upData = await res.json().catch(() => ({}));
+        const upFile = upData?.files?.[0];
+        const notes = [];
+        if (prepared.wasCompressed) {
+          notes.push(`ย่อขนาดจาก ${formatFileSize(prepared.originalSize)} เหลือ ${formatFileSize(upFile?.sizeBytes ?? prepared.finalSize)}`);
+        } else {
+          notes.push(formatFileSize(upFile?.sizeBytes ?? prepared.finalSize));
+        }
+        if (upFile?.wasAutoRotated) {
+          notes.push(upFile.autoRotatedDegrees ? `หมุนปรับภาพกลับด้านอัตโนมัติ ${upFile.autoRotatedDegrees}°` : 'หมุนปรับทิศทางภาพอัตโนมัติ');
+        }
+        alert(`อัปโหลดไฟล์สำเร็จ (${notes.join(' • ')})`);
         void handleViewTrainee(selectedTrainee);
         void fetchTrainees();
       } else {
