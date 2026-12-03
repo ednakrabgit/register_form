@@ -18,12 +18,18 @@ namespace backend.Controllers
         private readonly AppDbContext _context;
         private readonly IWebHostEnvironment _env;
         private readonly IGcsStorageService _gcsStorage;
+        private readonly IImageProcessingService _imageProcessing;
 
-        public UploadController(AppDbContext context, IWebHostEnvironment env, IGcsStorageService gcsStorage)
+        public UploadController(
+            AppDbContext context,
+            IWebHostEnvironment env,
+            IGcsStorageService gcsStorage,
+            IImageProcessingService imageProcessing)
         {
             _context = context;
             _env = env;
             _gcsStorage = gcsStorage;
+            _imageProcessing = imageProcessing;
         }
 
         [HttpPost]
@@ -59,76 +65,109 @@ namespace backend.Controllers
                 .ToListAsync();
 
             var files = Request.Form.Files;
+            if (files.Count == 0)
+            {
+                return BadRequest(new { message = "กรุณาเลือกไฟล์รูปภาพอย่างน้อย 1 ไฟล์" });
+            }
+
             var uploadedSummary = new System.Collections.Generic.List<object>();
             var oldGcsObjectsToDelete = new System.Collections.Generic.List<string>();
 
+            // Validate & auto-compress all uploaded files BEFORE mutating GCS or DB
+            var preparedUploads = new System.Collections.Generic.List<(string DocType, string FileName, ProcessedImageResult Processed)>();
             foreach (var file in files)
             {
-                if (file.Length > 0)
+                if (file.Length <= 0)
                 {
-                    // Normalize DocumentType (e.g. Profile, IDCardFace, IDCard)
-                    var rawDocType = file.Name;
-                    var docType = rawDocType;
-                    if (rawDocType.Equals("profile", StringComparison.OrdinalIgnoreCase)) docType = "Profile";
-                    else if (rawDocType.Equals("idcardface", StringComparison.OrdinalIgnoreCase) || rawDocType.Equals("idcardwithface", StringComparison.OrdinalIgnoreCase)) docType = "IDCardFace";
-                    else if (rawDocType.Equals("idcard", StringComparison.OrdinalIgnoreCase)) docType = "IDCard";
-
-                    var contentType = string.IsNullOrWhiteSpace(file.ContentType) ? "image/jpeg" : file.ContentType;
-
-                    string objectName;
-                    string publicUrl;
-                    using (var uploadStream = file.OpenReadStream())
-                    {
-                        (objectName, publicUrl) = await _gcsStorage.UploadDocumentAsync(
-                            cleanNationId,
-                            docType,
-                            uploadStream,
-                            contentType,
-                            file.FileName,
-                            HttpContext.RequestAborted);
-                    }
-
-                    var existingDoc = await _context.PersonDocuments.FirstOrDefaultAsync(d => d.NationId == cleanNationId && d.DocumentType == docType);
-                    if (existingDoc != null)
-                    {
-                        if (_gcsStorage.TryExtractObjectName(existingDoc.FilePath, out var prevObj) && prevObj != objectName)
-                        {
-                            oldGcsObjectsToDelete.Add(prevObj);
-                        }
-
-                        // Update existing record with GCS public URL (no longer bloating SQLite with BLOB bytes)
-                        existingDoc.FilePath = publicUrl;
-                        existingDoc.FileData = null;
-                        existingDoc.ContentType = contentType;
-                        existingDoc.UploadedAt = DateTime.Now;
-                        _context.PersonDocuments.Update(existingDoc);
-                    }
-                    else
-                    {
-                        // Add new record pointing to GCS bucket
-                        var doc = new PersonDocument
-                        {
-                            NationId = cleanNationId,
-                            DocumentType = docType,
-                            FilePath = publicUrl,
-                            FileData = null,
-                            ContentType = contentType,
-                            UploadedAt = DateTime.Now
-                        };
-                        _context.PersonDocuments.Add(doc);
-                    }
-
-                    uploadedSummary.Add(new
-                    {
-                        DocumentType = docType,
-                        FileName = file.FileName,
-                        SizeBytes = file.Length,
-                        ContentType = contentType,
-                        PublicUrl = publicUrl,
-                        StoragePath = $"gs://{_gcsStorage.BucketName}/{objectName}",
-                        UploadedAt = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss")
-                    });
+                    return BadRequest(new { message = $"ไฟล์ '{file.FileName}' ว่างเปล่า กรุณาเลือกไฟล์รูปภาพใหม่" });
                 }
+
+                var rawDocType = file.Name;
+                var docType = rawDocType;
+                if (rawDocType.Equals("profile", StringComparison.OrdinalIgnoreCase)) docType = "Profile";
+                else if (rawDocType.Equals("idcardface", StringComparison.OrdinalIgnoreCase) || rawDocType.Equals("idcardwithface", StringComparison.OrdinalIgnoreCase)) docType = "IDCardFace";
+                else if (rawDocType.Equals("idcard", StringComparison.OrdinalIgnoreCase)) docType = "IDCard";
+
+                try
+                {
+                    using var rawStream = file.OpenReadStream();
+                    var processed = await _imageProcessing.ValidateAndNormalizeAsync(
+                        rawStream,
+                        file.FileName,
+                        ImageProcessingService.DefaultMaxTargetBytes,
+                        HttpContext.RequestAborted);
+                    preparedUploads.Add((docType, file.FileName, processed));
+                }
+                catch (InvalidImageUploadException ex)
+                {
+                    return BadRequest(new { message = ex.Message, fileName = file.FileName, documentType = docType });
+                }
+            }
+
+            foreach (var item in preparedUploads)
+            {
+                var docType = item.DocType;
+                var processed = item.Processed;
+                var contentType = processed.ContentType;
+                var normalizedFileName = Path.ChangeExtension(item.FileName, processed.FileExtension);
+
+                string objectName;
+                string publicUrl;
+                using (var uploadStream = new MemoryStream(processed.Bytes, writable: false))
+                {
+                    (objectName, publicUrl) = await _gcsStorage.UploadDocumentAsync(
+                        cleanNationId,
+                        docType,
+                        uploadStream,
+                        contentType,
+                        normalizedFileName,
+                        HttpContext.RequestAborted);
+                }
+
+                var existingDoc = await _context.PersonDocuments.FirstOrDefaultAsync(d => d.NationId == cleanNationId && d.DocumentType == docType);
+                if (existingDoc != null)
+                {
+                    if (_gcsStorage.TryExtractObjectName(existingDoc.FilePath, out var prevObj) && prevObj != objectName)
+                    {
+                        oldGcsObjectsToDelete.Add(prevObj);
+                    }
+
+                    // Update existing record with GCS public URL (no longer bloating SQLite with BLOB bytes)
+                    existingDoc.FilePath = publicUrl;
+                    existingDoc.FileData = null;
+                    existingDoc.ContentType = contentType;
+                    existingDoc.UploadedAt = DateTime.Now;
+                    _context.PersonDocuments.Update(existingDoc);
+                }
+                else
+                {
+                    // Add new record pointing to GCS bucket
+                    var doc = new PersonDocument
+                    {
+                        NationId = cleanNationId,
+                        DocumentType = docType,
+                        FilePath = publicUrl,
+                        FileData = null,
+                        ContentType = contentType,
+                        UploadedAt = DateTime.Now
+                    };
+                    _context.PersonDocuments.Add(doc);
+                }
+
+                uploadedSummary.Add(new
+                {
+                    DocumentType = docType,
+                    FileName = normalizedFileName,
+                    OriginalSizeBytes = processed.OriginalSizeBytes,
+                    SizeBytes = processed.FinalSizeBytes,
+                    WasCompressed = processed.WasCompressed,
+                    Width = processed.Width,
+                    Height = processed.Height,
+                    ContentType = contentType,
+                    PublicUrl = publicUrl,
+                    StoragePath = $"gs://{_gcsStorage.BucketName}/{objectName}",
+                    UploadedAt = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss")
+                });
             }
 
             // Once documents are uploaded, we consider the registration fully confirmed

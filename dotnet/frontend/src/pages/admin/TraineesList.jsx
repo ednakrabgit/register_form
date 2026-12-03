@@ -5,6 +5,7 @@ import * as XLSX from 'xlsx';
 import { saveAs } from 'file-saver';
 import TraineeEditModal from './TraineeEditModal';
 import ImagePreviewModal from '../../components/ImagePreviewModal';
+import { ALLOWED_IMAGE_ACCEPT, formatFileSize, prepareImageForUpload } from '../../utils/imageUploadHelper';
 import { useAuth } from '../../context/AuthContext';
 
 export default function TraineesList() {
@@ -157,15 +158,17 @@ export default function TraineesList() {
   };
 
   const handleUploadDocument = async (e, docType) => {
-    const file = e.target.files[0];
-    if (!file) return;
+    const rawFile = e.target.files?.[0];
+    if (!rawFile) return;
 
     setIsUploading(true);
     try {
+      const prepared = await prepareImageForUpload(rawFile);
+
       const formData = new FormData();
       formData.append('nationalId', selectedTrainee.idCard);
       formData.append('phone', '0000000000');
-      formData.append(docType, file);
+      formData.append(docType, prepared.file);
 
       const token = localStorage.getItem('authToken') || localStorage.getItem('admin_token');
       const res = await fetch(`${API_BASE_URL}/upload`, {
@@ -175,17 +178,21 @@ export default function TraineesList() {
       });
       
       if (res.ok) {
-        alert('อัปโหลดไฟล์สำเร็จ');
+        const compressNote = prepared.wasCompressed
+          ? `\n(ย่อขนาดอัตโนมัติจาก ${formatFileSize(prepared.originalSize)} เหลือ ${formatFileSize(prepared.finalSize)})`
+          : ` (${formatFileSize(prepared.finalSize)})`;
+        alert(`อัปโหลดไฟล์สำเร็จ${compressNote}`);
         void handleViewTrainee(selectedTrainee);
         void fetchTrainees();
       } else {
-        alert('อัปโหลดไฟล์ไม่สำเร็จ');
+        const errData = await res.json().catch(() => ({}));
+        alert(errData.message || 'อัปโหลดไฟล์ไม่สำเร็จ');
       }
     } catch (err) {
-      alert('เกิดข้อผิดพลาดในการอัปโหลด');
+      alert(err?.message || 'เกิดข้อผิดพลาดในการอัปโหลด');
     } finally {
       setIsUploading(false);
-      e.target.value = null;
+      e.target.value = '';
     }
   };
 
@@ -900,7 +907,7 @@ export default function TraineesList() {
                             {isUploading ? 'กำลังอัปโหลด...' : (doc ? 'เปลี่ยนรูปภาพ' : 'อัปโหลดรูปภาพ')}
                             <input 
                               type="file" 
-                              accept="image/jpeg,image/png,image/gif" 
+                              accept={ALLOWED_IMAGE_ACCEPT} 
                               className="hidden" 
                               disabled={isUploading}
                               onChange={(e) => handleUploadDocument(e, type.key)} 

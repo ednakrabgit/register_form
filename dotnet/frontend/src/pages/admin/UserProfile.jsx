@@ -9,6 +9,7 @@ import Select from 'react-select';
 import ThaiDatePicker from '../../components/ThaiDatePicker';
 import HistorySnapshotViewer from '../../components/HistorySnapshotViewer';
 import ImagePreviewModal from '../../components/ImagePreviewModal';
+import { ALLOWED_IMAGE_ACCEPT, formatFileSize, prepareImageForUpload } from '../../utils/imageUploadHelper';
 import { useAuth } from '../../context/AuthContext';
 
 // Helper: Check if training result matches a specific subject
@@ -352,8 +353,8 @@ export default function UserProfile() {
   }, [addrCDistrict]);
 
   const handleUploadDoc = async (e, docType) => {
-    const file = e.target.files[0];
-    if (!file) return;
+    const rawFile = e.target.files?.[0];
+    if (!rawFile) return;
 
     const nationId = personData.nationId || authUser?.nationId;
     if (!nationId) {
@@ -363,10 +364,12 @@ export default function UserProfile() {
 
     setUploadingDocType(docType);
     try {
+      const prepared = await prepareImageForUpload(rawFile);
+
       const formData = new FormData();
       formData.append('nationalId', nationId);
       formData.append('phone', accountData.phone || personData.phoneOtp || '0000000000');
-      formData.append(docType, file);
+      formData.append(docType, prepared.file);
 
       const res = await fetch(`${API_BASE_URL}/upload`, {
         method: 'POST',
@@ -375,19 +378,23 @@ export default function UserProfile() {
       });
 
       if (res.ok) {
-        showAlert('success', 'อัปโหลดรูปภาพเรียบร้อยแล้ว');
-        const docRes = await fetch(`${API_BASE_URL}/admin/trainees/${nationId}/documents`, {
+        const compressNote = prepared.wasCompressed
+          ? ` (ย่อขนาดอัตโนมัติจาก ${formatFileSize(prepared.originalSize)} เหลือ ${formatFileSize(prepared.finalSize)})`
+          : ` (${formatFileSize(prepared.finalSize)})`;
+        showAlert('success', `อัปโหลดรูปภาพเรียบร้อยแล้ว${compressNote}`);
+        const docRes = await fetch(`${API_BASE_URL}/admin/trainees/${nationId}/documents?_t=${Date.now()}`, {
           headers: token ? { 'Authorization': `Bearer ${token}` } : {}
         });
         if (docRes.ok) setDocuments(await docRes.json());
       } else {
-        showAlert('error', 'ไม่สามารถอัปโหลดรูปภาพได้');
+        const errData = await res.json().catch(() => ({}));
+        showAlert('error', errData.message || 'ไม่สามารถอัปโหลดรูปภาพได้');
       }
     } catch (err) {
-      showAlert('error', 'เกิดข้อผิดพลาดในการอัปโหลดรูปภาพ');
+      showAlert('error', err?.message || 'เกิดข้อผิดพลาดในการอัปโหลดรูปภาพ');
     } finally {
       setUploadingDocType(null);
-      e.target.value = null;
+      e.target.value = '';
     }
   };
 
@@ -2236,7 +2243,7 @@ export default function UserProfile() {
               <Image className="w-5 h-5 text-primary" /> รูปภาพและเอกสารประจำตัว (Documents & Photos)
             </h2>
             <p className="text-xs text-slate-500 mt-1">
-              ท่านสามารถคลิกที่รูปภาพเพื่อดูภาพขยายพร้อมคัดลอก Public Link หรือคลิกปุ่ม <strong>"เปลี่ยนรูปภาพ / อัปโหลดใหม่"</strong> เพื่ออัปเดตรูปของตนเองได้ทันที
+              ท่านสามารถคลิกที่รูปภาพเพื่อดูภาพขยายพร้อมคัดลอก Public Link หรือคลิกปุ่ม <strong>"เปลี่ยนรูปภาพ / อัปโหลดใหม่"</strong> • รองรับเฉพาะไฟล์ภาพ JPG, PNG, WebP, GIF ที่แสดงตัวอย่างได้ (หากใหญ่กว่า 500 KB ระบบจะย่อขนาดให้อัตโนมัติ)
             </p>
           </div>
 
@@ -2311,7 +2318,7 @@ export default function UserProfile() {
                       )}
                       <input 
                         type="file" 
-                        accept="image/jpeg,image/png,image/gif" 
+                        accept={ALLOWED_IMAGE_ACCEPT} 
                         className="hidden" 
                         disabled={isUploadingThis}
                         onChange={(e) => handleUploadDoc(e, type.key)} 

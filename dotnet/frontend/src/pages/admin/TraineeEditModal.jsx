@@ -3,6 +3,7 @@ import { useState, useEffect } from 'react';
 import Select from 'react-select';
 import ThaiDatePicker from '../../components/ThaiDatePicker';
 import ImagePreviewModal from '../../components/ImagePreviewModal';
+import { ALLOWED_IMAGE_ACCEPT, formatFileSize, prepareImageForUpload } from '../../utils/imageUploadHelper';
 import { useAuth } from '../../context/AuthContext';
 
 // Helper: Check if training result status is truly passed (mirrors TrainingImportService.IsTrainingPassed)
@@ -835,19 +836,22 @@ export default function TraineeEditModal({ nationId, isReadOnly = false, onClose
   ];
 
   const handleUploadDocument = async (e, docType) => {
-    const file = e.target.files?.[0];
-    if (!file || effectiveReadOnly) return;
+    const rawFile = e.target.files?.[0];
+    if (!rawFile || effectiveReadOnly) return;
 
     const targetNationId = formData?.nationId || nationId;
     if (!targetNationId) return;
 
     setUploadingDocType(docType);
     setSaveErrorMsg('');
+    setSaveSuccessMsg('');
     try {
+      const prepared = await prepareImageForUpload(rawFile);
+
       const fd = new FormData();
       fd.append('nationalId', targetNationId);
       fd.append('phone', formData?.phoneOtp || '0000000000');
-      fd.append(docType, file);
+      fd.append(docType, prepared.file);
 
       const token = localStorage.getItem('authToken') || localStorage.getItem('admin_token');
       const res = await fetch(`${API_BASE_URL}/upload`, {
@@ -864,14 +868,17 @@ export default function TraineeEditModal({ nationId, isReadOnly = false, onClose
           const updatedDocs = await docRes.json();
           setDocuments(Array.isArray(updatedDocs) ? updatedDocs : []);
         }
-        setSaveSuccessMsg('อัปโหลดรูปภาพเรียบร้อยแล้ว');
+        const compressNote = prepared.wasCompressed
+          ? ` (ย่อขนาดอัตโนมัติจาก ${formatFileSize(prepared.originalSize)} เหลือ ${formatFileSize(prepared.finalSize)})`
+          : ` (${formatFileSize(prepared.finalSize)})`;
+        setSaveSuccessMsg(`อัปโหลดรูปภาพเรียบร้อยแล้ว${compressNote}`);
       } else {
         const errData = await res.json().catch(() => ({}));
         setSaveErrorMsg(errData.message || 'อัปโหลดรูปภาพไม่สำเร็จ');
       }
     } catch (err) {
       console.error('Failed to upload document:', err);
-      setSaveErrorMsg('เกิดข้อผิดพลาดในการเชื่อมต่อเพื่ออัปโหลดรูปภาพ');
+      setSaveErrorMsg(err?.message || 'เกิดข้อผิดพลาดในการเชื่อมต่อเพื่ออัปโหลดรูปภาพ');
     } finally {
       setUploadingDocType(null);
       e.target.value = '';
@@ -2213,7 +2220,7 @@ export default function TraineeEditModal({ nationId, isReadOnly = false, onClose
                     <i className="fas fa-images text-primary"></i> รูปภาพและเอกสารประจำตัว (Documents & Photos)
                   </h4>
                   <p className="text-xs text-gray-500 mt-1">
-                    คลิกที่รูปภาพเพื่อเปิดหน้าต่างดูภาพขยายและคัดลอก Public Link{!effectiveReadOnly ? ' หรืออัปโหลด / เปลี่ยนรูปภาพใหม่ได้จากหน้านี้' : ''}
+                    คลิกที่รูปภาพเพื่อเปิดหน้าต่างดูภาพขยายและคัดลอก Public Link{!effectiveReadOnly ? ' • รองรับเฉพาะไฟล์ภาพ JPG, PNG, WebP, GIF ที่แสดงตัวอย่างได้ (หากใหญ่กว่า 500 KB ระบบจะย่อขนาดให้อัตโนมัติ)' : ''}
                   </p>
                 </div>
 
@@ -2280,7 +2287,7 @@ export default function TraineeEditModal({ nationId, isReadOnly = false, onClose
                               )}
                               <input
                                 type="file"
-                                accept="image/jpeg,image/png,image/gif"
+                                accept={ALLOWED_IMAGE_ACCEPT}
                                 className="hidden"
                                 disabled={isUploadingThis}
                                 onChange={(e) => handleUploadDocument(e, type.key)}

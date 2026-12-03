@@ -1,7 +1,8 @@
 import { API_BASE_URL, API_ORIGIN } from '../../config/api';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import Button from '../../components/Button';
+import { ALLOWED_IMAGE_ACCEPT, formatFileSize, prepareImageForUpload } from '../../utils/imageUploadHelper';
 
 export default function UploadPage() {
   const location = useLocation();
@@ -18,15 +19,74 @@ export default function UploadPage() {
     idCardWithFace: null,
     idCard: null
   });
+  const [filePreviews, setFilePreviews] = useState({
+    profile: null,
+    idCardWithFace: null,
+    idCard: null
+  });
+  const [fileMeta, setFileMeta] = useState({
+    profile: null,
+    idCardWithFace: null,
+    idCard: null
+  });
+  const [fileErrors, setFileErrors] = useState({
+    profile: '',
+    idCardWithFace: '',
+    idCard: ''
+  });
+  const [processingType, setProcessingType] = useState(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [previewImage, setPreviewImage] = useState(null);
 
-  const handleFileChange = (e, type) => {
-    if (e.target.files && e.target.files[0]) {
+  useEffect(() => {
+    return () => {
+      Object.values(filePreviews).forEach((url) => {
+        if (url) URL.revokeObjectURL(url);
+      });
+    };
+  }, [filePreviews]);
+
+  const handleFileChange = async (e, type) => {
+    const rawFile = e.target.files?.[0];
+    if (!rawFile) return;
+
+    setProcessingType(type);
+    setFileErrors(prev => ({ ...prev, [type]: '' }));
+
+    try {
+      const prepared = await prepareImageForUpload(rawFile);
+      const nextPreviewUrl = URL.createObjectURL(prepared.file);
+
+      setFilePreviews(prev => {
+        if (prev[type]) URL.revokeObjectURL(prev[type]);
+        return { ...prev, [type]: nextPreviewUrl };
+      });
       setFiles(prev => ({
         ...prev,
-        [type]: e.target.files[0]
+        [type]: prepared.file
       }));
+      setFileMeta(prev => ({
+        ...prev,
+        [type]: {
+          originalSize: prepared.originalSize,
+          finalSize: prepared.finalSize,
+          wasCompressed: prepared.wasCompressed,
+          width: prepared.width,
+          height: prepared.height
+        }
+      }));
+    } catch (err) {
+      const msg = err?.message || 'รองรับเฉพาะไฟล์รูปภาพที่แสดงตัวอย่างในระบบได้เท่านั้น';
+      setFileErrors(prev => ({ ...prev, [type]: msg }));
+      setFiles(prev => ({ ...prev, [type]: null }));
+      setFileMeta(prev => ({ ...prev, [type]: null }));
+      setFilePreviews(prev => {
+        if (prev[type]) URL.revokeObjectURL(prev[type]);
+        return { ...prev, [type]: null };
+      });
+      e.target.value = '';
+    } finally {
+      setProcessingType(null);
     }
   };
 
@@ -59,7 +119,8 @@ export default function UploadPage() {
       });
 
       if (!res.ok) {
-        throw new Error('อัปโหลดไม่สำเร็จ หรือไม่พบข้อมูลการลงทะเบียน');
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData.message || 'อัปโหลดไม่สำเร็จ หรือไม่พบข้อมูลการลงทะเบียน');
       }
 
       alert("อัปโหลดเอกสารเรียบร้อยแล้ว");
@@ -202,11 +263,28 @@ export default function UploadPage() {
               <p className="text-sm text-gray-600 mb-2">(ภาพถ่ายหน้าตรง ไม่สวมหมวก แว่นกันแดด และหน้ากาก)</p>
               <input
                 type="file"
-                accept="image/jpeg,image/png,image/gif"
+                accept={ALLOWED_IMAGE_ACCEPT}
+                disabled={processingType === 'profile'}
                 onChange={(e) => handleFileChange(e, 'profile')}
                 className="w-full text-sm text-gray-500 file:mr-4 file:py-2 file:px-4 file:rounded file:border-0 file:text-sm file:font-semibold file:bg-gray-100 file:text-gray-700 hover:file:bg-gray-200 border border-gray-300 rounded-md"
               />
-              <p className="text-xs text-gray-400 mt-1">รองรับ JPG/PNG/GIF ขนาดไม่เกิน 6 MB</p>
+              <p className="text-xs text-gray-500 mt-1">รองรับเฉพาะไฟล์ภาพ JPG / PNG / WebP / GIF ที่แสดงตัวอย่างได้ (หากใหญ่กว่า 500 KB ระบบจะย่อขนาดให้อัตโนมัติ)</p>
+              {processingType === 'profile' && <p className="text-xs text-blue-600 mt-1">กำลังตรวจสอบและปรับขนาดรูปภาพ...</p>}
+              {fileErrors.profile && <p className="text-xs text-red-600 font-medium mt-1">{fileErrors.profile}</p>}
+              {filePreviews.profile && fileMeta.profile && (
+                <div className="mt-2 flex items-center gap-3 p-2 bg-emerald-50 border border-emerald-200 rounded-lg">
+                  <button type="button" onClick={() => setPreviewImage(filePreviews.profile)} className="w-14 h-16 rounded overflow-hidden border border-emerald-300 shrink-0 cursor-zoom-in">
+                    <img src={filePreviews.profile} alt="ตัวอย่างไฟล์ภาพที่ 1" className="w-full h-full object-cover" />
+                  </button>
+                  <div className="text-xs text-emerald-800">
+                    <p className="font-semibold">ตรวจสอบภาพผ่านแล้ว ({fileMeta.profile.width}×{fileMeta.profile.height} px)</p>
+                    <p>
+                      ขนาดพร้อมอัปโหลด: <strong>{formatFileSize(fileMeta.profile.finalSize)}</strong>
+                      {fileMeta.profile.wasCompressed && ` (ย่อขนาดอัตโนมัติจาก ${formatFileSize(fileMeta.profile.originalSize)})`}
+                    </p>
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* File 2 */}
@@ -217,11 +295,28 @@ export default function UploadPage() {
               <p className="text-sm text-gray-600 mb-2">(ภาพถ่ายคู่กับบัตรประชาชนที่ยังไม่หมดอายุก่อนวันอบรม)</p>
               <input
                 type="file"
-                accept="image/jpeg,image/png,image/gif"
+                accept={ALLOWED_IMAGE_ACCEPT}
+                disabled={processingType === 'idCardWithFace'}
                 onChange={(e) => handleFileChange(e, 'idCardWithFace')}
                 className="w-full text-sm text-gray-500 file:mr-4 file:py-2 file:px-4 file:rounded file:border-0 file:text-sm file:font-semibold file:bg-gray-100 file:text-gray-700 hover:file:bg-gray-200 border border-gray-300 rounded-md"
               />
-              <p className="text-xs text-gray-400 mt-1">รองรับ JPG/PNG/GIF ขนาดไม่เกิน 6 MB</p>
+              <p className="text-xs text-gray-500 mt-1">รองรับเฉพาะไฟล์ภาพ JPG / PNG / WebP / GIF ที่แสดงตัวอย่างได้ (หากใหญ่กว่า 500 KB ระบบจะย่อขนาดให้อัตโนมัติ)</p>
+              {processingType === 'idCardWithFace' && <p className="text-xs text-blue-600 mt-1">กำลังตรวจสอบและปรับขนาดรูปภาพ...</p>}
+              {fileErrors.idCardWithFace && <p className="text-xs text-red-600 font-medium mt-1">{fileErrors.idCardWithFace}</p>}
+              {filePreviews.idCardWithFace && fileMeta.idCardWithFace && (
+                <div className="mt-2 flex items-center gap-3 p-2 bg-emerald-50 border border-emerald-200 rounded-lg">
+                  <button type="button" onClick={() => setPreviewImage(filePreviews.idCardWithFace)} className="w-14 h-16 rounded overflow-hidden border border-emerald-300 shrink-0 cursor-zoom-in">
+                    <img src={filePreviews.idCardWithFace} alt="ตัวอย่างไฟล์ภาพที่ 2" className="w-full h-full object-cover" />
+                  </button>
+                  <div className="text-xs text-emerald-800">
+                    <p className="font-semibold">ตรวจสอบภาพผ่านแล้ว ({fileMeta.idCardWithFace.width}×{fileMeta.idCardWithFace.height} px)</p>
+                    <p>
+                      ขนาดพร้อมอัปโหลด: <strong>{formatFileSize(fileMeta.idCardWithFace.finalSize)}</strong>
+                      {fileMeta.idCardWithFace.wasCompressed && ` (ย่อขนาดอัตโนมัติจาก ${formatFileSize(fileMeta.idCardWithFace.originalSize)})`}
+                    </p>
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* File 3 */}
@@ -232,11 +327,28 @@ export default function UploadPage() {
               <p className="text-sm text-gray-600 mb-2">(ภาพถ่ายบัตรประชาชนที่ยังไม่หมดอายุก่อนวันอบรม)</p>
               <input
                 type="file"
-                accept="image/jpeg,image/png,image/gif"
+                accept={ALLOWED_IMAGE_ACCEPT}
+                disabled={processingType === 'idCard'}
                 onChange={(e) => handleFileChange(e, 'idCard')}
                 className="w-full text-sm text-gray-500 file:mr-4 file:py-2 file:px-4 file:rounded file:border-0 file:text-sm file:font-semibold file:bg-gray-100 file:text-gray-700 hover:file:bg-gray-200 border border-gray-300 rounded-md"
               />
-              <p className="text-xs text-gray-400 mt-1">รองรับ JPG/PNG/GIF ขนาดไม่เกิน 6 MB</p>
+              <p className="text-xs text-gray-500 mt-1">รองรับเฉพาะไฟล์ภาพ JPG / PNG / WebP / GIF ที่แสดงตัวอย่างได้ (หากใหญ่กว่า 500 KB ระบบจะย่อขนาดให้อัตโนมัติ)</p>
+              {processingType === 'idCard' && <p className="text-xs text-blue-600 mt-1">กำลังตรวจสอบและปรับขนาดรูปภาพ...</p>}
+              {fileErrors.idCard && <p className="text-xs text-red-600 font-medium mt-1">{fileErrors.idCard}</p>}
+              {filePreviews.idCard && fileMeta.idCard && (
+                <div className="mt-2 flex items-center gap-3 p-2 bg-emerald-50 border border-emerald-200 rounded-lg">
+                  <button type="button" onClick={() => setPreviewImage(filePreviews.idCard)} className="w-14 h-16 rounded overflow-hidden border border-emerald-300 shrink-0 cursor-zoom-in">
+                    <img src={filePreviews.idCard} alt="ตัวอย่างไฟล์ภาพที่ 3" className="w-full h-full object-cover" />
+                  </button>
+                  <div className="text-xs text-emerald-800">
+                    <p className="font-semibold">ตรวจสอบภาพผ่านแล้ว ({fileMeta.idCard.width}×{fileMeta.idCard.height} px)</p>
+                    <p>
+                      ขนาดพร้อมอัปโหลด: <strong>{formatFileSize(fileMeta.idCard.finalSize)}</strong>
+                      {fileMeta.idCard.wasCompressed && ` (ย่อขนาดอัตโนมัติจาก ${formatFileSize(fileMeta.idCard.originalSize)})`}
+                    </p>
+                  </div>
+                </div>
+              )}
             </div>
 
             <div className="pt-6">
