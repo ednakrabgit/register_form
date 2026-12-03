@@ -1008,17 +1008,25 @@ export default function Dashboard() {
             {/* Scrollable Bar Area */}
             <div 
               ref={trendScrollRef}
-              className="overflow-x-auto pb-3 pt-4 custom-scrollbar scroll-smooth"
+              className="overflow-x-auto pb-3 pt-16 custom-scrollbar scroll-smooth"
               style={{ scrollbarWidth: 'thin' }}
             >
               <div 
-                className="flex items-end gap-2 h-48 sm:h-56 border-b border-slate-200 px-2"
+                className="flex items-end gap-2 h-48 sm:h-56 border-b border-slate-200 px-4"
                 style={{ minWidth: `${Math.max((stats?.dailyTrend?.length || 0) * 38, 420)}px` }}
               >
                 {stats?.dailyTrend?.map((item, idx) => {
                   const heightPercent = maxDailyCount > 0 ? (item.count / maxDailyCount) * 100 : 0;
                   const isHovered = hoveredBar === idx;
                   const isToday = idx === stats.dailyTrend.length - 1;
+                  const isFirst = idx === 0;
+                  const isLast = idx === stats.dailyTrend.length - 1;
+                  const isShortBar = item.count > 0 && heightPercent < 15;
+                  const tooltipAlignClass = isFirst
+                    ? 'left-0'
+                    : isLast
+                    ? 'right-0'
+                    : 'left-1/2 -translate-x-1/2';
 
                   return (
                     <div
@@ -1029,14 +1037,19 @@ export default function Dashboard() {
                     >
                       {/* Tooltip on Hover */}
                       {isHovered && (
-                        <div className="absolute -top-12 z-20 bg-slate-800 text-white text-xs rounded-md py-1 px-2.5 shadow-lg whitespace-nowrap pointer-events-none transition-all">
-                          <div className="font-bold">{item.label}</div>
-                          <div className="text-emerald-300 font-semibold">{item.count} คน</div>
+                        <div className={`absolute -top-14 ${tooltipAlignClass} z-30 bg-slate-800 text-white text-xs rounded-lg py-1.5 px-2.5 shadow-lg whitespace-nowrap pointer-events-none transition-all text-center`}>
+                          <div className="font-bold leading-tight">{item.label}</div>
+                          <div className="text-emerald-300 font-semibold leading-tight mt-0.5">{item.count} คน</div>
                         </div>
                       )}
 
                       {/* Bar */}
-                      <div className="w-full flex items-end justify-center h-full pb-1">
+                      <div className="w-full flex flex-col items-center justify-end h-full pb-1">
+                        {isShortBar && (
+                          <div className="text-[10px] font-bold text-slate-700 leading-none mb-1">
+                            {item.count}
+                          </div>
+                        )}
                         <div
                           style={{ height: `${Math.max(heightPercent, 4)}%` }}
                           className={`w-full rounded-t-md transition-all duration-300 ${
@@ -1049,7 +1062,7 @@ export default function Dashboard() {
                               : 'bg-slate-200'
                           }`}
                         >
-                          {item.count > 0 && (
+                          {item.count > 0 && !isShortBar && (
                             <div className="text-[10px] text-center font-bold text-white pt-0.5">
                               {item.count}
                             </div>
