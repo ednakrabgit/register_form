@@ -700,6 +700,108 @@ namespace backend.Controllers
             });
         }
 
+        public class BatchCheckInRequest
+        {
+            public List<string> NationIds { get; set; } = new();
+            public string? SessionKey { get; set; }
+            public string? SessionLabel { get; set; }
+            public int? CourseId { get; set; }
+            public int? DateId { get; set; }
+            public int? RenewOtherId { get; set; }
+            public string Method { get; set; } = "admin_checkbox";
+        }
+
+        /// <summary>
+        /// บันทึก Check-in แทนแบบกลุ่ม (หลายคนพร้อมกัน) สำหรับ Admin / Branch Manager
+        /// </summary>
+        [HttpPost("batch-checkin")]
+        public async Task<IActionResult> BatchCheckIn([FromBody] BatchCheckInRequest req)
+        {
+            var caller = BranchScopeHelper.GetCallerContext(HttpContext, _context);
+            if (string.Equals(caller.Role, "Applicant", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(caller.Role, "Viewer", StringComparison.OrdinalIgnoreCase))
+            {
+                return StatusCode(403, new { message = "ไม่มีสิทธิ์บันทึกการ Check-in เข้าอบรม" });
+            }
+
+            var targetIds = (req?.NationIds ?? new List<string>())
+                .Where(x => !string.IsNullOrWhiteSpace(x))
+                .Select(x => x.Trim())
+                .Distinct(StringComparer.Ordinal)
+                .ToList();
+
+            if (targetIds.Count == 0)
+                return BadRequest(new { message = "กรุณาเลือกรายชื่อผู้เข้าอบรมอย่างน้อย 1 คน" });
+
+            var sessionKey = !string.IsNullOrWhiteSpace(req?.SessionKey)
+                ? req.SessionKey.Trim()
+                : BuildSessionKey(req?.CourseId, req?.DateId, req?.RenewOtherId);
+
+            // Enforce branch scope for branch.manager
+            var affMap = (await _context.PersonAffiliations
+                .AsNoTracking()
+                .Where(a => a.NationId != null && targetIds.Contains(a.NationId))
+                .Select(a => new { a.NationId, a.BranchId })
+                .ToListAsync())
+                .GroupBy(a => a.NationId!.Trim())
+                .ToDictionary(g => g.Key, g => g.First().BranchId, StringComparer.Ordinal);
+
+            if (caller.IsBranchScoped)
+            {
+                targetIds = targetIds
+                    .Where(nid => affMap.TryGetValue(nid, out var bId) && bId.HasValue && caller.AllowedBranchIds.Contains(bId.Value))
+                    .ToList();
+            }
+
+            var existingSet = (await _context.AttendanceCheckins
+                .AsNoTracking()
+                .Where(c => c.SessionKey == sessionKey && targetIds.Contains(c.NationId))
+                .Select(c => c.NationId)
+                .ToListAsync())
+                .ToHashSet(StringComparer.Ordinal);
+
+            var nowBkk = GetBangkokNow();
+            var callerName = GetCallerUsername(HttpContext);
+            var method = string.IsNullOrWhiteSpace(req?.Method) ? "admin_checkbox" : req.Method.Trim().ToLowerInvariant();
+
+            int inserted = 0;
+            foreach (var nid in targetIds)
+            {
+                if (existingSet.Contains(nid)) continue;
+                affMap.TryGetValue(nid, out var bId);
+                _context.AttendanceCheckins.Add(new TrnAttendanceCheckin
+                {
+                    NationId = nid,
+                    CourseId = req?.CourseId,
+                    CourseDateId = req?.DateId,
+                    RenewOtherId = req?.RenewOtherId,
+                    SessionKey = sessionKey,
+                    SessionLabel = req?.SessionLabel?.Trim(),
+                    BranchId = bId,
+                    CheckedInAt = nowBkk,
+                    CheckedInBy = callerName,
+                    Method = method
+                });
+                existingSet.Add(nid);
+                inserted++;
+            }
+
+            if (inserted > 0)
+            {
+                await _context.SaveChangesAsync();
+            }
+
+            Log.Information("Attendance BatchCheckIn: session={SessionKey} inserted={Inserted}/{Total} by={User}",
+                sessionKey, inserted, targetIds.Count, callerName);
+
+            return Ok(new
+            {
+                message = $"เช็คอินแทนเรียบร้อยแล้ว {inserted} คน (ข้ามที่เช็คอินไว้แล้ว {targetIds.Count - inserted} คน)",
+                insertedCount = inserted,
+                skippedCount = targetIds.Count - inserted
+            });
+        }
+
         /// <summary>
         /// ยกเลิกการ Check-in (กรณีสแกนหรือกดเช็คอินผิดพลาด)
         /// </summary>

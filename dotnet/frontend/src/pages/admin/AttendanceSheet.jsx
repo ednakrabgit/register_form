@@ -49,6 +49,7 @@ export default function AttendanceSheet() {
   const [lastScanResult, setLastScanResult] = useState(null); // { status: 'success'|'duplicate'|'error', message, trainee, checkin }
   const [recentScans, setRecentScans] = useState([]);
   const [busyNationId, setBusyNationId] = useState(null);
+  const [batchCheckingIn, setBatchCheckingIn] = useState(false);
   const [qrPreviewTrainee, setQrPreviewTrainee] = useState(null);
 
   // Camera QR Scanner refs
@@ -174,7 +175,7 @@ export default function AttendanceSheet() {
   }, [sheet.sessionKey, sheet.sessionLabel, selectedSessionObj, fetchSheet]);
 
   const handleToggleRowCheckIn = async (row) => {
-    if (!canCheckIn) return;
+    if (!canCheckIn || busyNationId === row.nationId) return;
     setBusyNationId(row.nationId);
     try {
       if (row.checkedIn && row.checkinId) {
@@ -190,10 +191,47 @@ export default function AttendanceSheet() {
         }
         await fetchSheet();
       } else {
-        await submitCheckIn(row.nationId, 'manual');
+        await submitCheckIn(row.nationId, 'admin_checkbox');
       }
     } finally {
       setBusyNationId(null);
+    }
+  };
+
+  const handleBatchCheckInVisible = async () => {
+    if (!canCheckIn || batchCheckingIn) return;
+    const pendingRows = filteredItems.filter(r => !r.checkedIn);
+    if (pendingRows.length === 0) return;
+
+    if (!window.confirm(`ยืนยันเช็คอินแทนผู้เข้าอบรมที่ยังไม่เช็คอินทั้งหมดตามรายการที่แสดง จำนวน ${pendingRows.length} คน ใช่หรือไม่?`)) {
+      return;
+    }
+
+    setBatchCheckingIn(true);
+    try {
+      const res = await fetch(`${API_BASE_URL}/attendance/batch-checkin`, {
+        method: 'POST',
+        headers: getAuthHeaders(true),
+        body: JSON.stringify({
+          nationIds: pendingRows.map(r => r.nationId),
+          sessionKey: sheet.sessionKey || selectedSessionObj?.sessionKey || 'general',
+          sessionLabel: sheet.sessionLabel || selectedSessionObj?.courseName || '',
+          courseId: selectedSessionObj?.courseId || null,
+          dateId: selectedSessionObj?.dateId || null,
+          renewOtherId: selectedSessionObj?.renewOtherId || null,
+          method: 'admin_checkbox'
+        })
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        alert(json.message || 'เช็คอินแบบกลุ่มไม่สำเร็จ');
+        return;
+      }
+      await fetchSheet();
+    } catch (err) {
+      alert(err.message || 'เกิดข้อผิดพลาดในการเชื่อมต่อ');
+    } finally {
+      setBatchCheckingIn(false);
     }
   };
 
@@ -619,14 +657,28 @@ export default function AttendanceSheet() {
               ))}
             </div>
 
-            <div className="min-w-[240px] flex-1 max-w-sm">
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={e => setSearchQuery(e.target.value)}
-                placeholder="ค้นหาชื่อ, เลขบัตร, ใบอนุญาต, เบอร์โทร..."
-                className="w-full border border-gray-300 bg-white rounded-lg px-3 py-1.5 text-sm focus:ring-2 focus:ring-blue-500"
-              />
+            <div className="flex flex-wrap items-center gap-2">
+              {canCheckIn && filteredItems.some(r => !r.checkedIn) && (
+                <button
+                  type="button"
+                  onClick={handleBatchCheckInVisible}
+                  disabled={batchCheckingIn}
+                  className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs flex items-center gap-1.5 disabled:opacity-60 cursor-pointer shrink-0"
+                >
+                  <i className={`fas ${batchCheckingIn ? 'fa-spinner fa-spin' : 'fa-check-double'}`}></i>
+                  <span>เช็คอินทั้งหมดที่แสดง ({filteredItems.filter(r => !r.checkedIn).length} คน)</span>
+                </button>
+              )}
+
+              <div className="min-w-[220px] flex-1 max-w-sm">
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={e => setSearchQuery(e.target.value)}
+                  placeholder="ค้นหาชื่อ, เลขบัตร, ใบอนุญาต, เบอร์โทร..."
+                  className="w-full border border-gray-300 bg-white rounded-lg px-3 py-1.5 text-sm focus:ring-2 focus:ring-blue-500"
+                />
+              </div>
             </div>
           </div>
 
@@ -645,38 +697,67 @@ export default function AttendanceSheet() {
               <table className="w-full text-xs text-left">
                 <thead className="bg-gray-50 text-gray-700 border-b border-gray-200">
                   <tr>
-                    <th className="px-4 py-3 w-12 text-center">#</th>
-                    <th className="px-4 py-3">ชื่อ-สกุล / เลขบัตร</th>
-                    <th className="px-4 py-3">ใบอนุญาต / รหัสตัวแทน</th>
-                    <th className="px-4 py-3">สาขา / เบอร์โทร</th>
-                    <th className="px-4 py-3">สถานะ Check-in</th>
-                    <th className="px-4 py-3 text-right">ดำเนินการ</th>
+                    {canCheckIn && (
+                      <th className="px-3 py-3 w-16 text-center">
+                        <label className="inline-flex flex-col items-center gap-0.5 cursor-pointer" title="ติ๊กเพื่อเช็คอินแทนทั้งหมดที่แสดง">
+                          <input
+                            type="checkbox"
+                            className="w-4 h-4 accent-emerald-600 cursor-pointer"
+                            checked={filteredItems.length > 0 && filteredItems.every(r => r.checkedIn)}
+                            disabled={batchCheckingIn || filteredItems.every(r => r.checkedIn)}
+                            onChange={() => void handleBatchCheckInVisible()}
+                          />
+                          <span className="text-[10px] font-bold text-emerald-700">เช็คอิน</span>
+                        </label>
+                      </th>
+                    )}
+                    <th className="px-2.5 py-3 w-10 text-center">#</th>
+                    <th className="px-3 py-3">ชื่อ-สกุล / เลขบัตร</th>
+                    <th className="px-3 py-3">ใบอนุญาต / รหัสตัวแทน</th>
+                    <th className="px-3 py-3">สาขา / เบอร์โทร</th>
+                    <th className="px-3 py-3">สถานะ Check-in</th>
+                    <th className="px-3 py-3 text-right">QR / จัดการ</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-100">
                   {filteredItems.map((row, idx) => (
-                    <tr key={row.nationId} className={row.checkedIn ? 'bg-emerald-50/40' : 'hover:bg-blue-50/30'}>
-                      <td className="px-4 py-2.5 text-center font-semibold text-gray-500">{idx + 1}</td>
-                      <td className="px-4 py-2.5">
+                    <tr key={row.nationId} className={row.checkedIn ? 'bg-emerald-50/50' : 'hover:bg-blue-50/30'}>
+                      {canCheckIn && (
+                        <td className="px-3 py-2.5 text-center">
+                          {busyNationId === row.nationId ? (
+                            <i className="fas fa-spinner fa-spin text-emerald-600 text-sm"></i>
+                          ) : (
+                            <input
+                              type="checkbox"
+                              checked={Boolean(row.checkedIn)}
+                              onChange={() => void handleToggleRowCheckIn(row)}
+                              className="w-5 h-5 accent-emerald-600 rounded cursor-pointer"
+                              title={row.checkedIn ? 'ติ๊กออกเพื่อยกเลิกการเช็คอิน' : 'ติ๊กเพื่อเช็คอินแทนผู้เข้าอบรม'}
+                            />
+                          )}
+                        </td>
+                      )}
+                      <td className="px-2.5 py-2.5 text-center font-semibold text-gray-500">{idx + 1}</td>
+                      <td className="px-3 py-2.5">
                         <div className="font-bold text-gray-900">{row.fullName}</div>
                         <div className="font-mono text-[11px] text-gray-500">{row.nationId}</div>
                       </td>
-                      <td className="px-4 py-2.5 font-mono">
+                      <td className="px-3 py-2.5 font-mono">
                         <div className="font-semibold text-gray-800">{row.licenseNo || '-'}</div>
                         {row.agentCode && <div className="text-[11px] text-gray-500">รหัส: {row.agentCode}</div>}
                       </td>
-                      <td className="px-4 py-2.5">
+                      <td className="px-3 py-2.5">
                         <div className="font-semibold text-gray-800">{row.branchName}</div>
                         <div className="text-[11px] text-gray-500">{row.phone || '-'}</div>
                       </td>
-                      <td className="px-4 py-2.5">
+                      <td className="px-3 py-2.5">
                         {row.checkedIn ? (
                           <div>
                             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold text-[11px]">
                               <i className="fas fa-check-circle"></i> เช็คอินแล้ว ({row.checkedInTimeDisplay})
                             </span>
                             <div className="text-[10px] text-gray-500 mt-0.5">
-                              โดย {row.checkedInBy} ({row.method === 'qr' ? 'สแกน QR' : 'กดเช็คอิน'})
+                              โดย {row.checkedInBy} ({row.method === 'qr' ? 'สแกน QR' : 'Admin เช็คอินแทน'})
                             </div>
                           </div>
                         ) : (
@@ -685,7 +766,7 @@ export default function AttendanceSheet() {
                           </span>
                         )}
                       </td>
-                      <td className="px-4 py-2.5 text-right whitespace-nowrap">
+                      <td className="px-3 py-2.5 text-right whitespace-nowrap">
                         <div className="inline-flex items-center gap-1.5">
                           <button
                             type="button"
@@ -713,7 +794,7 @@ export default function AttendanceSheet() {
                               type="button"
                               disabled={busyNationId === row.nationId}
                               onClick={() => void handleToggleRowCheckIn(row)}
-                              className={`px-3 py-1 rounded-lg font-bold text-xs cursor-pointer transition ${
+                              className={`px-2.5 py-1 rounded-lg font-bold text-xs cursor-pointer transition ${
                                 row.checkedIn
                                   ? 'border border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100'
                                   : 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs'
