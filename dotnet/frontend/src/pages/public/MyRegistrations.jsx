@@ -2,13 +2,16 @@ import { API_BASE_URL, API_ORIGIN } from '../../config/api';
 import { useState, useEffect } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { Link, useNavigate } from 'react-router-dom';
-import { User, Calendar, BookOpen, Clock, CheckCircle2, FileText, Upload, PlusCircle, ArrowLeft, RefreshCw } from 'lucide-react';
+import { User, Calendar, BookOpen, Clock, CheckCircle2, FileText, Upload, PlusCircle, ArrowLeft, RefreshCw, QrCode } from 'lucide-react';
 import TrainingHours5ySummary from '../../components/TrainingHours5ySummary';
+import BranchContactCard from '../../components/BranchContactCard';
+import RegistrationConfirmationModal from '../../components/RegistrationConfirmationModal';
 
 export default function MyRegistrations() {
   const { user } = useAuth();
   const [personData, setPersonData] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [showConfirmModal, setShowConfirmModal] = useState(false);
   const navigate = useNavigate();
 
   useEffect(() => {
@@ -127,12 +130,27 @@ export default function MyRegistrations() {
                 <div>
                   <div className="text-xs text-slate-400">สังกัดสาขา / รหัสตัวแทน</div>
                   <div className="font-semibold text-slate-800">
-                    {personData.agentBranch || '-'} {personData.viriyahAgentCode ? `[${personData.viriyahAgentCode}]` : ''}
+                    {personData.branchContact?.branchName || personData.agentBranch || '-'} {personData.viriyaContractCode || personData.viriyahAgentCode ? `[${personData.viriyaContractCode || personData.viriyahAgentCode}]` : ''}
                   </div>
                 </div>
               </div>
 
+              {personData.branchContact && (
+                <div className="mt-3">
+                  <BranchContactCard branch={personData.branchContact} compact />
+                </div>
+              )}
+
               <div className="mt-4 flex flex-wrap gap-2 pt-3 border-t border-slate-200/60 justify-end">
+                <button
+                  type="button"
+                  onClick={() => setShowConfirmModal(true)}
+                  className="inline-flex items-center gap-1.5 text-xs font-bold text-[#003B6F] bg-amber-100 border border-amber-300 hover:bg-amber-200 px-3.5 py-1.5 rounded-lg transition-colors shadow-sm cursor-pointer"
+                >
+                  <QrCode className="w-3.5 h-3.5" />
+                  ใบยืนยันสมัคร &amp; QR Check-in (PDF)
+                </button>
+
                 <Link
                   to="/upload"
                   className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:border-primary px-3 py-1.5 rounded-lg transition-colors shadow-sm"
@@ -170,6 +188,28 @@ export default function MyRegistrations() {
           </div>
         )}
       </div>
+
+      {/* Modal ใบยืนยันการสมัคร & QR Code Check-in (PDF) */}
+      {personData && (
+        <RegistrationConfirmationModal
+          isOpen={showConfirmModal}
+          onClose={() => setShowConfirmModal(false)}
+          data={{
+            secureCode: personData.secureCode,
+            maskedCitizenId: user?.nationId ? `XXXXXXX${String(user.nationId).slice(-6)}` : '-',
+            fullName: `${personData.titleTh || ''}${personData.firstNameTh || ''} ${personData.lastNameTh || ''}`.trim() || user?.fullName,
+            licenseNo: personData.licenseNo || '-',
+            licenseExpiryDate: personData.licenseExpire || '-',
+            courseType: personData.agentType || personData.courseType || '-',
+            branch: personData.branchContact?.branchName || personData.agentBranch || '-',
+            branchContact: personData.branchContact,
+            agentCode: personData.viriyaContractCode || personData.viriyahAgentCode || '-',
+            email: personData.email || user?.email || '-',
+            registrationDate: personData.completionTime ? new Date(personData.completionTime).toLocaleDateString('th-TH') : '-',
+            trainingHoursSummary: personData.trainingHoursSummary
+          }}
+        />
+      )}
     </div>
   );
 }

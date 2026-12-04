@@ -270,6 +270,11 @@ namespace backend.Controllers
                 salesTerritories = (other?.SalesAreas != null && other.SalesAreas.Any(s => s.TerritoriesId != null)) ? other.SalesAreas.Where(s => s.TerritoriesId != null).Select(s => s.TerritoriesId?.ToString() ?? "").Where(s => !string.IsNullOrEmpty(s)).ToList() : (GetStrList("salesTerritories") ?? new List<string>()),
                 otherInsuranceCompanies = (other?.OtherCompanies != null && other.OtherCompanies.Any(c => c.CompanyId != null)) ? other.OtherCompanies.Where(c => c.CompanyId != null).Select(c => c.CompanyId?.ToString() ?? "").Where(s => !string.IsNullOrEmpty(s)).ToList() : (GetStrList("otherInsuranceCompanies") ?? new List<string>()),
                 insuranceSpecialty = (other?.Specialties != null && other.Specialties.Any(s => s.ExpertiseId != null)) ? other.Specialties.Where(s => s.ExpertiseId != null).Select(s => s.ExpertiseId?.ToString() ?? "").Where(s => !string.IsNullOrEmpty(s)).ToList() : (GetStrList("insuranceSpecialty") ?? new List<string>()),
+                secureCode = backend.Services.CitizenIdSecurity.Encrypt(cleanNationId),
+                branchContact = backend.Services.BranchContactHelper.ToDto(
+                    affiliation?.BranchId != null
+                        ? await _context.AgentBranches.AsNoTracking().FirstOrDefaultAsync(b => b.Id == affiliation.BranchId)
+                        : null),
                 trainingHoursSummary = await backend.Services.TrainingHoursHelper.BuildSummaryAsync(_context, cleanNationId)
             };
 

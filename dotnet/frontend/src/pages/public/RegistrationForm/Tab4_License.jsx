@@ -2,6 +2,7 @@ import { useRegistration } from '../../../context/RegistrationContext';
 import Button from '../../../components/Button';
 import Input, { renderLabelWithAsterisk } from '../../../components/Input';
 import ThaiDatePicker from '../../../components/ThaiDatePicker';
+import BranchContactCard from '../../../components/BranchContactCard';
 import { useEffect, useState } from 'react';
 import Select from 'react-select';
 
@@ -13,7 +14,8 @@ export default function Tab4License() {
     value: b.branchId?.toString(),
     label: b.branchName,
     regionId: b.regionId?.toString(),
-    regionName: b.regionName
+    regionName: b.regionName,
+    raw: b
   }));
 
   const selectedBranch = branchOptions.find(o => o.value === formData.agentBranch || o.label === formData.agentBranch) || null;
@@ -273,6 +275,13 @@ export default function Tab4License() {
             />
           </div>
         </div>
+
+        {/* ข้อมูลติดต่อสาขาต้นสังกัด (ที่อยู่และเบอร์โทรจาก 42 สาขา) */}
+        {selectedBranch?.raw && (
+          <div className="mt-4">
+            <BranchContactCard branch={selectedBranch.raw} />
+          </div>
+        )}
 
         <div className="mt-4 mb-6">
           <label htmlFor="viriyaContractCode" className="block mb-1 font-medium text-textMain">

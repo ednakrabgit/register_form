@@ -2,6 +2,8 @@ import { API_BASE_URL } from '../../config/api';
 import { useState, useEffect } from 'react';
 import { useLocation } from 'react-router-dom';
 import TrainingHours5ySummary from '../../components/TrainingHours5ySummary';
+import BranchContactCard from '../../components/BranchContactCard';
+import RegistrationConfirmationModal from '../../components/RegistrationConfirmationModal';
 
 export default function EnquiryPage() {
   const location = useLocation();
@@ -13,6 +15,7 @@ export default function EnquiryPage() {
   const [result, setResult] = useState(null);
   const [error, setError] = useState('');
   const [copied, setCopied] = useState(false);
+  const [showConfirmModal, setShowConfirmModal] = useState(false);
 
   const fetchEnquiry = async (idToSearch) => {
     const rawVal = (idToSearch || '').trim();
@@ -248,12 +251,29 @@ export default function EnquiryPage() {
                   </button>
                 </div>
 
-                <div className="mb-3 p-3 bg-cyan-50 border border-cyan-200 text-cyan-800 rounded-xl text-xs sm:text-sm">
-                  <span className="inline-block px-2.5 py-0.5 rounded-full bg-blue-100 text-blue-800 border border-blue-200 font-bold text-xs mr-2">
-                    พบข้อมูล
-                  </span>
-                  ข้อมูลที่ท่านลงทะเบียนด้วยตนเองในวันที่ <b>{result.registrationDate || 'ไม่ทราบวันที่'}</b>
+                <div className="mb-3 p-3 bg-cyan-50 border border-cyan-200 text-cyan-800 rounded-xl text-xs sm:text-sm flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <span className="inline-block px-2.5 py-0.5 rounded-full bg-blue-100 text-blue-800 border border-blue-200 font-bold text-xs mr-2">
+                      พบข้อมูล
+                    </span>
+                    ข้อมูลที่ท่านลงทะเบียนด้วยตนเองในวันที่ <b>{result.registrationDate || 'ไม่ทราบวันที่'}</b>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowConfirmModal(true)}
+                    className="px-3 py-1.5 rounded-lg bg-[#003B6F] hover:bg-[#00284d] text-white font-bold text-xs flex items-center gap-1.5 shadow-xs cursor-pointer"
+                  >
+                    <i className="fas fa-qrcode text-[#ffc107]"></i>
+                    <span>ใบยืนยันสมัคร &amp; QR (PDF)</span>
+                  </button>
                 </div>
+
+                {/* ข้อมูลติดต่อสาขาต้นสังกัด (ที่อยู่และเบอร์โทร) */}
+                {result.branchContact && (
+                  <div className="mb-3">
+                    <BranchContactCard branch={result.branchContact} compact />
+                  </div>
+                )}
 
                 <div className="divide-y divide-gray-100 text-xs sm:text-sm">
                   <div className="flex justify-between py-2.5 gap-3">
@@ -343,6 +363,13 @@ export default function EnquiryPage() {
         </div>
 
       </div>
+
+      {/* Modal ใบยืนยันการสมัคร & QR Code Check-in (PDF) */}
+      <RegistrationConfirmationModal
+        isOpen={showConfirmModal}
+        onClose={() => setShowConfirmModal(false)}
+        data={result}
+      />
     </div>
   );
 }

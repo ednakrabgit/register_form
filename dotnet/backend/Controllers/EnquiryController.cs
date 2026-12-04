@@ -128,6 +128,7 @@ namespace backend.Controllers
             }
 
             var allRenewCourses = await _context.RenewCourses.ToListAsync();
+            var allBranches = await _context.AgentBranches.AsNoTracking().ToListAsync();
 
             // Build attributes
             var title = reg?.TitleTh ?? person?.TitleTh ?? "";
@@ -234,6 +235,16 @@ namespace backend.Controllers
             // Mask NationId inside the public enquiry summary payload
             trainingHoursSummary.NationId = maskedId;
 
+            var matchedBranch = BranchContactHelper.FindBranch(
+                allBranches,
+                person?.Affiliations?.FirstOrDefault()?.BranchId,
+                branch == "ไม่มีข้อมูล" ? null : branch);
+            var branchContact = BranchContactHelper.ToDto(matchedBranch);
+            if (branch == "ไม่มีข้อมูล" && branchContact != null)
+            {
+                branch = branchContact.BranchName;
+            }
+
             return Ok(new
             {
                 found = true,
@@ -247,6 +258,7 @@ namespace backend.Controllers
                 lastName = lastN,
                 email,
                 branch,
+                branchContact,
                 agentCode,
                 licenseNo,
                 licenseExpiryDate,

@@ -57,12 +57,12 @@ export default function SuccessPage() {
                     <p className="text-sm text-gray-500">ท่านสามารถตรวจสอบข้อมูลที่กรอกไว้ได้ทุกเมื่อต้องการ หากพบข้อผิดพลาดกรุณาติดต่อเจ้าหน้าที่</p>
                   </div>
                 </div>
-                <div className="mt-4 flex">
+                <div className="mt-4 flex flex-wrap gap-2">
                   <button 
-                    onClick={() => navigate('/enquiry')}
-                    className="px-4 py-2 border border-[#6B7FD7] text-[#6B7FD7] hover:bg-indigo-50 rounded-md text-sm font-medium transition-colors flex items-center"
+                    onClick={() => navigate(nationalId ? `/enquiry?citizen_id=${encodeURIComponent(nationalId)}` : '/enquiry')}
+                    className="px-4 py-2 border border-[#6B7FD7] text-[#6B7FD7] hover:bg-indigo-50 rounded-md text-sm font-medium transition-colors flex items-center cursor-pointer"
                   >
-                    <i className="fas fa-list-ul mr-2"></i> ตรวจสอบข้อมูล
+                    <i className="fas fa-qrcode mr-2"></i> ตรวจสอบข้อมูล / พิมพ์ใบยืนยัน (PDF + QR)
                   </button>
                 </div>
               </div>

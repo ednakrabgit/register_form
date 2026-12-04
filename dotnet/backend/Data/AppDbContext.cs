@@ -58,6 +58,7 @@ namespace backend.Data
         public DbSet<MstCourseCurriculum> CourseCurriculums { get; set; }
         public DbSet<MstCourseSubDetail> CourseSubDetails { get; set; }
         public DbSet<TrnTrainingResult> TrainingResults { get; set; }
+        public DbSet<TrnAttendanceCheckin> AttendanceCheckins { get; set; }
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {

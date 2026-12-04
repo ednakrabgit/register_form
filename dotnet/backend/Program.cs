@@ -129,6 +129,22 @@ try
             // Performance indexes for fast course/export queries
             string[] sqliteIndexes = new[]
             {
+                @"CREATE TABLE IF NOT EXISTS trn_attendance_checkin (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    nation_id TEXT NOT NULL,
+                    course_id INTEGER NULL,
+                    course_date_id INTEGER NULL,
+                    renew_other_id INTEGER NULL,
+                    session_key TEXT NOT NULL,
+                    session_label TEXT NULL,
+                    branch_id INTEGER NULL,
+                    checked_in_at TEXT NOT NULL,
+                    checked_in_by TEXT NULL,
+                    method TEXT NOT NULL DEFAULT 'qr',
+                    note TEXT NULL
+                );",
+                "CREATE UNIQUE INDEX IF NOT EXISTS UX_trn_attendance_nation_session ON trn_attendance_checkin (nation_id, session_key);",
+                "CREATE INDEX IF NOT EXISTS IX_trn_attendance_session ON trn_attendance_checkin (session_key);",
                 "CREATE INDEX IF NOT EXISTS IX_personcourse_CourseId_DateId ON personcourse (CourseId, CourseDateId);",
                 "CREATE INDEX IF NOT EXISTS IX_personcourse_CourseId_RenewOtherId ON personcourse (CourseId, RenewOtherId);",
                 "CREATE INDEX IF NOT EXISTS IX_personothersalesarea_OtherId ON personothersalesarea (OtherId);",
@@ -421,15 +437,16 @@ try
                 ("profile", "ข้อมูลส่วนตัว (My Profile)", "Admin", "fas fa-id-card", "/admin/profile", 2),
                 ("trainees", "ข้อมูลผู้สมัคร/ผู้อบรม", "Admin", "fas fa-users", "/admin/trainees", 3),
                 ("training_import", "นำเข้าผลการอบรม (Stamp ผล)", "Admin", "fas fa-file-import", "/admin/training-import", 4),
-                ("data_tools", "เคลียร์ผล 1/2 & ข้อมูลซ้ำ", "Admin", "fas fa-tools", "/admin/data-tools", 5),
-                ("reports", "รายงาน (Reports)", "Admin", "fas fa-file-excel", "/admin/reports", 6),
-                ("users", "จัดการผู้ใช้งาน & กำหนดสิทธิ์", "Admin", "fas fa-user-cog", "/admin/users", 7),
-                ("config", "ตั้งค่าระบบ (System Config)", "Admin", "fas fa-cogs", "/admin/config", 8),
-                ("master_data", "จัดการข้อมูล (Master Data)", "Admin", "fas fa-database", "/admin/master-data", 9),
-                ("audit_logs", "ประวัติการแก้ไข (Audit Logs)", "Admin", "fas fa-history", "/admin/audit-logs", 10),
-                ("system_logs", "บันทึกระบบ (System Logs)", "Admin", "fas fa-terminal", "/admin/system-logs", 11),
-                ("registration_form", "แบบฟอร์มลงทะเบียน", "Applicant", "fas fa-edit", "/", 12),
-                ("my_registrations", "ประวัติการสมัครของผู้เข้าอบรม", "Applicant", "fas fa-id-card", "/my-registrations", 13)
+                ("attendance", "ใบลงชื่อ & QR Check-in", "Admin", "fas fa-qrcode", "/admin/attendance", 5),
+                ("data_tools", "เคลียร์ผล 1/2 & ข้อมูลซ้ำ", "Admin", "fas fa-tools", "/admin/data-tools", 6),
+                ("reports", "รายงาน (Reports)", "Admin", "fas fa-file-excel", "/admin/reports", 7),
+                ("users", "จัดการผู้ใช้งาน & กำหนดสิทธิ์", "Admin", "fas fa-user-cog", "/admin/users", 8),
+                ("config", "ตั้งค่าระบบ (System Config)", "Admin", "fas fa-cogs", "/admin/config", 9),
+                ("master_data", "จัดการข้อมูล (Master Data)", "Admin", "fas fa-database", "/admin/master-data", 10),
+                ("audit_logs", "ประวัติการแก้ไข (Audit Logs)", "Admin", "fas fa-history", "/admin/audit-logs", 11),
+                ("system_logs", "บันทึกระบบ (System Logs)", "Admin", "fas fa-terminal", "/admin/system-logs", 12),
+                ("registration_form", "แบบฟอร์มลงทะเบียน", "Applicant", "fas fa-edit", "/", 13),
+                ("my_registrations", "ประวัติการสมัครของผู้เข้าอบรม", "Applicant", "fas fa-id-card", "/my-registrations", 14)
             };
 
             foreach (var m in defaultMenus)
@@ -479,11 +496,15 @@ try
                             canView = menu.Category == "Admin" || menu.MenuKey == "profile";
                             canEdit = menu.Category == "Admin" || menu.MenuKey == "profile";
                         }
-                        else if (role.RoleCode.Equals("Viewer", StringComparison.OrdinalIgnoreCase) ||
-                                 role.RoleCode.Equals("branch.manager", StringComparison.OrdinalIgnoreCase))
+                        else if (role.RoleCode.Equals("Viewer", StringComparison.OrdinalIgnoreCase))
                         {
-                            canView = new[] { "dashboard", "trainees", "reports", "profile" }.Contains(menu.MenuKey);
+                            canView = new[] { "dashboard", "trainees", "reports", "profile", "attendance" }.Contains(menu.MenuKey);
                             canEdit = menu.MenuKey == "profile";
+                        }
+                        else if (role.RoleCode.Equals("branch.manager", StringComparison.OrdinalIgnoreCase))
+                        {
+                            canView = new[] { "dashboard", "trainees", "reports", "profile", "attendance" }.Contains(menu.MenuKey);
+                            canEdit = menu.MenuKey == "profile" || menu.MenuKey == "attendance";
                         }
                         else if (role.RoleCode.Equals("Applicant", StringComparison.OrdinalIgnoreCase))
                         {

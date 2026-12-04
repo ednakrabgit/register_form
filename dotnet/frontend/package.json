@@ -12,8 +12,10 @@
   "dependencies": {
     "date-fns": "^4.4.0",
     "file-saver": "^2.0.5",
+    "jsqr": "^1.4.0",
     "jszip": "^3.10.1",
     "lucide-react": "^1.34.0",
+    "qrcode": "^1.5.4",
     "react": "^19.2.7",
     "react-datepicker": "^9.1.0",
     "react-dom": "^19.2.7",
