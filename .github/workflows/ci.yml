@@ -1,0 +1,179 @@
+name: CI — Backend Tests & Frontend Build
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  backend-test:
+    name: Backend Build & xUnit Tests (.NET 8)
+    runs-on: ubuntu-latest
+    env:
+      DOTNET_NOLOGO: true
+      DOTNET_CLI_TELEMETRY_OPTOUT: true
+      DOTNET_ROLL_FORWARD: Major
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 8 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Cache NuGet packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: ${{ runner.os }}-nuget-${{ hashFiles('dotnet/**/*.csproj') }}
+          restore-keys: |
+            ${{ runner.os }}-nuget-
+
+      - name: Restore backend & test dependencies
+        run: dotnet restore dotnet/backend.Tests/backend.Tests.csproj
+
+      - name: Build backend & test projects (Release)
+        run: dotnet build dotnet/backend.Tests/backend.Tests.csproj --no-restore --configuration Release
+
+      - name: Run xUnit tests (with TRX report)
+        id: run_tests
+        run: |
+          dotnet test dotnet/backend.Tests/backend.Tests.csproj \
+            --no-build \
+            --configuration Release \
+            --verbosity normal \
+            --logger "trx;LogFileName=test-results.trx" \
+            --results-directory "${{ github.workspace }}/TestResults"
+
+      - name: Publish xUnit Pass/Fail summary
+        if: always()
+        shell: python3 {0}
+        run: |
+          import glob, os, xml.etree.ElementTree as ET
+
+          summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
+          trx_files = glob.glob(os.path.join(os.environ["GITHUB_WORKSPACE"], "TestResults", "**", "*.trx"), recursive=True)
+
+          lines = ["## .NET 8 xUnit Test Results", ""]
+          if not trx_files:
+              lines.append("> Warning: No `.trx` test report file was generated.")
+          else:
+              trx = trx_files[0]
+              tree = ET.parse(trx)
+              root = tree.getroot()
+              ns = {"t": "http://microsoft.com/schemas/VisualStudio/TeamTest/2010"}
+
+              counters = root.find(".//t:ResultSummary/t:Counters", ns)
+              result_summary = root.find(".//t:ResultSummary", ns)
+              outcome = result_summary.attrib.get("outcome", "Unknown") if result_summary is not None else "Unknown"
+
+              if counters is not None:
+                  total = int(counters.attrib.get("total", 0))
+                  passed = int(counters.attrib.get("passed", 0))
+                  failed = int(counters.attrib.get("failed", 0))
+                  skipped = total - passed - failed
+              else:
+                  results = root.findall(".//t:UnitTestResult", ns)
+                  total = len(results)
+                  passed = sum(1 for r in results if r.attrib.get("outcome") == "Passed")
+                  failed = sum(1 for r in results if r.attrib.get("outcome") == "Failed")
+                  skipped = total - passed - failed
+
+              badge = "PASSED" if failed == 0 and total > 0 else "FAILED"
+              lines.extend([
+                  f"**Status:** `{badge}` (`{outcome}`)",
+                  "",
+                  "| Total | Passed | Failed | Skipped |",
+                  "| ---: | ---: | ---: | ---: |",
+                  f"| {total} | {passed} | {failed} | {skipped} |",
+                  "",
+              ])
+
+              failed_nodes = [r for r in root.findall(".//t:UnitTestResult", ns) if r.attrib.get("outcome") == "Failed"]
+              if failed_nodes:
+                  lines.append("### Failed Tests")
+                  for node in failed_nodes:
+                      tname = node.attrib.get("testName", "unknown")
+                      msg_node = node.find(".//t:Output/t:ErrorInfo/t:Message", ns)
+                      msg = (msg_node.text or "").strip().splitlines()[0] if msg_node is not None and msg_node.text else ""
+                      lines.append(f"- `{tname}`: {msg}")
+                      print(f"::error title=Test Failed: {tname}::{msg}")
+
+          if summary_path:
+              with open(summary_path, "a", encoding="utf-8") as f:
+                  f.write("\n".join(lines) + "\n")
+
+      - name: Upload xUnit TRX artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-test-results
+          path: ${{ github.workspace }}/TestResults
+          if-no-files-found: warn
+          retention-days: 14
+
+  frontend-build:
+    name: Frontend Vite Build (React 19 / Node 22)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: dotnet/frontend
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: dotnet/frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Build production bundle
+        run: npm run build
+
+      - name: Verify build output & write summary
+        run: |
+          test -f dist/index.html
+          {
+            echo "## React Frontend Build"
+            echo ""
+            echo "- Bundle verified: \`dist/index.html\` exists"
+            echo ""
+            echo '```'
+            ls -lh dist/index.html dist/assets/ | head -n 20
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  ci-gate:
+    name: CI Quality Gate
+    needs: [backend-test, frontend-build]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify all CI jobs succeeded
+        run: |
+          echo "backend-test: ${{ needs.backend-test.result }}"
+          echo "frontend-build: ${{ needs.frontend-build.result }}"
+          if [ "${{ needs.backend-test.result }}" != "success" ] || [ "${{ needs.frontend-build.result }}" != "success" ]; then
+            echo "::error::One or more CI jobs failed."
+            exit 1
+          fi
+          echo "All CI checks passed!"
