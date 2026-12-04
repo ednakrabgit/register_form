@@ -110,6 +110,24 @@ builder.Services.AddResponseCompression(options =>
     options.EnableForHttps = true;
 });
 
+// Configure JWT Bearer Authentication matching AuthController token signing
+var jwtSecretKey = builder.Configuration["Jwt:SecretKey"] ?? "default_secret_key_needs_to_be_long_enough_for_hs256";
+var jwtKeyBytes = System.Text.Encoding.ASCII.GetBytes(jwtSecretKey);
+builder.Services.AddAuthentication(Microsoft.AspNetCore.Authentication.JwtBearer.JwtBearerDefaults.AuthenticationScheme)
+    .AddJwtBearer(options =>
+    {
+        options.RequireHttpsMetadata = false;
+        options.SaveToken = true;
+        options.TokenValidationParameters = new Microsoft.IdentityModel.Tokens.TokenValidationParameters
+        {
+            ValidateIssuerSigningKey = true,
+            IssuerSigningKey = new Microsoft.IdentityModel.Tokens.SymmetricSecurityKey(jwtKeyBytes),
+            ValidateIssuer = false,
+            ValidateAudience = false,
+            ClockSkew = TimeSpan.FromMinutes(2)
+        };
+    });
+
 // Configure ASP.NET Core Sliding Window RateLimiter per client IP
 builder.Services.AddViriyahRateLimiting(builder.Configuration);
 
@@ -767,6 +785,7 @@ app.UseStaticFiles(new StaticFileOptions
     RequestPath = "/LocalData"
 });
 
+app.UseAuthentication();
 app.UseAuthorization();
 
 if (enableSwagger)
