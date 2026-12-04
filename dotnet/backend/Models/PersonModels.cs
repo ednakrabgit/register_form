@@ -312,6 +312,17 @@ namespace backend.Models
         public string? ContentType { get; set; }
         public DateTime? UploadedAt { get; set; }
 
+        [StringLength(30)]
+        public string VerifyStatus { get; set; } = "Pending"; // "Pending" | "Approved" | "Rejected"
+
+        [StringLength(500)]
+        public string? RejectReason { get; set; }
+
+        [StringLength(150)]
+        public string? VerifiedBy { get; set; }
+
+        public DateTime? VerifiedAt { get; set; }
+
         [ForeignKey("NationId")]
         [System.Text.Json.Serialization.JsonIgnore]
         [Microsoft.AspNetCore.Mvc.ModelBinding.Validation.ValidateNever]

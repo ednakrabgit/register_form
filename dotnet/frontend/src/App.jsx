@@ -6,6 +6,7 @@ import SuccessPage from './pages/public/SuccessPage';
 import UploadPage from './pages/public/UploadPage';
 import EnquiryPage from './pages/public/EnquiryPage';
 import MyRegistrations from './pages/public/MyRegistrations';
+import CertificateVerifyPage from './pages/public/CertificateVerifyPage';
 import { RegistrationProvider } from './context/RegistrationContext';
 import { AuthProvider } from './context/AuthContext';
 import ApplicantGuard from './components/guards/ApplicantGuard';
@@ -39,6 +40,7 @@ import BranchPerformanceReport from './pages/admin/BranchPerformanceReport';
 import UserProfile from './pages/admin/UserProfile';
 import TrainingImport from './pages/admin/TrainingImport';
 import AttendanceSheet from './pages/admin/AttendanceSheet';
+import DocumentVerificationQueue from './pages/admin/DocumentVerificationQueue';
 import DataTools from './pages/admin/DataTools';
 import ErrorBoundary from './components/ErrorBoundary';
 
@@ -53,6 +55,7 @@ export default function App() {
           <Route path="/register" element={<Register />} />
           <Route path="/admin/login" element={<Login />} />
           <Route path="/enquiry" element={<EnquiryPage />} />
+          <Route path="/verify" element={<CertificateVerifyPage />} />
 
           {/* Protected Public / Applicant Routes (Mandatory Login) */}
           <Route path="/" element={
@@ -86,6 +89,7 @@ export default function App() {
             {/* Training Stamp Import, Attendance & Data Tools Routes */}
             <Route path="training-import" element={<TrainingImport />} />
             <Route path="attendance" element={<AttendanceSheet />} />
+            <Route path="documents" element={<DocumentVerificationQueue />} />
             <Route path="data-tools" element={<DataTools />} />
             
             {/* Reports Routes */}

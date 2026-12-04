@@ -159,6 +159,7 @@ namespace backend.Controllers
                     .ThenInclude(o => o.OtherCompanies)
                 .Include(p => p.Others)
                     .ThenInclude(o => o.Specialties)
+                .Include(p => p.Documents)
                 .FirstOrDefaultAsync(p => p.NationId == cleanNationId);
 
             var oicProfile = await _context.OicAgentProfileStores
@@ -419,7 +420,24 @@ namespace backend.Controllers
                     affiliation?.BranchId != null
                         ? await _context.AgentBranches.AsNoTracking().FirstOrDefaultAsync(b => b.Id == affiliation.BranchId)
                         : null),
-                trainingHoursSummary = await backend.Services.TrainingHoursHelper.BuildSummaryAsync(_context, cleanNationId)
+                trainingHoursSummary = await backend.Services.TrainingHoursHelper.BuildSummaryAsync(_context, cleanNationId),
+                documents = (person?.Documents ?? Enumerable.Empty<PersonDocument>())
+                    .Select(d => new
+                    {
+                        id = d.Id,
+                        documentType = d.DocumentType ?? "",
+                        documentTypeLabel = DocumentVerificationController.GetDocumentTypeLabel(d.DocumentType),
+                        verifyStatus = string.IsNullOrWhiteSpace(d.VerifyStatus) ? "Pending" : d.VerifyStatus,
+                        rejectReason = d.RejectReason,
+                        verifiedBy = d.VerifiedBy,
+                        verifiedAt = d.VerifiedAt,
+                        uploadedAt = d.UploadedAt,
+                        publicUrl = (!string.IsNullOrWhiteSpace(d.FilePath) &&
+                            (d.FilePath.StartsWith("https://", StringComparison.OrdinalIgnoreCase) ||
+                             d.FilePath.StartsWith("http://", StringComparison.OrdinalIgnoreCase)))
+                            ? d.FilePath
+                            : $"/api/admin/documents/{d.Id}/file"
+                    }).ToList()
             };
 
             return Ok(flatData);

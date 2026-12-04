@@ -90,6 +90,8 @@ namespace backend.Controllers
                 if (rawDocType.Equals("profile", StringComparison.OrdinalIgnoreCase)) docType = "Profile";
                 else if (rawDocType.Equals("idcardface", StringComparison.OrdinalIgnoreCase) || rawDocType.Equals("idcardwithface", StringComparison.OrdinalIgnoreCase)) docType = "IDCardFace";
                 else if (rawDocType.Equals("idcard", StringComparison.OrdinalIgnoreCase)) docType = "IDCard";
+                else if (rawDocType.Equals("masterdegreedoc", StringComparison.OrdinalIgnoreCase) || rawDocType.Equals("masterdegree", StringComparison.OrdinalIgnoreCase)) docType = "MasterDegreeDoc";
+                else if (rawDocType.Equals("licensedoc", StringComparison.OrdinalIgnoreCase) || rawDocType.Equals("license", StringComparison.OrdinalIgnoreCase)) docType = "LicenseDoc";
 
                 try
                 {
@@ -135,11 +137,15 @@ namespace backend.Controllers
                         oldGcsObjectsToDelete.Add(prevObj);
                     }
 
-                    // Update existing record with GCS public URL (no longer bloating SQLite with BLOB bytes)
+                    // Update existing record with GCS public URL and reset verification state to Pending
                     existingDoc.FilePath = publicUrl;
                     existingDoc.FileData = null;
                     existingDoc.ContentType = contentType;
                     existingDoc.UploadedAt = DateTime.Now;
+                    existingDoc.VerifyStatus = "Pending";
+                    existingDoc.RejectReason = null;
+                    existingDoc.VerifiedBy = null;
+                    existingDoc.VerifiedAt = null;
                     _context.PersonDocuments.Update(existingDoc);
                 }
                 else
@@ -152,7 +158,11 @@ namespace backend.Controllers
                         FilePath = publicUrl,
                         FileData = null,
                         ContentType = contentType,
-                        UploadedAt = DateTime.Now
+                        UploadedAt = DateTime.Now,
+                        VerifyStatus = "Pending",
+                        RejectReason = null,
+                        VerifiedBy = null,
+                        VerifiedAt = null
                     };
                     _context.PersonDocuments.Add(doc);
                 }

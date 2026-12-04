@@ -248,6 +248,32 @@ namespace backend.Controllers
                 branch = branchContact.BranchName;
             }
 
+            var docRows = await _context.PersonDocuments.AsNoTracking()
+                .Where(d => d.NationId == cleanId)
+                .Select(d => new { d.Id, d.DocumentType, d.VerifyStatus, d.RejectReason, d.UploadedAt, d.VerifiedAt })
+                .ToListAsync();
+            var docItems = docRows.Select(d =>
+            {
+                var vs = string.IsNullOrWhiteSpace(d.VerifyStatus) ? "Pending" : d.VerifyStatus;
+                return new
+                {
+                    id = d.Id,
+                    documentType = d.DocumentType ?? "",
+                    documentTypeLabel = DocumentVerificationController.GetDocumentTypeLabel(d.DocumentType),
+                    verifyStatus = vs,
+                    rejectReason = d.RejectReason ?? "",
+                    uploadedAt = d.UploadedAt,
+                    verifiedAt = d.VerifiedAt
+                };
+            }).ToList();
+
+            var latestPersonReg = await _context.PersonRegistrations.AsNoTracking()
+                .Where(r => r.NationId == cleanId)
+                .OrderByDescending(r => r.Id)
+                .Select(r => new { r.DeductionPrivilege })
+                .FirstOrDefaultAsync();
+            bool hasMasterClaim = latestPersonReg != null && TrainingHoursHelper.HasDeductionPrivilege(latestPersonReg.DeductionPrivilege);
+
             return Ok(new
             {
                 found = true,
@@ -272,7 +298,16 @@ namespace backend.Controllers
                 wantCourses,
                 wantCoursesList,
                 trainingHoursSummary,
-                stampedResults = stampedResults ?? new()
+                stampedResults = stampedResults ?? new(),
+                documentsSummary = new
+                {
+                    totalUploaded = docItems.Count,
+                    approvedCount = docItems.Count(d => d.verifyStatus == "Approved"),
+                    pendingCount = docItems.Count(d => d.verifyStatus == "Pending"),
+                    rejectedCount = docItems.Count(d => d.verifyStatus == "Rejected"),
+                    hasMasterDegreeClaim = hasMasterClaim,
+                    items = docItems
+                }
             });
         }
 

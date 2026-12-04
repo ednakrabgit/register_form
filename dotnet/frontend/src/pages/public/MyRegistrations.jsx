@@ -2,17 +2,63 @@ import { API_BASE_URL, API_ORIGIN } from '../../config/api';
 import { useState, useEffect } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { Link, useNavigate } from 'react-router-dom';
-import { User, Calendar, BookOpen, Clock, CheckCircle2, FileText, Upload, PlusCircle, ArrowLeft, RefreshCw, QrCode } from 'lucide-react';
+import { User, Calendar, BookOpen, Clock, CheckCircle2, FileText, Upload, PlusCircle, ArrowLeft, RefreshCw, QrCode, Award, AlertTriangle } from 'lucide-react';
 import TrainingHours5ySummary from '../../components/TrainingHours5ySummary';
 import BranchContactCard from '../../components/BranchContactCard';
 import RegistrationConfirmationModal from '../../components/RegistrationConfirmationModal';
+import TrainingCertificateModal from '../../components/TrainingCertificateModal';
+import { ALLOWED_IMAGE_ACCEPT, prepareImageForUpload } from '../../utils/imageUploadHelper';
+
+const APPLICANT_DOC_TYPES = [
+  { key: 'Profile', label: 'รูปถ่ายหน้าตรง', required: true },
+  { key: 'IDCardFace', label: 'รูปถ่ายถือบัตรประชาชน', required: true },
+  { key: 'IDCard', label: 'สำเนาบัตรประชาชน', required: true },
+  { key: 'MasterDegreeDoc', label: 'เอกสารขอยกเว้นวุฒิ ป.โท / ลดหย่อน', required: false },
+  { key: 'LicenseDoc', label: 'สำเนาใบอนุญาตตัวแทน/นายหน้า', required: false }
+];
 
 export default function MyRegistrations() {
   const { user } = useAuth();
   const [personData, setPersonData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [showConfirmModal, setShowConfirmModal] = useState(false);
+  const [showCertModal, setShowCertModal] = useState(false);
+  const [uploadingDocType, setUploadingDocType] = useState(null);
+  const [uploadNotice, setUploadNotice] = useState('');
   const navigate = useNavigate();
+
+  const handleQuickRepairUpload = async (e, docType) => {
+    const rawFile = e.target.files?.[0];
+    if (!rawFile || !user?.nationId) return;
+    setUploadingDocType(docType);
+    setUploadNotice('');
+    try {
+      const prepared = await prepareImageForUpload(rawFile);
+      const fd = new FormData();
+      fd.append('nationalId', user.nationId);
+      fd.append('phone', personData?.phone || '0000000000');
+      fd.append(docType, prepared.file);
+      const token = localStorage.getItem('authToken') || '';
+      const res = await fetch(`${API_BASE_URL}/upload`, {
+        method: 'POST',
+        headers: token ? { 'Authorization': `Bearer ${token}` } : {},
+        body: fd
+      });
+      if (!res.ok) {
+        const j = await res.json().catch(() => ({}));
+        alert(j.message || 'อัปโหลดไฟล์ไม่สำเร็จ');
+        return;
+      }
+      const pRes = await fetch(`${API_BASE_URL}/person/${user.nationId}`);
+      if (pRes.ok) setPersonData(await pRes.json());
+      setUploadNotice('อัปโหลดไฟล์ซ่อมสำเร็จ สถานะเปลี่ยนเป็น "รอตรวจสอบ" แล้วครับ');
+    } catch (err) {
+      alert(err?.message || 'เกิดข้อผิดพลาดในการอัปโหลดไฟล์');
+    } finally {
+      setUploadingDocType(null);
+      e.target.value = '';
+    }
+  };
 
   useEffect(() => {
     const fetchTraineeHistory = async () => {
@@ -150,7 +196,94 @@ export default function MyRegistrations() {
                 </div>
               )}
 
+              {/* สถานะเอกสารแนบ & อัปโหลดซ่อมเฉพาะไฟล์ที่ไม่ผ่าน */}
+              <div className="mt-4 bg-white border border-slate-200 rounded-xl p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h4 className="text-sm font-bold text-slate-800 flex items-center gap-2">
+                    <FileText className="w-4 h-4 text-primary" />
+                    สถานะการตรวจสอบเอกสารแนบ
+                  </h4>
+                  {uploadNotice && (
+                    <span className="text-xs font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 rounded-full">
+                      {uploadNotice}
+                    </span>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+                  {APPLICANT_DOC_TYPES.filter(dt =>
+                    dt.required ||
+                    (dt.key === 'MasterDegreeDoc' && Boolean(personData.deductionPrivilege)) ||
+                    (personData.documents || []).some(d => d.documentType?.toLowerCase() === dt.key.toLowerCase())
+                  ).map(dt => {
+                    const doc = (personData.documents || []).find(d => d.documentType?.toLowerCase() === dt.key.toLowerCase());
+                    const status = doc ? (doc.verifyStatus || 'Pending') : 'Missing';
+                    const isRejectedOrMissing = status === 'Rejected' || status === 'Missing';
+                    const isBusy = uploadingDocType === dt.key;
+
+                    return (
+                      <div key={dt.key} className={`p-3 rounded-xl border text-xs flex flex-col justify-between gap-2 ${
+                        status === 'Approved'
+                          ? 'bg-emerald-50/50 border-emerald-200'
+                          : status === 'Rejected'
+                            ? 'bg-rose-50/70 border-rose-300'
+                            : 'bg-slate-50 border-slate-200'
+                      }`}>
+                        <div>
+                          <div className="flex items-center justify-between gap-1">
+                            <span className="font-bold text-slate-800">{dt.label}</span>
+                            <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                              status === 'Approved'
+                                ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                                : status === 'Rejected'
+                                  ? 'bg-rose-100 text-rose-800 border-rose-300'
+                                  : status === 'Pending'
+                                    ? 'bg-amber-100 text-amber-800 border-amber-300'
+                                    : 'bg-slate-200 text-slate-700 border-slate-300'
+                            }`}>
+                              {status === 'Approved' ? 'อนุมัติแล้ว' : status === 'Rejected' ? 'ไม่ผ่าน (แก้ไข)' : status === 'Pending' ? 'รอตรวจสอบ' : 'ยังไม่อัปโหลด'}
+                            </span>
+                          </div>
+                          {doc?.rejectReason && (
+                            <div className="mt-1.5 text-[11px] text-rose-700 font-semibold flex items-start gap-1">
+                              <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                              <span>เหตุผล: {doc.rejectReason}</span>
+                            </div>
+                          )}
+                        </div>
+
+                        <label className={`mt-1 w-full text-center py-1.5 px-2.5 rounded-lg font-bold text-[11px] cursor-pointer transition ${
+                          isBusy
+                            ? 'bg-slate-300 text-slate-500 cursor-not-allowed'
+                            : isRejectedOrMissing
+                              ? 'bg-rose-600 hover:bg-rose-700 text-white shadow-xs'
+                              : 'bg-white border border-slate-300 hover:border-primary text-slate-700'
+                        }`}>
+                          {isBusy ? 'กำลังอัปโหลด...' : status === 'Rejected' ? 'อัปโหลดซ่อมไฟล์นี้ทันที' : status === 'Missing' ? 'อัปโหลดเอกสารนี้' : 'เปลี่ยนไฟล์เอกสาร'}
+                          <input
+                            type="file"
+                            accept={ALLOWED_IMAGE_ACCEPT}
+                            disabled={isBusy}
+                            className="hidden"
+                            onChange={(e) => void handleQuickRepairUpload(e, dt.key)}
+                          />
+                        </label>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
               <div className="mt-4 flex flex-wrap gap-2 pt-3 border-t border-slate-200/60 justify-end">
+                <button
+                  type="button"
+                  onClick={() => setShowCertModal(true)}
+                  className="inline-flex items-center gap-1.5 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 px-3.5 py-1.5 rounded-lg transition-colors shadow-sm cursor-pointer"
+                >
+                  <Award className="w-3.5 h-3.5" />
+                  พิมพ์ใบรับรอง / สรุปชั่วโมง 5 ปี (PDF + QR)
+                </button>
+
                 <button
                   type="button"
                   onClick={() => setShowConfirmModal(true)}
@@ -200,24 +333,31 @@ export default function MyRegistrations() {
 
       {/* Modal ใบยืนยันการสมัคร & QR Code Check-in (PDF) */}
       {personData && (
-        <RegistrationConfirmationModal
-          isOpen={showConfirmModal}
-          onClose={() => setShowConfirmModal(false)}
-          data={{
-            secureCode: personData.secureCode,
-            maskedCitizenId: user?.nationId ? `XXXXXXX${String(user.nationId).slice(-6)}` : '-',
-            fullName: `${personData.titleTh || ''}${personData.firstNameTh || ''} ${personData.lastNameTh || ''}`.trim() || user?.fullName,
-            licenseNo: personData.licenseNo || '-',
-            licenseExpiryDate: personData.licenseExpire || '-',
-            courseType: personData.agentType || personData.courseType || '-',
-            branch: personData.branchContact?.branchName || personData.agentBranch || '-',
-            branchContact: personData.branchContact,
-            agentCode: personData.viriyaContractCode || personData.viriyahAgentCode || '-',
-            email: personData.email || user?.email || '-',
-            registrationDate: personData.completionTime ? new Date(personData.completionTime).toLocaleDateString('th-TH') : '-',
-            trainingHoursSummary: personData.trainingHoursSummary
-          }}
-        />
+        <>
+          <RegistrationConfirmationModal
+            isOpen={showConfirmModal}
+            onClose={() => setShowConfirmModal(false)}
+            data={{
+              secureCode: personData.secureCode,
+              maskedCitizenId: user?.nationId ? `XXXXXXX${String(user.nationId).slice(-6)}` : '-',
+              fullName: `${personData.titleTh || ''}${personData.firstNameTh || ''} ${personData.lastNameTh || ''}`.trim() || user?.fullName,
+              licenseNo: personData.licenseNo || '-',
+              licenseExpiryDate: personData.licenseExpire || '-',
+              courseType: personData.agentType || personData.courseType || '-',
+              branch: personData.branchContact?.branchName || personData.agentBranch || '-',
+              branchContact: personData.branchContact,
+              agentCode: personData.viriyaContractCode || personData.viriyahAgentCode || '-',
+              email: personData.email || user?.email || '-',
+              registrationDate: personData.completionTime ? new Date(personData.completionTime).toLocaleDateString('th-TH') : '-',
+              trainingHoursSummary: personData.trainingHoursSummary
+            }}
+          />
+          <TrainingCertificateModal
+            isOpen={showCertModal}
+            onClose={() => setShowCertModal(false)}
+            nationId={user?.nationId}
+          />
+        </>
       )}
     </div>
   );

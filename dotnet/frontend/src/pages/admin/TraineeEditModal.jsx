@@ -4,6 +4,7 @@ import Select from 'react-select';
 import ThaiDatePicker from '../../components/ThaiDatePicker';
 import ImagePreviewModal from '../../components/ImagePreviewModal';
 import TrainingHours5ySummary from '../../components/TrainingHours5ySummary';
+import TrainingCertificateModal from '../../components/TrainingCertificateModal';
 import { ALLOWED_IMAGE_ACCEPT, formatFileSize, prepareImageForUpload } from '../../utils/imageUploadHelper';
 import { useAuth } from '../../context/AuthContext';
 
@@ -103,6 +104,10 @@ export default function TraineeEditModal({ nationId, isReadOnly = false, onClose
   const [documents, setDocuments] = useState([]);
   const [uploadingDocType, setUploadingDocType] = useState(null);
   const [previewDoc, setPreviewDoc] = useState(null);
+  const [showCertModal, setShowCertModal] = useState(false);
+  const [verifyingDocId, setVerifyingDocId] = useState(null);
+  const [rejectPromptDoc, setRejectPromptDoc] = useState(null);
+  const [rejectPromptReason, setRejectPromptReason] = useState('');
 
   const [formData, setFormData] = useState({
     nationId: '',
@@ -834,8 +839,45 @@ export default function TraineeEditModal({ nationId, isReadOnly = false, onClose
   const documentTypes = [
     { key: 'Profile', altKeys: ['profile', 'Profile'], label: 'ภาพถ่ายหน้าตรง (Profile)' },
     { key: 'IDCardFace', altKeys: ['idCardWithFace', 'IDCardFace', 'idcardface', 'idcardwithface'], label: 'ภาพถ่ายคู่บัตร ปชช. (IDCardFace)' },
-    { key: 'IDCard', altKeys: ['idCard', 'IDCard', 'idcard'], label: 'ภาพถ่ายบัตร ปชช. (IDCard)' }
+    { key: 'IDCard', altKeys: ['idCard', 'IDCard', 'idcard'], label: 'ภาพถ่ายบัตร ปชช. (IDCard)' },
+    { key: 'MasterDegreeDoc', altKeys: ['masterdegreedoc', 'masterdegree', 'MasterDegreeDoc'], label: 'เอกสารขอยกเว้นวุฒิ ป.โท / ลดหย่อน' },
+    { key: 'LicenseDoc', altKeys: ['licensedoc', 'license', 'LicenseDoc'], label: 'สำเนาใบอนุญาตตัวแทน/นายหน้า' }
   ];
+
+  const handleVerifyDocument = async (docId, status, reason = '') => {
+    if (!docId || effectiveReadOnly) return;
+    setVerifyingDocId(docId);
+    try {
+      const token = localStorage.getItem('authToken') || localStorage.getItem('admin_token');
+      const res = await fetch(`${API_BASE_URL}/documents/${docId}/verify`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+        },
+        body: JSON.stringify({ status, rejectReason: reason })
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setSaveErrorMsg(json.message || 'บันทึกผลตรวจสอบเอกสารไม่สำเร็จ');
+        return;
+      }
+      setDocuments(prev => prev.map(d => d.id === docId ? {
+        ...d,
+        verifyStatus: json.verifyStatus || status,
+        rejectReason: json.rejectReason ?? (status === 'Rejected' ? reason : null),
+        verifiedBy: json.verifiedBy,
+        verifiedAt: json.verifiedAt
+      } : d));
+      setRejectPromptDoc(null);
+      setRejectPromptReason('');
+      setSaveSuccessMsg(json.message || 'อัปเดตสถานะตรวจเอกสารเรียบร้อยแล้ว');
+    } catch (err) {
+      setSaveErrorMsg(err?.message || 'เกิดข้อผิดพลาดในการตรวจสอบเอกสาร');
+    } finally {
+      setVerifyingDocId(null);
+    }
+  };
 
   const handleUploadDocument = async (e, docType) => {
     const rawFile = e.target.files?.[0];
@@ -920,9 +962,20 @@ export default function TraineeEditModal({ nationId, isReadOnly = false, onClose
             </h3>
             <p className="text-xs text-gray-500 font-mono">Nation ID: {formData?.nationId || nationId}</p>
           </div>
-          <button onClick={onClose} className="text-gray-400 hover:text-gray-600 focus:outline-none p-1 rounded-lg hover:bg-gray-200" title="ปิดหน้าต่าง">
-            <i className="fas fa-times text-xl"></i>
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setShowCertModal(true)}
+              className="px-3 py-1.5 rounded-lg bg-[#003B6F] hover:bg-[#00284d] text-white text-xs font-bold flex items-center gap-1.5 shadow-sm cursor-pointer"
+              title="พิมพ์หนังสือรับรองผ่านอบรม / สรุปชั่วโมง 5 ปี (PDF + QR)"
+            >
+              <i className="fas fa-certificate text-[#ffc107]"></i>
+              <span>ใบรับรอง / สรุป 5 ปี (PDF)</span>
+            </button>
+            <button onClick={onClose} className="text-gray-400 hover:text-gray-600 focus:outline-none p-1 rounded-lg hover:bg-gray-200" title="ปิดหน้าต่าง">
+              <i className="fas fa-times text-xl"></i>
+            </button>
+          </div>
         </div>
 
         {/* Tab Navigation */}
@@ -2367,6 +2420,49 @@ export default function TraineeEditModal({ nationId, isReadOnly = false, onClose
                               <i className="far fa-clock mr-1"></i>อัปเดตล่าสุด: {new Date(doc.uploadedAt).toLocaleString('th-TH')}
                             </p>
                           )}
+                          {doc && (
+                            <div className="pt-2 border-t border-gray-200 space-y-2">
+                              <div className="flex items-center justify-center">
+                                <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${
+                                  doc.verifyStatus === 'Approved'
+                                    ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                                    : doc.verifyStatus === 'Rejected'
+                                      ? 'bg-rose-100 text-rose-800 border-rose-300'
+                                      : 'bg-amber-100 text-amber-800 border-amber-300'
+                                }`}>
+                                  {doc.verifyStatus === 'Approved' ? '✓ อนุมัติแล้ว' : doc.verifyStatus === 'Rejected' ? '✗ ไม่ผ่าน — รอแก้ไข' : '⏳ รอตรวจสอบ'}
+                                </span>
+                              </div>
+                              {doc.rejectReason && (
+                                <p className="text-[11px] text-rose-700 text-center bg-rose-50 border border-rose-200 rounded-lg px-2 py-1">
+                                  เหตุผล: {doc.rejectReason}
+                                </p>
+                              )}
+                              {!effectiveReadOnly && (
+                                <div className="grid grid-cols-2 gap-1.5">
+                                  <button
+                                    type="button"
+                                    disabled={verifyingDocId === doc.id}
+                                    onClick={() => void handleVerifyDocument(doc.id, 'Approved')}
+                                    className="py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+                                  >
+                                    <i className="fas fa-check mr-1"></i>อนุมัติ
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={verifyingDocId === doc.id}
+                                    onClick={() => {
+                                      setRejectPromptDoc({ doc, typeLabel: type.label });
+                                      setRejectPromptReason(doc.rejectReason || 'ภาพไม่ชัดเจน กรุณาถ่ายและอัปโหลดใหม่');
+                                    }}
+                                    className="py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+                                  >
+                                    <i className="fas fa-times mr-1"></i>ไม่อนุมัติ
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                          )}
                         </div>
                       </div>
                     );
@@ -2455,6 +2551,47 @@ export default function TraineeEditModal({ nationId, isReadOnly = false, onClose
         subtitle={previewDoc?.subtitle || ''}
         onClose={() => setPreviewDoc(null)}
       />
+
+      <TrainingCertificateModal
+        isOpen={showCertModal}
+        onClose={() => setShowCertModal(false)}
+        nationId={formData?.nationId || nationId}
+      />
+
+      {rejectPromptDoc && (
+        <div className="fixed inset-0 z-[70] bg-black/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full p-5 shadow-2xl space-y-3">
+            <h4 className="font-bold text-rose-700 text-sm flex items-center gap-2">
+              <i className="fas fa-times-circle"></i>
+              ระบุเหตุผลที่ไม่อนุมัติ ({rejectPromptDoc.typeLabel})
+            </h4>
+            <textarea
+              rows={3}
+              value={rejectPromptReason}
+              onChange={e => setRejectPromptReason(e.target.value)}
+              className="w-full border border-slate-300 rounded-xl p-2.5 text-sm"
+              placeholder="เช่น รูปไม่ชัด / ข้อมูลไม่ตรงกับบัตร..."
+            />
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setRejectPromptDoc(null)}
+                className="px-3.5 py-1.5 rounded-lg border text-xs font-bold text-slate-700 cursor-pointer"
+              >
+                ยกเลิก
+              </button>
+              <button
+                type="button"
+                disabled={!rejectPromptReason.trim() || verifyingDocId === rejectPromptDoc.doc.id}
+                onClick={() => void handleVerifyDocument(rejectPromptDoc.doc.id, 'Rejected', rejectPromptReason)}
+                className="px-4 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+              >
+                ยืนยันไม่อนุมัติ
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

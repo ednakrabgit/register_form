@@ -54,25 +54,33 @@ namespace backend.Common
             var info = new CallerContextInfo();
             if (httpContext == null) return info;
 
-            var authHeader = httpContext.Request.Headers["Authorization"].FirstOrDefault();
-            if (string.IsNullOrWhiteSpace(authHeader) || !authHeader.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
-            {
-                return info;
-            }
-
-            var tokenStr = authHeader.Substring("Bearer ".Length).Trim();
             try
             {
-                var handler = new JwtSecurityTokenHandler();
-                if (!handler.CanReadToken(tokenStr)) return info;
+                IEnumerable<Claim>? claims = null;
+                var authHeader = httpContext.Request.Headers["Authorization"].FirstOrDefault();
+                if (!string.IsNullOrWhiteSpace(authHeader) && authHeader.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
+                {
+                    var tokenStr = authHeader.Substring("Bearer ".Length).Trim();
+                    var handler = new JwtSecurityTokenHandler();
+                    if (handler.CanReadToken(tokenStr))
+                    {
+                        claims = handler.ReadJwtToken(tokenStr).Claims;
+                    }
+                }
+                else if (httpContext.User?.Identity?.IsAuthenticated == true)
+                {
+                    claims = httpContext.User.Claims;
+                }
 
-                var jwt = handler.ReadJwtToken(tokenStr);
-                var userIdStr = jwt.Claims.FirstOrDefault(c => c.Type == ClaimTypes.NameIdentifier || c.Type == "nameid" || c.Type == "sub")?.Value;
-                var role = jwt.Claims.FirstOrDefault(c => c.Type == ClaimTypes.Role || c.Type == "role")?.Value;
-                var username = jwt.Claims.FirstOrDefault(c => c.Type == ClaimTypes.Name || c.Type == "unique_name" || c.Type == "name")?.Value;
-                var nationId = jwt.Claims.FirstOrDefault(c => c.Type == "NationId" || c.Type == "nationId")?.Value;
-                var email = jwt.Claims.FirstOrDefault(c => c.Type == ClaimTypes.Email || c.Type == "email")?.Value;
-                var claimBranches = jwt.Claims.FirstOrDefault(c => c.Type == "AllowedBranchIds")?.Value;
+                if (claims == null) return info;
+
+                var claimList = claims.ToList();
+                var userIdStr = claimList.FirstOrDefault(c => c.Type == ClaimTypes.NameIdentifier || c.Type == "nameid" || c.Type == "sub")?.Value;
+                var role = claimList.FirstOrDefault(c => c.Type == ClaimTypes.Role || c.Type == "role")?.Value;
+                var username = claimList.FirstOrDefault(c => c.Type == ClaimTypes.Name || c.Type == "unique_name" || c.Type == "name")?.Value;
+                var nationId = claimList.FirstOrDefault(c => c.Type == "NationId" || c.Type == "nationId")?.Value;
+                var email = claimList.FirstOrDefault(c => c.Type == ClaimTypes.Email || c.Type == "email")?.Value;
+                var claimBranches = claimList.FirstOrDefault(c => c.Type == "AllowedBranchIds")?.Value;
 
                 Models.User? dbUser = null;
                 if (int.TryParse(userIdStr, out var uid) && uid > 0 && uid != 999)

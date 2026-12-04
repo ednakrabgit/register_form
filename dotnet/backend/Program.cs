@@ -200,6 +200,10 @@ try
             EnsureSqliteColumn("personcourse", "WaitlistPosition", "INTEGER NULL");
             EnsureSqliteColumn("personregistration", "ConsentVersion", "TEXT NULL");
             EnsureSqliteColumn("personregistration", "ConsentAcceptedAt", "TEXT NULL");
+            EnsureSqliteColumn("persondocument", "VerifyStatus", "TEXT NOT NULL DEFAULT 'Pending'");
+            EnsureSqliteColumn("persondocument", "RejectReason", "TEXT NULL");
+            EnsureSqliteColumn("persondocument", "VerifiedBy", "TEXT NULL");
+            EnsureSqliteColumn("persondocument", "VerifiedAt", "TEXT NULL");
         }
         else if (context.Database.IsSqlServer())
         {
@@ -215,6 +219,10 @@ try
             "IF OBJECT_ID('personregistration', 'U') IS NOT NULL AND COL_LENGTH('personregistration', 'ConsentAcceptedAt') IS NULL BEGIN ALTER TABLE personregistration ADD ConsentAcceptedAt DATETIME2 NULL; END",
             "IF OBJECT_ID('personcourse', 'U') IS NOT NULL AND COL_LENGTH('personcourse', 'SeatStatus') IS NULL BEGIN ALTER TABLE personcourse ADD SeatStatus NVARCHAR(20) NULL CONSTRAINT DF_personcourse_SeatStatus DEFAULT 'confirmed'; END",
             "IF OBJECT_ID('personcourse', 'U') IS NOT NULL AND COL_LENGTH('personcourse', 'WaitlistPosition') IS NULL BEGIN ALTER TABLE personcourse ADD WaitlistPosition INT NULL; END",
+            "IF OBJECT_ID('persondocument', 'U') IS NOT NULL AND COL_LENGTH('persondocument', 'VerifyStatus') IS NULL BEGIN ALTER TABLE persondocument ADD VerifyStatus NVARCHAR(30) NOT NULL CONSTRAINT DF_persondocument_VerifyStatus DEFAULT 'Pending'; END",
+            "IF OBJECT_ID('persondocument', 'U') IS NOT NULL AND COL_LENGTH('persondocument', 'RejectReason') IS NULL BEGIN ALTER TABLE persondocument ADD RejectReason NVARCHAR(500) NULL; END",
+            "IF OBJECT_ID('persondocument', 'U') IS NOT NULL AND COL_LENGTH('persondocument', 'VerifiedBy') IS NULL BEGIN ALTER TABLE persondocument ADD VerifiedBy NVARCHAR(150) NULL; END",
+            "IF OBJECT_ID('persondocument', 'U') IS NOT NULL AND COL_LENGTH('persondocument', 'VerifiedAt') IS NULL BEGIN ALTER TABLE persondocument ADD VerifiedAt DATETIME2 NULL; END",
             "DECLARE @qtables TABLE (name VARCHAR(100)); INSERT INTO @qtables VALUES ('mst_renew_dates'), ('mst_renew_other'), ('mst_renew_basic'); DECLARE @qtbl VARCHAR(100); DECLARE q_cur CURSOR FOR SELECT name FROM @qtables; OPEN q_cur; FETCH NEXT FROM q_cur INTO @qtbl; WHILE @@FETCH_STATUS = 0 BEGIN IF OBJECT_ID(@qtbl, 'U') IS NOT NULL BEGIN IF COL_LENGTH(@qtbl, 'max_seats') IS NULL EXEC('ALTER TABLE ' + @qtbl + ' ADD max_seats INT NOT NULL DEFAULT 0;'); IF COL_LENGTH(@qtbl, 'waitlist_enabled') IS NULL EXEC('ALTER TABLE ' + @qtbl + ' ADD waitlist_enabled BIT NOT NULL DEFAULT 0;'); END; FETCH NEXT FROM q_cur INTO @qtbl; END; CLOSE q_cur; DEALLOCATE q_cur;",
             "IF OBJECT_ID('registrations', 'U') IS NOT NULL AND COL_LENGTH('registrations', 'master_degree_status') IS NULL BEGIN ALTER TABLE registrations ADD master_degree_status NVARCHAR(MAX) NULL; END",
             "IF OBJECT_ID('mst_renew_course', 'U') IS NOT NULL AND COL_LENGTH('mst_renew_course', 'default_pillar_id') IS NULL BEGIN ALTER TABLE mst_renew_course ADD default_pillar_id INT NULL; END",
@@ -506,15 +514,16 @@ try
                 ("trainees", "ข้อมูลผู้สมัคร/ผู้อบรม", "Admin", "fas fa-users", "/admin/trainees", 3),
                 ("training_import", "นำเข้าผลการอบรม (Stamp ผล)", "Admin", "fas fa-file-import", "/admin/training-import", 4),
                 ("attendance", "ใบลงชื่อ & QR Check-in", "Admin", "fas fa-qrcode", "/admin/attendance", 5),
-                ("data_tools", "เคลียร์ผล 1/2 & ข้อมูลซ้ำ", "Admin", "fas fa-tools", "/admin/data-tools", 6),
-                ("reports", "รายงาน (Reports)", "Admin", "fas fa-file-excel", "/admin/reports", 7),
-                ("users", "จัดการผู้ใช้งาน & กำหนดสิทธิ์", "Admin", "fas fa-user-cog", "/admin/users", 8),
-                ("config", "ตั้งค่าระบบ (System Config)", "Admin", "fas fa-cogs", "/admin/config", 9),
-                ("master_data", "จัดการข้อมูล (Master Data)", "Admin", "fas fa-database", "/admin/master-data", 10),
-                ("audit_logs", "ประวัติการแก้ไข (Audit Logs)", "Admin", "fas fa-history", "/admin/audit-logs", 11),
-                ("system_logs", "บันทึกระบบ (System Logs)", "Admin", "fas fa-terminal", "/admin/system-logs", 12),
-                ("registration_form", "แบบฟอร์มลงทะเบียน", "Applicant", "fas fa-edit", "/", 13),
-                ("my_registrations", "ประวัติการสมัครของผู้เข้าอบรม", "Applicant", "fas fa-id-card", "/my-registrations", 14)
+                ("document_queue", "คิวตรวจเอกสารแนบ", "Admin", "fas fa-file-signature", "/admin/documents", 6),
+                ("data_tools", "เคลียร์ผล 1/2 & ข้อมูลซ้ำ", "Admin", "fas fa-tools", "/admin/data-tools", 7),
+                ("reports", "รายงาน (Reports)", "Admin", "fas fa-file-excel", "/admin/reports", 8),
+                ("users", "จัดการผู้ใช้งาน & กำหนดสิทธิ์", "Admin", "fas fa-user-cog", "/admin/users", 9),
+                ("config", "ตั้งค่าระบบ (System Config)", "Admin", "fas fa-cogs", "/admin/config", 10),
+                ("master_data", "จัดการข้อมูล (Master Data)", "Admin", "fas fa-database", "/admin/master-data", 11),
+                ("audit_logs", "ประวัติการแก้ไข (Audit Logs)", "Admin", "fas fa-history", "/admin/audit-logs", 12),
+                ("system_logs", "บันทึกระบบ (System Logs)", "Admin", "fas fa-terminal", "/admin/system-logs", 13),
+                ("registration_form", "แบบฟอร์มลงทะเบียน", "Applicant", "fas fa-edit", "/", 14),
+                ("my_registrations", "ประวัติการสมัครของผู้เข้าอบรม", "Applicant", "fas fa-id-card", "/my-registrations", 15)
             };
 
             foreach (var m in defaultMenus)
@@ -566,12 +575,12 @@ try
                         }
                         else if (role.RoleCode.Equals("Viewer", StringComparison.OrdinalIgnoreCase))
                         {
-                            canView = new[] { "dashboard", "trainees", "reports", "profile", "attendance" }.Contains(menu.MenuKey);
+                            canView = new[] { "dashboard", "trainees", "reports", "profile", "attendance", "document_queue" }.Contains(menu.MenuKey);
                             canEdit = menu.MenuKey == "profile";
                         }
                         else if (role.RoleCode.Equals("branch.manager", StringComparison.OrdinalIgnoreCase))
                         {
-                            canView = new[] { "dashboard", "trainees", "reports", "profile", "attendance" }.Contains(menu.MenuKey);
+                            canView = new[] { "dashboard", "trainees", "reports", "profile", "attendance", "document_queue" }.Contains(menu.MenuKey);
                             canEdit = menu.MenuKey == "profile" || menu.MenuKey == "attendance";
                         }
                         else if (role.RoleCode.Equals("Applicant", StringComparison.OrdinalIgnoreCase))

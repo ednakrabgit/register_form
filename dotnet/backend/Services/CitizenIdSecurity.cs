@@ -89,6 +89,69 @@ namespace backend.Services
             }
         }
 
+        public static string EncryptPayload(string payload)
+        {
+            if (string.IsNullOrWhiteSpace(payload)) return string.Empty;
+
+            using var aes = Aes.Create();
+            aes.Key = Key;
+            aes.IV = FixedIv;
+            aes.Mode = CipherMode.CBC;
+            aes.Padding = PaddingMode.PKCS7;
+
+            using var ms = new MemoryStream();
+            using (var cs = new CryptoStream(ms, aes.CreateEncryptor(), CryptoStreamMode.Write))
+            {
+                var bytes = Encoding.UTF8.GetBytes("vry-payload:" + payload.Trim());
+                cs.Write(bytes, 0, bytes.Length);
+                cs.FlushFinalBlock();
+            }
+
+            return Convert.ToBase64String(ms.ToArray())
+                .Replace('+', '-')
+                .Replace('/', '_')
+                .TrimEnd('=');
+        }
+
+        public static string? DecryptPayload(string token)
+        {
+            if (string.IsNullOrWhiteSpace(token)) return null;
+            var base64 = token.Trim().Replace('-', '+').Replace('_', '/');
+            switch (base64.Length % 4)
+            {
+                case 2: base64 += "=="; break;
+                case 3: base64 += "="; break;
+            }
+
+            try
+            {
+                var cipherBytes = Convert.FromBase64String(base64);
+                using var aes = Aes.Create();
+                aes.Key = Key;
+                aes.IV = FixedIv;
+                aes.Mode = CipherMode.CBC;
+                aes.Padding = PaddingMode.PKCS7;
+
+                using var ms = new MemoryStream();
+                using (var cs = new CryptoStream(ms, aes.CreateDecryptor(), CryptoStreamMode.Write))
+                {
+                    cs.Write(cipherBytes, 0, cipherBytes.Length);
+                    cs.FlushFinalBlock();
+                }
+
+                var plain = Encoding.UTF8.GetString(ms.ToArray());
+                if (plain.StartsWith("vry-payload:"))
+                {
+                    return plain.Substring("vry-payload:".Length);
+                }
+                return null;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
         /// <summary>
         /// Masks a 13-digit ID to XXXXXXX123456 (hides first 7 digits).
         /// </summary>

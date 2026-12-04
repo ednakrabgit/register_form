@@ -1649,7 +1649,11 @@ namespace backend.Controllers
                     d.Id,
                     d.DocumentType,
                     d.FilePath,
-                    d.UploadedAt
+                    d.UploadedAt,
+                    d.VerifyStatus,
+                    d.RejectReason,
+                    d.VerifiedBy,
+                    d.VerifiedAt
                 })
                 .ToListAsync();
 
@@ -1670,10 +1674,15 @@ namespace backend.Controllers
                 {
                     d.Id,
                     d.DocumentType,
+                    DocumentTypeLabel = DocumentVerificationController.GetDocumentTypeLabel(d.DocumentType),
                     FilePath = apiPath,
                     PublicUrl = publicUrl,
                     StorageProvider = isExternalUrl ? "gcs" : "local",
-                    d.UploadedAt
+                    d.UploadedAt,
+                    VerifyStatus = string.IsNullOrWhiteSpace(d.VerifyStatus) ? "Pending" : d.VerifyStatus,
+                    d.RejectReason,
+                    d.VerifiedBy,
+                    d.VerifiedAt
                 };
             }).ToList();
 
