@@ -22,7 +22,7 @@
     "fks": []
   },
   "admin_menus": {
-    "row_count": 13,
+    "row_count": 15,
     "columns": [
       {
         "cid": 0,
@@ -84,7 +84,7 @@
     "fks": []
   },
   "admin_role_permissions": {
-    "row_count": 91,
+    "row_count": 105,
     "columns": [
       {
         "cid": 0,
@@ -192,7 +192,7 @@
     "fks": []
   },
   "admin_users": {
-    "row_count": 4444,
+    "row_count": 4485,
     "columns": [
       {
         "cid": 0,
@@ -326,7 +326,7 @@
     "fks": []
   },
   "mst_agent_branches": {
-    "row_count": 36,
+    "row_count": 42,
     "columns": [
       {
         "cid": 0,
@@ -379,6 +379,118 @@
       {
         "cid": 6,
         "name": "end_active_datetime",
+        "type": "TEXT",
+        "notnull": 0,
+        "default": null,
+        "pk": 0
+      },
+      {
+        "cid": 7,
+        "name": "branch_code",
+        "type": "TEXT",
+        "notnull": 0,
+        "default": null,
+        "pk": 0
+      },
+      {
+        "cid": 8,
+        "name": "department_name",
+        "type": "TEXT",
+        "notnull": 0,
+        "default": null,
+        "pk": 0
+      },
+      {
+        "cid": 9,
+        "name": "work_group",
+        "type": "TEXT",
+        "notnull": 0,
+        "default": null,
+        "pk": 0
+      },
+      {
+        "cid": 10,
+        "name": "house_no",
+        "type": "TEXT",
+        "notnull": 0,
+        "default": null,
+        "pk": 0
+      },
+      {
+        "cid": 11,
+        "name": "building_name",
+        "type": "TEXT",
+        "notnull": 0,
+        "default": null,
+        "pk": 0
+      },
+      {
+        "cid": 12,
+        "name": "soi",
+        "type": "TEXT",
+        "notnull": 0,
+        "default": null,
+        "pk": 0
+      },
+      {
+        "cid": 13,
+        "name": "road",
+        "type": "TEXT",
+        "notnull": 0,
+        "default": null,
+        "pk": 0
+      },
+      {
+        "cid": 14,
+        "name": "village",
+        "type": "TEXT",
+        "notnull": 0,
+        "default": null,
+        "pk": 0
+      },
+      {
+        "cid": 15,
+        "name": "sub_district",
+        "type": "TEXT",
+        "notnull": 0,
+        "default": null,
+        "pk": 0
+      },
+      {
+        "cid": 16,
+        "name": "district",
+        "type": "TEXT",
+        "notnull": 0,
+        "default": null,
+        "pk": 0
+      },
+      {
+        "cid": 17,
+        "name": "province",
+        "type": "TEXT",
+        "notnull": 0,
+        "default": null,
+        "pk": 0
+      },
+      {
+        "cid": 18,
+        "name": "postcode",
+        "type": "TEXT",
+        "notnull": 0,
+        "default": null,
+        "pk": 0
+      },
+      {
+        "cid": 19,
+        "name": "phone",
+        "type": "TEXT",
+        "notnull": 0,
+        "default": null,
+        "pk": 0
+      },
+      {
+        "cid": 20,
+        "name": "fax",
         "type": "TEXT",
         "notnull": 0,
         "default": null,
@@ -2558,7 +2670,7 @@
     "fks": []
   },
   "persondocument": {
-    "row_count": 0,
+    "row_count": 3934,
     "columns": [
       {
         "cid": 0,
@@ -2920,7 +3032,7 @@
     "fks": []
   },
   "persontraining5y": {
-    "row_count": 7975,
+    "row_count": 23929,
     "columns": [
       {
         "cid": 0,
@@ -4005,6 +4117,108 @@
       {
         "cid": 4,
         "name": "default_value",
+        "type": "TEXT",
+        "notnull": 0,
+        "default": null,
+        "pk": 0
+      }
+    ],
+    "fks": []
+  },
+  "trn_attendance_checkin": {
+    "row_count": 0,
+    "columns": [
+      {
+        "cid": 0,
+        "name": "id",
+        "type": "INTEGER",
+        "notnull": 0,
+        "default": null,
+        "pk": 1
+      },
+      {
+        "cid": 1,
+        "name": "nation_id",
+        "type": "TEXT",
+        "notnull": 1,
+        "default": null,
+        "pk": 0
+      },
+      {
+        "cid": 2,
+        "name": "course_id",
+        "type": "INTEGER",
+        "notnull": 0,
+        "default": null,
+        "pk": 0
+      },
+      {
+        "cid": 3,
+        "name": "course_date_id",
+        "type": "INTEGER",
+        "notnull": 0,
+        "default": null,
+        "pk": 0
+      },
+      {
+        "cid": 4,
+        "name": "renew_other_id",
+        "type": "INTEGER",
+        "notnull": 0,
+        "default": null,
+        "pk": 0
+      },
+      {
+        "cid": 5,
+        "name": "session_key",
+        "type": "TEXT",
+        "notnull": 1,
+        "default": null,
+        "pk": 0
+      },
+      {
+        "cid": 6,
+        "name": "session_label",
+        "type": "TEXT",
+        "notnull": 0,
+        "default": null,
+        "pk": 0
+      },
+      {
+        "cid": 7,
+        "name": "branch_id",
+        "type": "INTEGER",
+        "notnull": 0,
+        "default": null,
+        "pk": 0
+      },
+      {
+        "cid": 8,
+        "name": "checked_in_at",
+        "type": "TEXT",
+        "notnull": 1,
+        "default": null,
+        "pk": 0
+      },
+      {
+        "cid": 9,
+        "name": "checked_in_by",
+        "type": "TEXT",
+        "notnull": 0,
+        "default": null,
+        "pk": 0
+      },
+      {
+        "cid": 10,
+        "name": "method",
+        "type": "TEXT",
+        "notnull": 1,
+        "default": "'qr'",
+        "pk": 0
+      },
+      {
+        "cid": 11,
+        "name": "note",
         "type": "TEXT",
         "notnull": 0,
         "default": null,

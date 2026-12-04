@@ -11,8 +11,10 @@ flowchart LR
     User["Browser / Client<br/>https://agentportal.วิริยะ.com<br/>https://34.29.162.204"] --> FW["GCP Firewall<br/>TCP 80, 443"]
     FW --> Nginx["Nginx 1.22.1<br/>Port 80 (ACME + Redirect)<br/>Port 443 (TLSv1.2 / 1.3, HTTP/2)"]
     Nginx --> SPA["Static React SPA<br/>/opt/register_form/dotnet/frontend/dist"]
-    Nginx -->|/api/, /LocalData/, /swagger, /health| Kestrel["viriyah-backend.service<br/>.NET 8.0.34 (127.0.0.1:8085)"]
-    Kestrel --> SQLite[("SQLite 3.40.1 (WAL Mode)<br/>/opt/register_form/dotnet/backend/app.db")]
+    Nginx -->|/api/, /LocalData/, /health| Kestrel["viriyah-backend.service<br/>.NET 8.0.34 (127.0.0.1:8085)<br/>Gzip/Brotli + Tesseract OCR 5.3"]
+    Kestrel --> SQLite[("SQLite 3.40.1 (WAL Mode)<br/>/opt/register_form/dotnet/backend/app.db<br/>47 Tables / 520 Columns")]
+    Kestrel -->|Images ≤ 500 KB| GCSImg[("GCS Public Images<br/>gs://iptc-register")]
+    Cron["Daily Cron (02:00 ICT)<br/>backup_sqlite.sh"] -->|WAL .backup + gzip| GCSBak[("Private GCS Off-Site Backup<br/>gs://viriyah-register-backups-86010b3e<br/>30-Day Retention")]
     Certbot["Certbot 5.10.0<br/>systemd timers"] -->|HTTP-01 /var/www/certbot| Nginx
     Certbot -->|Reload SSL| Nginx
 ```
@@ -21,7 +23,7 @@ flowchart LR
 
 | Environment | Frontend / Web URL | Backend / API | Database | หมายเหตุ |
 | :--- | :--- | :--- | :--- | :--- |
-| **GCE VM (`free-tier-vm`)** | `https://agentportal.วิริยะ.com/`<br/>`https://34.29.162.204/` | Same-Origin `/api` → Nginx Proxy → `127.0.0.1:8085` | SQLite (`app.db`, WAL Mode, 46 ตาราง) | ติดตั้ง Native `.NET 8 + Nginx` + Let's Encrypt HTTPS |
+| **GCE VM (`free-tier-vm`)** | `https://agentportal.วิริยะ.com/`<br/>`https://34.29.162.204/` | Same-Origin `/api` → Nginx Proxy → `127.0.0.1:8085` (Swagger ปิดบน PRD) | SQLite (`app.db`, WAL Mode, 47 ตาราง, 520 คอลัมน์) | ติดตั้ง Native `.NET 8 + Nginx + Tesseract OCR 5.3` + GCS Images + Off-Site GCS Backup (30 วัน) |
 | **Google Cloud Run** | `https://register-frontend-779142529105.us-central1.run.app/login` | `https://register-backend-779142529105.us-central1.run.app/api` | Embedded SQLite (`/App/app.db`) | ใช้คู่กับ GCS Backup `gs://viriyahiptc2/db_backup/` |
 | **Local Development** | `http://localhost/` (Apache) | `http://localhost:8085/api` | MS SQL Server (`thaiairp_iptc`) | ซิงค์เข้า `app.db` ผ่าน `export_mssql_to_sqlite.py` |
 
@@ -65,18 +67,22 @@ flowchart LR
 ### URLs บน VM (HTTPS พร้อม HTTP → HTTPS `301` Redirect)
 - หน้าเว็บไซต์หลัก: https://agentportal.วิริยะ.com/ (หรือ https://34.29.162.204/)
 - หน้าเข้าสู่ระบบ: https://agentportal.วิริยะ.com/login
-- Swagger API Docs: https://agentportal.วิริยะ.com/swagger/index.html
 - Health Check: https://agentportal.วิริยะ.com/health
+- *(หมายเหตุ: ปิด Swagger UI บนสภาพแวดล้อม UAT และ Production เพื่อความปลอดภัย)*
 
 ---
 
-## 4. Runtime, โครงสร้างไฟล์ และการตั้งค่าฐานข้อมูลบน VM
+## 4. Runtime, โครงสร้างไฟล์, GCS Storage/Backup และการตั้งค่าฐานข้อมูลบน VM
 
 ### ซอฟต์แวร์ที่ติดตั้งบน VM
 - **Web Server / Proxy:** `nginx/1.22.1`
-- **Backend Runtime:** `Microsoft.AspNetCore.App 8.0.34` / `Microsoft.NETCore.App 8.0.34` (`linux-x64`)
-- **Database Engine:** `sqlite3 3.40.1`
+- **Backend Runtime:** `Microsoft.AspNetCore.App 8.0.34` / `Microsoft.NETCore.App 8.0.34` (`linux-x64`) พร้อม ASP.NET Core Response Compression (Gzip/Brotli)
+- **OCR / Image Processing:** `tesseract-ocr 5.3.0` (`tesseract-ocr-osd`, `tesseract-ocr-tha`) + SkiaSharp (บีบอัดภาพ ≤ 500 KB และหมุนภาพกลับหัวอัตโนมัติ)
+- **Database Engine:** `sqlite3 3.40.1` (**47 ตาราง, 520 คอลัมน์**, 26 Indexes รวม `trn_attendance_checkin` และ 5 Export Composite Indexes)
 - **SSL Client:** `certbot 5.10.0` (ติดตั้งใน Python `3.11.2` venv ที่ `/opt/certbot` พร้อม symlink `/usr/local/bin/certbot`)
+- **Cloud Storage & Off-Site Backup:**
+  - Public Image Bucket: `gs://iptc-register` (`uploads/{YYYY}/{MM}/...`, 3,934 ไฟล์)
+  - Private Off-Site Backup Bucket: `gs://viriyah-register-backups-86010b3e` (`us-central1`, Uniform Bucket-Level Access, Public Access Prevention Enforced, 30-day Lifecycle Delete on `daily/`) รันทุกวัน `19:00 UTC` (`02:00 ICT`) ผ่าน `/home/ednak/backup_sqlite.sh` (`dotnet/scripts/backup_sqlite_gcs.sh`) ทำ WAL-safe `sqlite3 .backup` + `PRAGMA integrity_check` + `gzip -9` + เคลียร์ไฟล์สำรองเก่าบน VM อัตโนมัติหลังอัปโหลดสำเร็จ
 
 ### โครงสร้างโฟลเดอร์สำคัญบน VM
 - `/opt/register_form/dotnet` *(เจ้าของสิทธิ์ `www-data:www-data`)*
@@ -103,7 +109,7 @@ flowchart LR
 
 ### การคัดลอกและทำงานกับฐานข้อมูล SQLite
 เนื่องจาก VM รุ่น `e2-micro` มี RAM `969 MiB` ซึ่งต่ำกว่าความต้องการขั้นต่ำของ MS SQL Server (2,000 MB) ระบบบน VM จึงใช้ฐานข้อมูล SQLite ที่ซิงค์ตรงจาก SQL Server ผ่าน [`export_mssql_to_sqlite.py`](../../export_mssql_to_sqlite.py):
-- คัดลอกครบ **46 ตาราง** พร้อม Primary Key และ `INTEGER PRIMARY KEY AUTOINCREMENT` (43 ตาราง), `TEXT PRIMARY KEY` (3 ตาราง), อัปเดต `sqlite_sequence`, ค่า `DEFAULT`, Unique Indexes (`UQ_*` ทั้ง 8 ตัว), Lookup Indexes (`IX_*`) และตรวจความถูกต้องด้วย `PRAGMA integrity_check` (`('ok',)`).
+- คัดลอกและซิงค์ครบ **47 ตาราง** (**520 คอลัมน์**, รวม `trn_attendance_checkin` และ 14 คอลัมน์ติดต่อสาขาใน `mst_agent_branches`), อัปเดต `sqlite_sequence`, ค่า `DEFAULT`, Unique/Lookup/Composite Indexes ครบทั้ง **26 Indexes** และตรวจความถูกต้องด้วย `PRAGMA integrity_check` (`('ok',)`).
 - ฝั่ง Backend ([`Program.cs`](../backend/Program.cs)) รองรับ Connection String ของ SQLite (`Data Source=*.db`) โดยเปิดใช้ `PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000;` และแยก T-SQL migration DDL ให้อยู่ภายใต้ `context.Database.IsSqlServer()`
 - ฝั่ง Frontend ([`api.js`](../frontend/src/config/api.js)) ใช้ Relative `/api` และ `''` สำหรับทุก Host ที่ไม่ใช่ `localhost`/`127.0.0.1` หรือ `*.run.app` จึงรองรับทั้ง IP และ Domain ผ่าน HTTPS ได้ทันที
 

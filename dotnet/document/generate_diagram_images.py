@@ -2,7 +2,7 @@
 """
 High-Resolution Diagram Generator for Database Architecture and Entity Relationships.
 Generates 6 professional architectural diagrams using Matplotlib at 300 DPI.
-Updated: December 2026 (v4.0 — 46 Tables, 494 Columns, branch.manager Multi-Branch Scope, Training Stamp, 36 Courses)
+Updated: December 2026 (v5.0 — 47 Tables, 520 Columns, trn_attendance_checkin, 42 Branches + Contacts, GCS Docs, PBKDF2-SHA512, 15 Menus)
 """
 
 import os
@@ -130,9 +130,9 @@ def generate_diagram_1():
     banner = FancyBboxPatch((0.5, 13.1), 19, 1.05, boxstyle="round,pad=0.05,rounding_size=0.1",
                             facecolor=COLOR_NAVY, edgecolor=COLOR_BLUE, linewidth=1.5, zorder=2)
     ax.add_patch(banner)
-    ax.text(10, 13.78, "Global Unified Entity Relationship Architecture (46 Tables | 494 Columns)",
+    ax.text(10, 13.78, "Global Unified Entity Relationship Architecture (47 Tables | 520 Columns)",
             color="white", weight="bold", ha="center", va="center", fontsize=14.5)
-    ax.text(10, 13.34, "บมจ. วิริยะประกันภัย | สถาปัตยกรรมฐานข้อมูล 6 โดเมนหลัก — SQLite WAL (Production GCE VM) & MS SQL Server (Enterprise)",
+    ax.text(10, 13.34, "บมจ. วิริยะประกันภัย | สถาปัตยกรรมฐานข้อมูล 6 โดเมนหลัก — SQLite WAL + GCS Storage/Off-Site Backup & MS SQL Server",
             color="#93C5FD", ha="center", va="center", fontsize=9.2)
 
     # Domain Group Boxes
@@ -143,7 +143,7 @@ def generate_diagram_1():
     ax.text(10.6, 12.42, "DOMAIN 2: GEOGRAPHIC & CORPORATE MASTER DATA (12 Tables)", color=COLOR_EMERALD, weight="bold", fontsize=8.8, zorder=1)
 
     ax.add_patch(FancyBboxPatch((10.3, 0.4), 9.2, 7.1, boxstyle="round,pad=0.1", facecolor=COLOR_LIGHT_BLUE, edgecolor="#93C5FD", linestyle="--", lw=1.2, zorder=0))
-    ax.text(10.6, 7.22, "DOMAIN 3: CURRICULUM, 4 PILLARS & TRAINING STAMP RESULTS (8 Tables)", color=COLOR_BLUE, weight="bold", fontsize=8.8, zorder=1)
+    ax.text(10.6, 7.22, "DOMAIN 3: CURRICULUM, TRAINING STAMP & ATTENDANCE CHECK-IN (9 Tables)", color=COLOR_BLUE, weight="bold", fontsize=8.6, zorder=1)
 
     ax.add_patch(FancyBboxPatch((0.5, 0.4), 9.2, 3.5, boxstyle="round,pad=0.1", facecolor=COLOR_LIGHT_AMBER, edgecolor="#FCD34D", linestyle="--", lw=1.2, zorder=0))
     ax.text(0.8, 3.62, "DOMAIN 4 & 5: OIC GATEWAY (5) & RBAC / MULTI-BRANCH SECURITY (5)", color=COLOR_AMBER, weight="bold", fontsize=8.6, zorder=1)
@@ -160,10 +160,10 @@ def generate_diagram_1():
 
     draw_table_card(ax, 7.15, 9.0, 2.3, 1.9, "personregistration", "การลงทะเบียน (5,338)", ["[PK] Id", "[FK] NationId", "confirmed, PdpaConsent"], header_bg=COLOR_BLUE)
     draw_table_card(ax, 7.15, 6.75, 2.3, 1.9, "personcourse", "วิชาที่สมัคร (25,421)", ["[PK] Id", "[FK] NationId", "CourseId, TrainingDate"], header_bg=COLOR_BLUE)
-    draw_table_card(ax, 7.15, 4.5, 2.3, 1.9, "persondocument", "เอกสาร BLOB & 5y", ["[PK] Id", "[FK] NationId", "FileData (BLOB), DocType"], header_bg=COLOR_BLUE)
+    draw_table_card(ax, 7.15, 4.5, 2.3, 1.9, "persondocument", "เอกสาร GCS (3,934)", ["[PK] Id | [FK] NationId", "FilePath (GCS URL), DocType", "FileData (Legacy BLOB)"], header_bg=COLOR_BLUE)
 
-    draw_table_card(ax, 3.4, 4.5, 3.3, 2.5, "persontraining5y & Audit", "ประวัติ 5 ปี (7,975) / Audit Diff",
-                    ["persontraining5y (Merge ต่อ 4+)", "personother (+3 M:N tables)", "registrationhistory (Diff JSON)"],
+    draw_table_card(ax, 3.4, 4.5, 3.3, 2.5, "persontraining5y & Audit", "ประวัติ 5 ปี (23,929) / Audit Diff",
+                    ["persontraining5y (50 ชม. / 4 Pillars)", "personother (+3 M:N tables)", "registrationhistory (Diff JSON)"],
                     header_bg="#475569")
 
     # Relations in Core
@@ -185,7 +185,7 @@ def generate_diagram_1():
     draw_rel_line(ax, 16.15, 11.05, 16.7, 11.05, "1:N")
 
     draw_table_card(ax, 10.6, 8.15, 4.0, 1.65, "mst_agent_regions", "ภาคการตลาดวิริยะ (6 ภาค)", ["[PK] id", "name (ภาค 1 - ภาค 6)"], header_bg=COLOR_EMERALD)
-    draw_table_card(ax, 15.15, 8.15, 4.1, 1.65, "mst_agent_branches", "สาขา/ศูนย์ปฏิบัติการ (36 สาขา)", ["[PK] id", "[FK] region_id", "Scoped by branch.manager"], header_bg=COLOR_EMERALD)
+    draw_table_card(ax, 15.15, 8.15, 4.1, 1.65, "mst_agent_branches", "สาขา/ศูนย์ฯ (42 สาขา + ที่อยู่/โทร/แฟกซ์)", ["[PK] id | [FK] region_id", "branch_code, phone, fax, address", "Scoped by 41 branch.manager"], header_bg=COLOR_EMERALD)
     draw_rel_line(ax, 14.6, 8.95, 15.15, 8.95, "1:N")
 
     # Curriculum & Stamp Tables
@@ -198,21 +198,26 @@ def generate_diagram_1():
     draw_rel_line(ax, 14.5, 3.75, 15.15, 3.75, "1:N")
     draw_rel_line(ax, 17.2, 5.0, 17.2, 4.7, "1:N")
 
-    draw_table_card(ax, 10.6, 0.6, 8.65, 1.9, "trn_training_result", "ผลการอบรมที่ Stamp จาก Excel คปภ./ITA Post (19,082 แถว)",
-                    ["[PK] id | [FK] nation_id | [FK] person_registration_id",
-                     "training_course_name, subject_names (รายวิชาย่อย), training_status (ผ่าน/ไม่ผ่าน)",
-                     "stamp_date, deduction_privilege, verified_* (Decoupled from registration confirmed)"],
+    draw_table_card(ax, 10.6, 0.6, 4.55, 1.9, "trn_training_result", "ผล Stamp อบรม คปภ. (19,082 แถว)",
+                    ["[PK] id | [FK] nation_id [IX]",
+                     "training_status, subject_names",
+                     "Stamp + เคลียร์ 1/2 วิชา -> 5y"],
                     header_bg=COLOR_TEAL)
+    draw_table_card(ax, 15.35, 0.6, 3.9, 1.9, "trn_attendance_checkin", "เช็คอิน QR / Admin (NEW)",
+                    ["[PK] id | [UQ] nation_id+session_key",
+                     "course_id, date_id, renew_other_id",
+                     "branch_id, method, checked_in_at"],
+                    header_bg="#0369A1")
 
     # OIC & Security Tables
     draw_table_card(ax, 0.75, 2.1, 4.05, 1.3, "oic_api_request_log & raw_store", "Log & Raw JSON คปภ.", ["[PK] id, Endpoint, HttpCode, raw_json"], header_bg=COLOR_AMBER)
     draw_table_card(ax, 5.2, 2.1, 4.25, 1.3, "oic_agent_profile_store", "Normalized Profile สำหรับ Auto-fill", ["[PK] id, nation_id, Field/Value Mapping"], header_bg=COLOR_AMBER)
     draw_rel_line(ax, 4.8, 2.75, 5.2, 2.75, "ETL")
 
-    draw_table_card(ax, 0.75, 0.55, 4.3, 1.35, "admin_users", "บัญชีผู้ใช้ (4,444 บัญชี)",
+    draw_table_card(ax, 0.75, 0.55, 4.3, 1.35, "admin_users", "บัญชีผู้ใช้ (4,485 | PBKDF2-SHA512)",
                     ["[PK] Id | [UQ] NationId, Email", "Role, AllowedBranchIds, LastLoginAt"], header_bg=COLOR_PURPLE)
-    draw_table_card(ax, 5.35, 0.55, 4.1, 1.35, "admin_roles & menus", "7 Roles (incl. branch.manager) / 13 Menus",
-                    ["[PK] Id, RoleCode, MenuKey", "CanView, CanEdit + sys_config"], header_bg=COLOR_PURPLE)
+    draw_table_card(ax, 5.35, 0.55, 4.1, 1.35, "admin_roles & menus", "7 Roles (41 branch.manager) / 15 Menus",
+                    ["[PK] Id, RoleCode, MenuKey", "105 Permissions + sys_config (14)"], header_bg=COLOR_PURPLE)
     draw_rel_line(ax, 5.35, 1.22, 5.05, 1.22, "RBAC")
 
     out_file = os.path.join(OUT_DIR, "diagram_global_erd.png")
@@ -264,9 +269,9 @@ def generate_diagram_2():
                     ["[PK] Id", "[FK] NationId", "[FK] CourseId, PillarId",
                      "CourseName, TrainingDate (รอบอบรม)", "จับคู่ผลผ่านจาก trn_training_result"], header_bg=COLOR_BLUE)
 
-    draw_table_card(ax, 12.3, 2.5, 5.1, 2.3, "persondocument", "คลังจัดเก็บเอกสารหลักฐาน (Binary BLOB)",
-                    ["[PK] Id", "[FK] NationId", "FileData (BLOB), FileName, ContentType",
-                     "FileSize, DocType (photo/id/house/degree)", "ป้องกัน Path Traversal & Scope ตามสาขา"], header_bg=COLOR_BLUE)
+    draw_table_card(ax, 12.3, 2.5, 5.1, 2.3, "persondocument", "คลังเอกสาร GCS & Legacy BLOB (3,934)",
+                    ["[PK] Id | [FK] NationId", "DocumentType, FilePath (GCS URL), UploadedAt",
+                     "FileData (Legacy BLOB), ContentType", "บีบอัด ≤ 500 KB (SkiaSharp) + OCR Auto-Rotate"], header_bg=COLOR_BLUE)
 
     # Bottom Tables
     draw_table_card(ax, 0.6, 0.35, 5.1, 1.75, "registrationhistory", "Audit Trail Diff Log (JSON Snapshot)",
@@ -276,8 +281,8 @@ def generate_diagram_2():
                     ["[PK] Id | [FK] NationId | Occupation, WorkStatus",
                      "• personothersalesarea (3,483)", "• personothercompanies (4,163) & specialty (4,015)"], header_bg=COLOR_BLUE)
 
-    draw_table_card(ax, 12.3, 0.35, 5.1, 1.75, "persontraining5y", "ประวัติอบรม 5 ปี & Merge ต่อ 4+ (7,975)",
-                    ["[PK] Id", "[FK] NationId", "CourseName, TrainingDate, Hours", "Auto-Merge วิชาที่ Stamp ผ่านต่อ 4+"], header_bg=COLOR_TEAL)
+    draw_table_card(ax, 12.3, 0.35, 5.1, 1.75, "persontraining5y", "ประวัติอบรม 5 ปี (23,929 แถว / 50 ชม.)",
+                    ["[PK] Id | [FK] NationId", "RenewCourseId (คำนวณ 4 Pillars 50 ชม.)", "Auto-Merge จาก Stamp & เคลียร์ 1/2 วิชา"], header_bg=COLOR_TEAL)
 
     # Connecting Arrows
     draw_rel_line(ax, 6.7, 9.2, 5.7, 9.2, "1:N")
@@ -329,8 +334,8 @@ def generate_diagram_3():
     draw_table_card(ax, 0.7, 3.3, 5.0, 2.5, "mst_agent_regions", "ภาคการตลาดวิริยะ (6 ภาค)",
                     ["[PK] id", "name (ภาค 1 - ภาค 6)", "status (active/inactive)", "display_order (ใช้จัดกลุ่มใน Branch Picker)"], header_bg=COLOR_NAVY)
 
-    draw_table_card(ax, 6.65, 3.3, 5.0, 2.5, "mst_agent_branches", "สาขา/ศูนย์ปฏิบัติการ (36 สาขา)",
-                    ["[PK] id", "name (ชื่อสาขา เช่น ลุมพินี, อุดรธานี)", "[FK] region_id (เชื่อมโยงภาค 1-6)", "Scoped โดย admin_users.AllowedBranchIds"], header_bg=COLOR_NAVY)
+    draw_table_card(ax, 6.65, 3.3, 5.0, 2.5, "mst_agent_branches", "สาขา/ศูนย์ฯ (42 สาขา | 21 คอลัมน์ — UPDATED)",
+                    ["[PK] id | name | [FK] region_id (ภาค 1–6)", "branch_code, department_name, work_group", "house_no..postcode, phone, fax (14 คอลัมน์ใหม่)", "แสดงการ์ดติดต่อสาขา + Scope 41 branch.manager"], header_bg=COLOR_NAVY)
 
     draw_rel_line(ax, 5.7, 4.55, 6.65, 4.55, "1 : N")
 
@@ -369,59 +374,59 @@ def generate_diagram_4():
     banner = FancyBboxPatch((0.5, 10.8), 17.5, 0.9, boxstyle="round,pad=0.05,rounding_size=0.1",
                             facecolor=COLOR_BLUE, edgecolor=COLOR_NAVY, linewidth=1.5, zorder=2)
     ax.add_patch(banner)
-    ax.text(9.25, 11.25, "Domain 3: Curriculum, 4 Pillars Matrix & Training Stamp Results (8 Tables)", color="white", weight="bold", ha="center", va="center", fontsize=14)
+    ax.text(9.25, 11.25, "Domain 3: Curriculum, 4 Pillars, Training Stamp & Attendance Check-in (9 Tables)", color="white", weight="bold", ha="center", va="center", fontsize=13.5)
 
     # Row 1: Pillars -> Course (36) -> Other Junction (82)
-    draw_table_card(ax, 0.6, 6.8, 4.9, 3.4, "mst_renew_pillars", "4 หมวดวิชาหลัก (Pillars ต่อ 4+)",
+    draw_table_card(ax, 0.6, 6.8, 4.9, 3.4, "mst_renew_pillars", "4 หมวดวิชาหลัก (Pillars ต่อ 4+ / 50 ชม.)",
                     ["[PK] id | code (P1-P4) | status",
-                     "• Pillar 1: จรรยาบรรณและกฎหมาย", "• Pillar 2: อัคคีภัยและทางทะเล",
-                     "• Pillar 3: รถยนต์และเบ็ดเตล็ด", "• Pillar 4: เทคโนโลยีและการบริหาร"], header_bg=COLOR_BLUE)
+                     "• Pillar 1: ผลิตภัณฑ์และการรับประกันภัย", "• Pillar 2: การตลาดและการบริหารจัดการ",
+                     "• Pillar 3: กฎหมายและจรรยาบรรณ", "• Pillar 4: หัวข้อพิเศษ / วิชาเพิ่มเติม"], header_bg=COLOR_BLUE)
 
-    draw_table_card(ax, 6.4, 6.8, 5.2, 3.4, "mst_renew_course", "รายวิชาอบรม คปภ. (36 วิชา — UPDATED)",
+    draw_table_card(ax, 6.4, 6.8, 5.2, 3.4, "mst_renew_course", "รายวิชาอบรม คปภ. (36 วิชา | 3 ชม./วิชา)",
                     ["[PK] id | [FK] pillar_id", "name (ชื่อรายวิชา Canonical มาตรฐาน คปภ.)",
-                     "hours (จำนวนชั่วโมง เช่น 3, 6 ชม.)", "note (หมายเหตุหลักสูตร — NEW)",
+                     "hours (จำนวนชั่วโมงคำนวณแถบ 50 ชม.)", "note (หมายเหตุหลักสูตร)",
                      "status, display_order"], header_bg=COLOR_BLUE)
 
     draw_rel_line(ax, 5.5, 8.5, 6.4, 8.5, "1:N")
 
-    draw_table_card(ax, 12.5, 6.8, 5.4, 3.4, "mst_renew_other & dates", "รอบวันอบรม (38) & Junction (82)",
+    draw_table_card(ax, 12.5, 6.8, 5.4, 3.4, "mst_renew_other & dates", "รอบวันอบรม (38) & Junction (82 รอบต่อ 4+)",
                     ["mst_renew_other: [FK] pillar_id, course_id, date_id",
                      "mst_renew_dates: course_date, course_date_display",
                      "start_time, end_time (ตรวจ Collision 100%)",
                      "mst_course_curriculum (80) & sub_detail (114)",
-                     "+ start/end_active_datetime & active flags (NEW)"], header_bg="#2563EB")
+                     "+ start/end_active_datetime & active flags"], header_bg="#2563EB")
 
     draw_rel_line(ax, 11.6, 8.5, 12.5, 8.5, "1:N")
 
-    # Row 2: Basic (11) | personcourse (25,421) | trn_training_result (19,082)
-    draw_table_card(ax, 0.6, 1.0, 4.9, 4.7, "mst_renew_basic", "หลักสูตรมาตรฐาน (11 หลักสูตร)",
-                    ["[PK] id", "course_name (ขอรับใหม่ / ต่อ 1, 2, 3)",
-                     "agent_type ('agent' / 'broker')", "[FK] date_id (รอบวันอบรม)",
-                     "status (active/inactive)",
-                     "• จับคู่ผลผ่านด้วย IsBasicCourseMatch",
-                     "  (แยกชัดเจน: ขอรับ vs ต่อ 1/2/3 & ตัวแทน vs นายหน้า)"], header_bg="#047857")
+    # Row 2: Basic (11) | personcourse (25,421) | trn_training_result (19,082) + trn_attendance_checkin (NEW)
+    draw_table_card(ax, 0.6, 1.0, 4.3, 4.7, "mst_renew_basic", "หลักสูตรมาตรฐาน (11 | 21 รอบ)",
+                    ["[PK] id | agent_type", "course_name (ขอรับ/ต่อ 1–3)",
+                     "[FK] date_id | status",
+                     "• IsBasicCourseMatch",
+                     "• ดึงครบ 21 รอบเข้าใบลงชื่อ"], header_bg="#047857")
 
-    draw_table_card(ax, 6.4, 1.0, 5.2, 4.7, "personcourse", "วิชาที่ผู้สมัครลงทะเบียน (25,421 แถว)",
-                    ["[PK] Id | [FK] NationId", "[FK] CourseId, PillarId",
-                     "CourseName, TrainingDate",
-                     "• สะสมครบ 50 ชม. สำหรับต่อ 4+",
-                     "• Collision Detection ป้องกันเวลาซ้อน",
-                     "• สถานะ 'ผ่านอบรม' ไม่อิงจาก confirmed",
-                     "  ต้องมีผล Stamp ผ่านจริงใน trn_training_result"], header_bg=COLOR_NAVY)
+    draw_table_card(ax, 5.4, 1.0, 4.4, 4.7, "personcourse", "วิชาที่ลงทะเบียน (25,421 แถว)",
+                    ["[PK] Id | [FK] NationId", "[FK] CourseId, CourseDateId",
+                     "[FK] RenewOtherId [IX]",
+                     "• Composite Indexes (Export)",
+                     "• รวม register.renew_other",
+                     "  ครบ 103 รอบเข้าใบลงชื่อ"], header_bg=COLOR_NAVY)
 
-    draw_table_card(ax, 12.5, 1.0, 5.4, 4.7, "trn_training_result", "ผล Stamp อบรม OIC / ITA Post (19,082 แถว)",
+    draw_table_card(ax, 10.3, 3.55, 7.6, 2.15, "trn_training_result", "ผล Stamp อบรม คปภ. / ITA Post (19,082 แถว)",
                     ["[PK] id | [FK] nation_id [IX] | person_registration_id",
-                     "training_course_code, training_course_name",
-                     "subject_names (รายวิชาย่อยที่ผ่าน — NEW)",
-                     "training_status ('ผ่านการอบรม'/'ไม่ผ่าน'), score_percent",
-                     "deduction_privilege (Sync -> personregistration)",
-                     "verified_* (ตรวจสอบข้อมูลคลาดเคลื่อน is_data_mismatch)",
-                     "stamp_date, import_file_name | Auto-Merge -> persontraining5y"], header_bg=COLOR_TEAL)
+                     "training_course_name, subject_names, training_status",
+                     "deduction_privilege | DataTools เคลียร์ 1/2 วิชา -> persontraining5y"], header_bg=COLOR_TEAL)
 
-    draw_rel_line(ax, 9.0, 6.8, 9.0, 5.7, "Enrolls")
-    draw_rel_line(ax, 12.7, 6.8, 11.4, 5.7, "Schedule", style="dashed")
-    draw_rel_line(ax, 5.5, 3.35, 6.4, 3.35, "Basic")
-    draw_rel_line(ax, 12.5, 3.35, 11.6, 3.35, "Stamp", color=COLOR_TEAL, lw=2.0)
+    draw_table_card(ax, 10.3, 1.0, 7.6, 2.25, "trn_attendance_checkin (NEW)", "การเช็คอินเข้าห้องอบรม QR / Admin Checkbox (12 คอลัมน์)",
+                    ["[PK] id | [UQ] (nation_id, session_key) | [IX] session_key",
+                     "course_id, course_date_id, renew_other_id, session_label",
+                     "branch_id, method ('qr'/'manual'/'batch'), checked_in_at, checked_in_by"], header_bg="#0369A1")
+
+    draw_rel_line(ax, 7.6, 6.8, 7.6, 5.7, "Enrolls")
+    draw_rel_line(ax, 12.7, 6.8, 9.8, 5.7, "Schedule", style="dashed")
+    draw_rel_line(ax, 4.9, 3.35, 5.4, 3.35, "Basic")
+    draw_rel_line(ax, 10.3, 4.6, 9.8, 4.6, "Stamp", color=COLOR_TEAL, lw=2.0)
+    draw_rel_line(ax, 10.3, 2.1, 9.8, 2.1, "Check-in", color="#0369A1", lw=2.0)
 
     out_file = os.path.join(OUT_DIR, "diagram_domain3_course.png")
     plt.savefig(out_file, bbox_inches="tight", dpi=300)
@@ -508,42 +513,42 @@ def generate_diagram_6():
                      "• + Custom Roles (Level 30 — สร้างเพิ่มได้)"], header_bg=COLOR_PURPLE)
 
     # Permissions
-    draw_table_card(ax, 6.65, 5.4, 4.9, 4.0, "admin_role_permissions", "สิทธิ์เข้าถึงเมนูตามบทบาท (91 แถว)",
+    draw_table_card(ax, 6.65, 5.4, 4.9, 4.0, "admin_role_permissions", "สิทธิ์เข้าถึงเมนูตามบทบาท (105 แถว)",
                     ["[PK] Id", "[FK] RoleId -> admin_roles.Id",
                      "[FK] MenuKey -> admin_menus.MenuKey",
                      "[UQ] (RoleId, MenuKey)",
                      "CanView (สิทธิ์ดูเมนูและข้อมูล)",
-                     "CanEdit (สิทธิ์แก้ไข/จัดการข้อมูล)"], header_bg=COLOR_PURPLE)
+                     "CanEdit (สิทธิ์แก้ไข/เช็คอิน/จัดการ)"], header_bg=COLOR_PURPLE)
 
     draw_rel_line(ax, 5.8, 7.4, 6.65, 7.4, "1:N")
 
     # Menus
-    draw_table_card(ax, 12.4, 5.4, 5.5, 4.0, "admin_menus", "เมนูระบบแบบ Dynamic (13 เมนู)",
+    draw_table_card(ax, 12.4, 5.4, 5.5, 4.0, "admin_menus", "เมนูระบบแบบ Dynamic (15 เมนู — UPDATED)",
                     ["[PK] Id | [UQ] MenuKey | MenuName",
                      "Category ('Admin' / 'Applicant') | Path | SortOrder",
-                     "• Admin: dashboard, profile, x1 (Enquiry),",
-                     "  trainees, training_import, reports, users,",
-                     "  config, master_data, audit_logs, system_logs",
+                     "• Admin: dashboard, profile, x1, trainees,",
+                     "  training_import, attendance (NEW), data_tools (NEW),",
+                     "  reports, users, config, master_data, audit/system_logs",
                      "• Applicant: registration_form, my_registrations"], header_bg=COLOR_PURPLE)
 
     draw_rel_line(ax, 12.4, 7.4, 11.55, 7.4, "1:N")
 
-    # Users (with NationId/Email login, Default 5-digit pass, AllowedBranchIds)
-    draw_table_card(ax, 0.6, 0.6, 6.7, 4.1, "admin_users", "บัญชีผู้ใช้งานทั้งหมด (4,444 บัญชี — Backfill ครบ 100%)",
+    # Users (with NationId/Email login, Default 5-digit pass, PBKDF2-SHA512, AllowedBranchIds)
+    draw_table_card(ax, 0.6, 0.6, 6.7, 4.1, "admin_users", "บัญชีผู้ใช้งานทั้งหมด (4,485 บัญชี | 41 branch.manager)",
                     ["[PK] Id | Username | FullName | Phone",
                      "[UQ] NationId (Login ด้วยบัตร ปชช. 13 หลัก ได้)",
                      "[UQ] Email (Login ด้วย Email ได้ Case-Insensitive)",
-                     "PasswordHash (BCrypt | Default = 5 หลักท้ายบัตร ปชช.)",
+                     "PasswordHash (PBKDF2-HMAC-SHA512 | Default = 5 หลักท้าย)",
                      "[FK] Role (RoleCode) | IsActive | LastLoginAt",
-                     "AllowedBranchIds (CSV รหัสสาขาที่ดูได้ — NEW)",
+                     "AllowedBranchIds (CSV รหัสสาขาที่ดูได้ — 42 สาขา)",
                      "• Auto-Sync จาก person ตอนสมัคร & Startup"], header_bg="#5B21B6")
 
     draw_rel_line(ax, 3.2, 5.4, 3.2, 4.7, "RoleCode (1:N)")
 
     # Branch Scope Link Card
-    draw_table_card(ax, 9.0, 2.7, 8.9, 2.0, "mst_agent_branches (Cross-Domain Multi-Branch Enforcement)", "บังคับสิทธิ์ระดับสาขาแบบ Real-Time ผ่าน BranchScopeHelper",
+    draw_table_card(ax, 9.0, 2.7, 8.9, 2.0, "mst_agent_branches (42 สาขา — Multi-Branch Enforcement)", "บังคับสิทธิ์ระดับสาขา Real-Time ผ่าน BranchScopeHelper (41 บัญชี)",
                     ["• Admin กำหนดสาขาได้หลายสาขา (ภาค 1–6) บันทึกลง AllowedBranchIds",
-                     "• ครอบคลุม Dashboard, Trainees, Docs, Reports, Export & Stamp",
+                     "• ครอบคลุม Dashboard, License Expiry Alert, Trainees, Reports, Stamp & Attendance",
                      "• Fail-Closed Security: หากไม่ได้กำหนดสาขา จะไม่แสดงข้อมูลใดๆ"], header_bg=COLOR_EMERALD)
 
     draw_rel_line(ax, 7.3, 3.7, 9.0, 3.7, "Branch Scope", color=COLOR_EMERALD, lw=2.0, style="dashed")
