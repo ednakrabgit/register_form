@@ -217,7 +217,25 @@ try
                     created_at TEXT NOT NULL,
                     updated_at TEXT NOT NULL
                 );",
-                "CREATE INDEX IF NOT EXISTS IX_mst_report_presets_owner ON mst_report_presets (owner_username);"
+                "CREATE INDEX IF NOT EXISTS IX_mst_report_presets_owner ON mst_report_presets (owner_username);",
+                @"CREATE TABLE IF NOT EXISTS mst_announcements (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    title TEXT NOT NULL,
+                    message TEXT NOT NULL,
+                    severity TEXT NOT NULL DEFAULT 'Info',
+                    target_audience TEXT NOT NULL DEFAULT 'public,applicant,branch_manager',
+                    link_url TEXT NULL,
+                    link_label TEXT NULL,
+                    start_at TEXT NULL,
+                    end_at TEXT NULL,
+                    is_active INTEGER NOT NULL DEFAULT 1,
+                    is_dismissible INTEGER NOT NULL DEFAULT 1,
+                    display_order INTEGER NOT NULL DEFAULT 0,
+                    created_by TEXT NULL,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );",
+                "CREATE INDEX IF NOT EXISTS IX_mst_announcements_active ON mst_announcements (is_active, start_at, end_at);"
             };
             foreach (var idxSql in sqliteIndexes)
             {
@@ -304,6 +322,7 @@ try
             "IF OBJECT_ID('trn_training_result', 'U') IS NULL BEGIN CREATE TABLE trn_training_result (id INT IDENTITY(1,1) PRIMARY KEY, nation_id NVARCHAR(13) NULL, person_registration_id INT NULL, original_license_no NVARCHAR(50) NULL, training_course_code NVARCHAR(100) NULL, training_course_name NVARCHAR(500) NULL, training_date_display NVARCHAR(100) NULL, training_status NVARCHAR(50) NULL, deduction_privilege NVARCHAR(10) NULL, deduction_doc_status NVARCHAR(50) NULL, progress_percent NVARCHAR(20) NULL, score_percent NVARCHAR(20) NULL, enrollment_url NVARCHAR(1000) NULL, verified_title_th NVARCHAR(100) NULL, verified_first_name_th NVARCHAR(200) NULL, verified_last_name_th NVARCHAR(200) NULL, verified_license_no NVARCHAR(50) NULL, verified_license_issue_date NVARCHAR(50) NULL, verified_license_expiry_date NVARCHAR(50) NULL, verified_applicant_type NVARCHAR(100) NULL, verified_license_type NVARCHAR(200) NULL, verified_insurance_type NVARCHAR(200) NULL, stamp_date DATETIME DEFAULT GETDATE(), import_file_name NVARCHAR(500) NULL, is_data_mismatch NVARCHAR(10) DEFAULT 'N'); END",
             "IF OBJECT_ID('trn_export_audit_log', 'U') IS NULL BEGIN CREATE TABLE trn_export_audit_log (id INT IDENTITY(1,1) PRIMARY KEY, user_id INT NULL, exporter_username NVARCHAR(150) NOT NULL, exporter_role NVARCHAR(80) NULL, report_source NVARCHAR(80) NOT NULL DEFAULT 'export_data', report_title NVARCHAR(250) NULL, file_format NVARCHAR(30) NOT NULL DEFAULT 'xlsx', file_name NVARCHAR(300) NULL, row_count INT NOT NULL DEFAULT 0, column_mode NVARCHAR(50) NULL, filter_criteria_json NVARCHAR(MAX) NULL, filter_summary NVARCHAR(600) NULL, branch_scope NVARCHAR(250) NULL, ip_address NVARCHAR(100) NULL, user_agent NVARCHAR(250) NULL, status NVARCHAR(30) NOT NULL DEFAULT 'Success', preset_name NVARCHAR(150) NULL, exported_at DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME()); END",
             "IF OBJECT_ID('mst_report_presets', 'U') IS NULL BEGIN CREATE TABLE mst_report_presets (id INT IDENTITY(1,1) PRIMARY KEY, name NVARCHAR(120) NOT NULL, description NVARCHAR(400) NULL, report_source NVARCHAR(60) NOT NULL DEFAULT 'export_data', owner_user_id INT NULL, owner_username NVARCHAR(150) NOT NULL, is_shared BIT NOT NULL DEFAULT 0, config_json NVARCHAR(MAX) NOT NULL DEFAULT '{}', use_count INT NOT NULL DEFAULT 0, last_used_at DATETIME2 NULL, created_at DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME(), updated_at DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME()); END",
+            "IF OBJECT_ID('mst_announcements', 'U') IS NULL BEGIN CREATE TABLE mst_announcements (id INT IDENTITY(1,1) PRIMARY KEY, title NVARCHAR(200) NOT NULL, message NVARCHAR(1500) NOT NULL, severity NVARCHAR(20) NOT NULL DEFAULT 'Info', target_audience NVARCHAR(150) NOT NULL DEFAULT 'public,applicant,branch_manager', link_url NVARCHAR(500) NULL, link_label NVARCHAR(100) NULL, start_at DATETIME2 NULL, end_at DATETIME2 NULL, is_active BIT NOT NULL DEFAULT 1, is_dismissible BIT NOT NULL DEFAULT 1, display_order INT NOT NULL DEFAULT 0, created_by NVARCHAR(150) NULL, created_at DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME(), updated_at DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME()); END",
             "DECLARE @tables TABLE (name VARCHAR(100)); INSERT INTO @tables VALUES ('mst_titles'), ('mst_gender'), ('mst_blood'), ('mst_religion'), ('mst_territories'), ('mst_expertises'), ('mst_companies'), ('mst_renew_pillars'), ('mst_renew_basic'), ('mst_renew_other'), ('mst_renew_dates'), ('mst_renew_course'), ('mst_provinces'), ('mst_districts'), ('mst_sub_districts'), ('mst_agent_regions'), ('mst_agent_branches'); DECLARE @tbl VARCHAR(100); DECLARE tbl_cursor CURSOR FOR SELECT name FROM @tables; OPEN tbl_cursor; FETCH NEXT FROM tbl_cursor INTO @tbl; WHILE @@FETCH_STATUS = 0 BEGIN IF OBJECT_ID(@tbl, 'U') IS NOT NULL BEGIN IF COL_LENGTH(@tbl, 'is_active_backend') IS NULL EXEC('ALTER TABLE ' + @tbl + ' ADD is_active_backend BIT NOT NULL DEFAULT 1;'); IF COL_LENGTH(@tbl, 'is_active_frontend') IS NULL EXEC('ALTER TABLE ' + @tbl + ' ADD is_active_frontend BIT NOT NULL DEFAULT 1;'); IF COL_LENGTH(@tbl, 'start_active_datetime') IS NULL EXEC('ALTER TABLE ' + @tbl + ' ADD start_active_datetime DATETIME NULL;'); IF COL_LENGTH(@tbl, 'end_active_datetime') IS NULL EXEC('ALTER TABLE ' + @tbl + ' ADD end_active_datetime DATETIME NULL;'); END; FETCH NEXT FROM tbl_cursor INTO @tbl; END; CLOSE tbl_cursor; DEALLOCATE tbl_cursor;"
         };
 

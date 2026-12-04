@@ -1,4 +1,5 @@
 import React from 'react';
+import BroadcastBanner from '../../components/BroadcastBanner';
 
 export default function SystemClosed() {
   return (
@@ -15,6 +16,7 @@ export default function SystemClosed() {
           สอบถามข้อมูลเพิ่มเติม กรุณาติดต่อฝ่ายสนับสนุน หรือตัวแทน/นายหน้าที่ท่านสังกัด
         </div>
       </div>
+      <BroadcastBanner audience="public" className="mt-6 max-w-lg w-full text-left" />
     </div>
   );
 }

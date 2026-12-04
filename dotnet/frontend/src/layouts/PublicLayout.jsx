@@ -4,6 +4,7 @@ import { useAuth } from '../context/AuthContext';
 import SystemClosed from '../pages/public/SystemClosed';
 import { User, LogOut, FileText, CheckCircle2, LogIn } from 'lucide-react';
 import { useState } from 'react';
+import BroadcastBanner from '../components/BroadcastBanner';
 
 export default function PublicLayout() {
   const { sysConfig } = useRegistration();
@@ -159,6 +160,10 @@ export default function PublicLayout() {
       
       <main className="flex-1">
         <div className="max-w-[1100px] mx-auto -mt-[30px] mb-[50px] bg-white p-6 md:p-10 rounded-xl shadow-[0_10px_30px_rgba(0,0,0,0.08)] relative z-10">
+          <BroadcastBanner
+            audience={isAuthenticated && String(user?.role || '').toLowerCase() === 'applicant' ? 'applicant' : 'public'}
+            className="mb-6"
+          />
           <Outlet />
         </div>
       </main>

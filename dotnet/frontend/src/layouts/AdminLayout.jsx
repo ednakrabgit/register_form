@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { Outlet, NavLink, Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import ErrorBoundary from '../components/ErrorBoundary';
+import BroadcastBanner from '../components/BroadcastBanner';
 import { API_BASE_URL } from '../config/api';
 
 const DEFAULT_ADMIN_MENUS = [
@@ -141,6 +142,9 @@ export default function AdminLayout() {
 
       {/* Main Content */}
       <main className="flex-1 p-8 w-full overflow-y-auto h-screen">
+        {String(user?.role || '').toLowerCase() === 'branch.manager' && (
+          <BroadcastBanner audience="branch_manager" className="mb-5" />
+        )}
         <ErrorBoundary name="Admin Main Page">
           <Outlet />
         </ErrorBoundary>

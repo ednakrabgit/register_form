@@ -4,8 +4,9 @@ import { useAuth } from '../../context/AuthContext';
 import {
   Settings, Server, Calendar, Clock, ShieldCheck, ShieldAlert,
   Save, RotateCcw, Plus, Trash2, CheckCircle2, AlertTriangle,
-  Code2, Eye, RefreshCw, Layers, FileText, Info, HelpCircle
+  Code2, Eye, RefreshCw, Layers, FileText, Info, HelpCircle, Megaphone
 } from 'lucide-react';
+import AnnouncementConfigPanel from '../../components/AnnouncementConfigPanel';
 
 const API_BASE = API_BASE_URL;
 
@@ -384,6 +385,18 @@ export default function ConfigPage() {
         >
           <Server className="w-4 h-4" />
           3. สภาพแวดล้อมและความปลอดภัย (.NET & Security)
+        </button>
+
+        <button
+          onClick={() => setActiveTab('announcements')}
+          className={`py-3.5 px-4 font-semibold text-sm flex items-center gap-2 border-b-2 transition-colors ${
+            activeTab === 'announcements'
+              ? 'border-primary text-primary'
+              : 'border-transparent text-slate-500 hover:text-slate-800 hover:border-slate-300'
+          }`}
+        >
+          <Megaphone className="w-4 h-4" />
+          4. ประกาศข่าวสาร &amp; แบนเนอร์
         </button>
       </div>
 
@@ -1099,9 +1112,17 @@ export default function ConfigPage() {
             </div>
           </div>
         )}
+
+        {/* ======================================================== */}
+        {/* TAB 4: ANNOUNCEMENTS & BROADCAST BANNERS */}
+        {/* ======================================================== */}
+        {activeTab === 'announcements' && (
+          <AnnouncementConfigPanel canEdit={canEdit} />
+        )}
       </div>
 
-      {/* Action Footer Bar */}
+      {/* Action Footer Bar (for SysConfig tabs 1-3) */}
+      {activeTab !== 'announcements' && (
       <div className="sticky bottom-4 z-20 bg-white/95 backdrop-blur-md p-4 rounded-2xl shadow-xl border border-slate-200 flex flex-col sm:flex-row justify-between items-center gap-3">
         <div className="flex items-center gap-2">
           {canEdit && (
@@ -1151,6 +1172,7 @@ export default function ConfigPage() {
           )}
         </div>
       </div>
+      )}
     </div>
   );
 }

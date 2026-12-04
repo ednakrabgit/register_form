@@ -4,6 +4,7 @@ import { useLocation } from 'react-router-dom';
 import TrainingHours5ySummary from '../../components/TrainingHours5ySummary';
 import BranchContactCard from '../../components/BranchContactCard';
 import RegistrationConfirmationModal from '../../components/RegistrationConfirmationModal';
+import BroadcastBanner from '../../components/BroadcastBanner';
 
 export default function EnquiryPage() {
   const location = useLocation();
@@ -92,6 +93,9 @@ export default function EnquiryPage() {
 
   return (
     <div className="min-h-screen bg-[#f4f6f8] py-8 px-4 font-sans text-[#0f172a]">
+      <div className="max-w-[1180px] mx-auto">
+        <BroadcastBanner audience="public" className="mb-5" />
+      </div>
       <div className="max-w-[1180px] mx-auto bg-white rounded-[18px] shadow-[0_10px_30px_rgba(2,6,23,0.10)] overflow-hidden flex flex-col lg:flex-row">
         
         {/* Left Side - Info */}

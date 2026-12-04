@@ -61,6 +61,7 @@ namespace backend.Data
         public DbSet<TrnAttendanceCheckin> AttendanceCheckins { get; set; }
         public DbSet<ExportAuditLog> ExportAuditLogs { get; set; }
         public DbSet<SavedReportPreset> SavedReportPresets { get; set; }
+        public DbSet<SystemAnnouncement> SystemAnnouncements { get; set; }
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
