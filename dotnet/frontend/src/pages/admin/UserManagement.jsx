@@ -7,6 +7,43 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 
+const DASHBOARD_SUBBOARD_ORDER = [
+  'dashboard_branch_banner',
+  'dashboard_shortcuts',
+  'dashboard_license_expiry',
+  'dashboard_trainee_inspector',
+  'dashboard_kpi_cards',
+  'dashboard_trend_chart',
+  'dashboard_course_distribution',
+  'dashboard_course_analytics',
+  'dashboard_recent_registrations',
+];
+
+const isDashboardSubBoard = (item) =>
+  item?.category === 'DashboardBoard' || String(item?.menuKey || '').startsWith('dashboard_');
+
+function groupMenusWithDashboardHierarchy(list) {
+  if (!Array.isArray(list)) return { dashMenu: null, subBoards: [], otherMenus: [], orderedAll: [] };
+  const dashMenu = list.find((m) => m.menuKey === 'dashboard') || null;
+  const subBoards = list
+    .filter(isDashboardSubBoard)
+    .sort((a, b) => {
+      const ia = DASHBOARD_SUBBOARD_ORDER.indexOf(a.menuKey);
+      const ib = DASHBOARD_SUBBOARD_ORDER.indexOf(b.menuKey);
+      if (ia !== -1 && ib !== -1) return ia - ib;
+      if (ia !== -1) return -1;
+      if (ib !== -1) return 1;
+      return (a.sortOrder || 0) - (b.sortOrder || 0);
+    });
+  const otherMenus = list.filter((m) => m.menuKey !== 'dashboard' && !isDashboardSubBoard(m));
+  return {
+    dashMenu,
+    subBoards,
+    otherMenus,
+    orderedAll: [...(dashMenu ? [dashMenu] : []), ...subBoards, ...otherMenus],
+  };
+}
+
 export default function UserManagement() {
   const { user: authUser, token, canViewMenu, canEditMenu, refreshPermissions } = useAuth();
   const isSuperadmin = authUser?.role === 'Superadmin';
@@ -1311,10 +1348,7 @@ export default function UserManagement() {
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {(() => {
-                    const isSubBoard = (p) => p.category === 'DashboardBoard' || String(p.menuKey || '').startsWith('dashboard_');
-                    const dashMenu = rolePermissions.find(p => p.menuKey === 'dashboard');
-                    const subBoards = rolePermissions.filter(isSubBoard);
-                    const otherMenus = rolePermissions.filter(p => p.menuKey !== 'dashboard' && !isSubBoard(p));
+                    const { dashMenu, subBoards, otherMenus } = groupMenusWithDashboardHierarchy(rolePermissions);
                     const orderedRows = [
                       ...(dashMenu ? [dashMenu] : []),
                       ...(showDashboardBoardsInPerm ? subBoards : []),
@@ -1323,20 +1357,33 @@ export default function UserManagement() {
                     const visibleBoardCount = subBoards.filter(b => b.canView).length;
 
                     const renderRow = (perm) => {
-                      const child = isSubBoard(perm);
+                      const child = isDashboardSubBoard(perm);
+                      const childIdx = child ? subBoards.findIndex(b => b.menuKey === perm.menuKey) : -1;
+                      const isLastChild = child && childIdx === subBoards.length - 1;
                       const isDash = perm.menuKey === 'dashboard';
                       return (
                         <tr
                           key={perm.menuKey}
                           className={`transition-colors ${
-                            child ? 'bg-sky-50/35 hover:bg-sky-50/70' : 'hover:bg-slate-50/80'
+                            child
+                              ? 'bg-sky-50/45 hover:bg-sky-50/80 border-l-4 border-l-sky-400'
+                              : isDash
+                                ? 'bg-blue-50/40 hover:bg-blue-50/70 border-l-4 border-l-primary'
+                                : 'hover:bg-slate-50/80'
                           }`}
                         >
-                          <td className={`py-3 ${child ? 'pl-9 pr-4' : 'px-4'}`}>
+                          <td className={`py-2.5 ${child ? 'pl-11 pr-4' : 'px-4'}`}>
                             <div className={`font-semibold flex flex-wrap items-center gap-2 ${child ? 'text-slate-700 text-[13px]' : 'text-slate-800'}`}>
-                              {child && <span className="text-sky-500 font-mono text-xs select-none">└─</span>}
+                              {child && (
+                                <span className="inline-flex items-center gap-1.5 text-sky-600 font-mono text-xs select-none">
+                                  <span>{isLastChild ? '└─' : '├─'}</span>
+                                  <span className="px-1.5 py-0.2 rounded bg-sky-100 text-sky-800 font-bold text-[10px]">
+                                    1.{childIdx + 1}
+                                  </span>
+                                </span>
+                              )}
                               <i className={`${perm.icon || 'fas fa-circle'} ${child ? 'text-sky-600' : 'text-primary'} w-4 text-center text-xs`}></i>
-                              <span>{perm.menuName}</span>
+                              <span>{String(perm.menuName || '').replace(/^บอร์ดย่อย:\s*/, '')}</span>
                               {isDash && subBoards.length > 0 && (
                                 <div className="inline-flex items-center gap-1.5 ml-1">
                                   <button
@@ -1363,7 +1410,7 @@ export default function UserManagement() {
                                 </div>
                               )}
                             </div>
-                            <div className={`font-mono text-[11px] text-slate-400 ${child ? 'ml-11' : 'ml-6'}`}>
+                            <div className={`font-mono text-[11px] text-slate-400 ${child ? 'ml-16' : 'ml-6'}`}>
                               Key: {perm.menuKey} | Path: {perm.path}
                             </div>
                           </td>
@@ -2018,28 +2065,51 @@ export default function UserManagement() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {systemMenus.map((m) => {
-                    const isCore = ['dashboard', 'profile', 'trainees', 'training_import', 'reports', 'users', 'config', 'master_data', 'audit_logs', 'system_logs', 'registration_form', 'my_registrations'].includes(m.menuKey);
-                    return (
-                      <tr key={m.id || m.menuKey} className="hover:bg-slate-50 transition-colors">
-                        <td className="py-2.5 px-3 text-center font-bold text-slate-500">{m.sortOrder}</td>
-                        <td className="py-2.5 px-3">
-                          <div className="font-bold text-slate-800 flex items-center gap-2">
-                            <i className={`${m.icon || 'fas fa-circle'} text-primary w-4 text-center`}></i>
-                            {m.menuName}
-                          </div>
-                        </td>
-                        <td className="py-2.5 px-3 font-mono text-[11px] text-slate-500">
-                          <div>Key: <span className="font-bold text-slate-700">{m.menuKey}</span></div>
-                          <div className="text-[10px] text-slate-400">Path: {m.path}</div>
-                        </td>
-                        <td className="py-2.5 px-3 text-center">
-                          <span className={`px-2 py-0.5 rounded-full font-bold text-[10px] ${
-                            m.category === 'Admin' ? 'bg-purple-100 text-purple-700' : 'bg-blue-100 text-blue-700'
-                          }`}>
-                            {m.category}
-                          </span>
-                        </td>
+                  {(() => {
+                    const { subBoards, orderedAll } = groupMenusWithDashboardHierarchy(systemMenus);
+                    return orderedAll.map((m) => {
+                      const child = isDashboardSubBoard(m);
+                      const childIdx = child ? subBoards.findIndex(b => b.menuKey === m.menuKey) : -1;
+                      const isLastChild = child && childIdx === subBoards.length - 1;
+                      const isCore = [
+                        'dashboard', 'profile', 'trainees', 'training_import', 'attendance', 'document_queue', 'data_tools',
+                        'reports', 'users', 'config', 'master_data', 'audit_logs', 'system_logs',
+                        'registration_form', 'my_registrations', ...DASHBOARD_SUBBOARD_ORDER
+                      ].includes(m.menuKey);
+                      return (
+                        <tr
+                          key={m.id || m.menuKey}
+                          className={`transition-colors ${
+                            child ? 'bg-sky-50/40 hover:bg-sky-50/75 border-l-4 border-l-sky-400' : 'hover:bg-slate-50'
+                          }`}
+                        >
+                          <td className="py-2.5 px-3 text-center font-bold text-slate-500">
+                            {child ? (
+                              <span className="px-1.5 py-0.5 rounded bg-sky-100 text-sky-800 text-[10px] font-mono">1.{childIdx + 1}</span>
+                            ) : m.sortOrder}
+                          </td>
+                          <td className={`py-2.5 ${child ? 'pl-8 pr-3' : 'px-3'}`}>
+                            <div className={`font-bold flex items-center gap-2 ${child ? 'text-slate-700' : 'text-slate-800'}`}>
+                              {child && <span className="text-sky-600 font-mono text-xs select-none">{isLastChild ? '└─' : '├─'}</span>}
+                              <i className={`${m.icon || 'fas fa-circle'} ${child ? 'text-sky-600' : 'text-primary'} w-4 text-center`}></i>
+                              <span>{String(m.menuName || '').replace(/^บอร์ดย่อย:\s*/, '')}</span>
+                            </div>
+                          </td>
+                          <td className="py-2.5 px-3 font-mono text-[11px] text-slate-500">
+                            <div>Key: <span className="font-bold text-slate-700">{m.menuKey}</span></div>
+                            <div className="text-[10px] text-slate-400">Path: {m.path}</div>
+                          </td>
+                          <td className="py-2.5 px-3 text-center">
+                            <span className={`px-2 py-0.5 rounded-full font-bold text-[10px] ${
+                              m.category === 'DashboardBoard'
+                                ? 'bg-sky-100 text-sky-800'
+                                : m.category === 'Admin'
+                                  ? 'bg-purple-100 text-purple-700'
+                                  : 'bg-blue-100 text-blue-700'
+                            }`}>
+                              {m.category === 'DashboardBoard' ? 'บอร์ดย่อย Dashboard' : m.category}
+                            </span>
+                          </td>
                         <td className="py-2.5 px-3 text-center">
                           <div className="flex items-center justify-center gap-1">
                             <button
@@ -2075,7 +2145,8 @@ export default function UserManagement() {
                         </td>
                       </tr>
                     );
-                  })}
+                    });
+                  })()}
                 </tbody>
               </table>
             </div>
