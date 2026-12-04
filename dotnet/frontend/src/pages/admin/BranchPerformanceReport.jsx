@@ -208,6 +208,7 @@ export default function BranchPerformanceReport() {
                 regions: data?.regions || [],
                 branches: filteredBranches,
                 format: 'xlsx',
+                token,
               })
             }
             disabled={!data || loading}

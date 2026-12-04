@@ -1,10 +1,12 @@
 import { API_BASE_URL, API_ORIGIN } from '../../config/api';
 import { useState, useEffect } from 'react';
 import HistorySnapshotViewer from '../../components/HistorySnapshotViewer';
+import ExportAuditLogs from './ExportAuditLogs';
 
 
 
 export default function AuditLogs() {
+  const [activeTab, setActiveTab] = useState('changes'); // 'changes' | 'exports'
   const [logs, setLogs] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -56,8 +58,35 @@ export default function AuditLogs() {
   };
 
   return (
-    <div>
-      <h2 className="text-2xl font-bold mb-6 text-primary">ประวัติการแก้ไขข้อมูล (Audit Logs)</h2>
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b pb-4">
+        <h2 className="text-2xl font-bold text-primary">ประวัติการใช้งานและการตรวจสอบ (Audit Logs)</h2>
+        <div className="inline-flex rounded-lg bg-gray-100 p-1 border">
+          <button
+            type="button"
+            onClick={() => setActiveTab('changes')}
+            className={`px-4 py-1.5 rounded-md text-sm font-semibold transition cursor-pointer ${
+              activeTab === 'changes' ? 'bg-white text-primary shadow-xs' : 'text-gray-600 hover:text-gray-900'
+            }`}
+          >
+            <i className="fas fa-history mr-1.5"></i>ประวัติการแก้ไขข้อมูล
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('exports')}
+            className={`px-4 py-1.5 rounded-md text-sm font-semibold transition cursor-pointer ${
+              activeTab === 'exports' ? 'bg-white text-amber-700 shadow-xs' : 'text-gray-600 hover:text-gray-900'
+            }`}
+          >
+            <i className="fas fa-shield-alt mr-1.5 text-amber-500"></i>ประวัติการ Export (PDPA)
+          </button>
+        </div>
+      </div>
+
+      {activeTab === 'exports' ? (
+        <ExportAuditLogs embedded />
+      ) : (
+        <>
       
       <div className="mb-4">
         <input 
@@ -134,6 +163,8 @@ export default function AuditLogs() {
             </div>
           </div>
         </div>
+      )}
+        </>
       )}
     </div>
   );

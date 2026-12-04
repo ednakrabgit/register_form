@@ -69,6 +69,70 @@ namespace backend.Controllers
             public bool MainInfoOnly { get; set; }
             public bool CustomColumns { get; set; }
             public bool BulkLms { get; set; }
+            public string? FileFormat { get; set; }
+            public string? PresetName { get; set; }
+            public int? PresetId { get; set; }
+            public List<string>? SelectedColumnKeys { get; set; }
+        }
+
+        private async Task<int?> WriteExportDataAuditAsync(
+            backend.Common.CallerContextInfo caller,
+            ExportRequest request,
+            int rowCount,
+            string? branchScope)
+        {
+            string columnMode = request.BulkLms
+                ? "bulk_lms"
+                : request.MainInfoOnly
+                    ? "main"
+                    : request.CustomColumns
+                        ? "custom"
+                        : "all";
+
+            var courseCount = request.SelectedCourses?.Count ?? 0;
+            var dateCount = request.SelectedCourses?.Sum(c => c.DateIds?.Count ?? 0) ?? 0;
+            var summaryParts = new List<string>();
+            if (!string.IsNullOrWhiteSpace(request.SearchTerm)) summaryParts.Add($"ค้นหา: {request.SearchTerm.Trim()}");
+            if (!string.IsNullOrWhiteSpace(request.IdRanges)) summaryParts.Add($"ช่วง ID: {request.IdRanges.Trim()}");
+            if (request.SelectedNationalIds != null && request.SelectedNationalIds.Count > 0) summaryParts.Add($"ระบุรายบุคคล: {request.SelectedNationalIds.Count} คน");
+            if (courseCount > 0) summaryParts.Add($"หลักสูตร: {courseCount} ({dateCount} รอบ)");
+            if (request.CustomColumns && request.SelectedColumnKeys != null && request.SelectedColumnKeys.Count > 0)
+                summaryParts.Add($"คอลัมน์กำหนดเอง: {request.SelectedColumnKeys.Count} คอลัมน์");
+            if (summaryParts.Count == 0) summaryParts.Add("ส่งออกข้อมูลทั้งหมดตามสิทธิ์");
+
+            var criteria = new
+            {
+                request.SearchTerm,
+                request.IdRanges,
+                request.BranchId,
+                selectedNationalIdsCount = request.SelectedNationalIds?.Count ?? 0,
+                selectedCourses = request.SelectedCourses?.Select(c => new { c.CourseId, dateCount = c.DateIds?.Count ?? 0 }),
+                columnMode,
+                selectedColumnKeys = request.SelectedColumnKeys
+            };
+
+            var log = await ExportTrackingController.RecordExportLogAsync(
+                _context,
+                HttpContext,
+                caller,
+                "export_data",
+                "ส่งออกข้อมูลการลงทะเบียน (Export Data)",
+                string.IsNullOrWhiteSpace(request.FileFormat) ? "xlsx" : request.FileFormat!,
+                null,
+                rowCount,
+                columnMode,
+                criteria,
+                string.Join(" | ", summaryParts),
+                branchScope ?? "ตามเงื่อนไขที่เลือก",
+                rowCount == 0 ? "Empty" : "Success",
+                request.PresetName,
+                request.PresetId);
+
+            if (Response != null)
+            {
+                Response.Headers["X-Export-Audit-Id"] = log.Id.ToString();
+            }
+            return log.Id;
         }
 
         [HttpPost("export")]
@@ -77,6 +141,16 @@ namespace backend.Controllers
             request ??= new ExportRequest { AllColumns = true };
 
             var caller = backend.Common.BranchScopeHelper.GetCallerContext(HttpContext, _context);
+            string branchScopeLabel = caller.IsBranchScoped
+                ? $"สาขาในสังกัด ({caller.AllowedBranchIds.Count} สาขา)"
+                : (request.BranchId.HasValue && request.BranchId.Value > 0 ? $"สาขา ID #{request.BranchId.Value}" : "ทุกสาขา");
+
+            async Task<IActionResult> ReturnEmptyAsync()
+            {
+                await WriteExportDataAuditAsync(caller, request, 0, branchScopeLabel);
+                return Ok(Array.Empty<object>());
+            }
+
             HashSet<string>? candidateNationIds = null;
             if (caller.IsBranchScoped)
             {
@@ -84,7 +158,7 @@ namespace backend.Controllers
                 {
                     if (!caller.AllowedBranchIds.Contains(request.BranchId.Value))
                     {
-                        return Ok(Array.Empty<object>());
+                        return await ReturnEmptyAsync();
                     }
                     candidateNationIds = await backend.Common.BranchScopeHelper.GetAllowedNationIdsAsync(
                         _context, new HashSet<int> { request.BranchId.Value });
@@ -95,7 +169,7 @@ namespace backend.Controllers
                 }
                 if (candidateNationIds.Count == 0)
                 {
-                    return Ok(Array.Empty<object>());
+                    return await ReturnEmptyAsync();
                 }
             }
             else if (request.BranchId.HasValue && request.BranchId.Value > 0)
@@ -104,7 +178,7 @@ namespace backend.Controllers
                     _context, new HashSet<int> { request.BranchId.Value });
                 if (candidateNationIds.Count == 0)
                 {
-                    return Ok(Array.Empty<object>());
+                    return await ReturnEmptyAsync();
                 }
             }
 
@@ -125,7 +199,7 @@ namespace backend.Controllers
                 candidateNationIds = IntersectCandidates(candidateNationIds, selectedSet);
                 if (candidateNationIds.Count == 0)
                 {
-                    return Ok(Array.Empty<object>());
+                    return await ReturnEmptyAsync();
                 }
             }
 
@@ -157,7 +231,7 @@ namespace backend.Controllers
                     candidateNationIds = IntersectCandidates(candidateNationIds, rangeNationIds);
                     if (candidateNationIds.Count == 0)
                     {
-                        return Ok(Array.Empty<object>());
+                        return await ReturnEmptyAsync();
                     }
                 }
             }
@@ -234,7 +308,7 @@ namespace backend.Controllers
                     candidateNationIds = IntersectCandidates(candidateNationIds, courseNationIds);
                     if (candidateNationIds.Count == 0)
                     {
-                        return Ok(Array.Empty<object>());
+                        return await ReturnEmptyAsync();
                     }
                 }
             }
@@ -262,7 +336,7 @@ namespace backend.Controllers
 
             if (personsList.Count == 0)
             {
-                return Ok(Array.Empty<object>());
+                return await ReturnEmptyAsync();
             }
 
             // Determine whether full 55-column payload is needed (skip 6 heavy tables for MainInfoOnly / BulkLms)
@@ -565,6 +639,7 @@ namespace backend.Controllers
                     renewBasics, dates, companies, territories, expertises, titles, renewOtherDict, subjects));
             }
 
+            await WriteExportDataAuditAsync(caller, request, results.Count, branchScopeLabel);
             return Ok(results);
         }
 
@@ -1150,7 +1225,9 @@ namespace backend.Controllers
             [FromQuery] int? branchId = null,
             [FromQuery] int? regionId = null,
             [FromQuery] string? status = "all",
-            [FromQuery] string? courseType = "all")
+            [FromQuery] string? courseType = "all",
+            [FromQuery] string? format = "xlsx",
+            [FromQuery] string? presetName = null)
         {
             var (caller, visibleRegions, visibleBranches, rows) = await BuildBranchPerformanceDataAsync(courseType);
 
@@ -1229,8 +1306,26 @@ namespace backend.Controllers
                 remark = r.Remark
             }).ToList();
 
+            var auditLog = await ExportTrackingController.RecordExportLogAsync(
+                _context,
+                HttpContext,
+                caller,
+                "branch_roster",
+                $"รายชื่อผู้สมัครเฉพาะสาขา ({scopeLabel})",
+                string.IsNullOrWhiteSpace(format) ? "xlsx" : format!,
+                null,
+                exportRows.Count,
+                "branch_roster",
+                new { branchId, regionId, status = stFilter, courseType },
+                $"ขอบเขต: {scopeLabel} | สถานะ: {stFilter} | หลักสูตร: {courseType ?? "all"}",
+                scopeLabel,
+                exportRows.Count == 0 ? "Empty" : "Success",
+                presetName,
+                null);
+
             return Ok(new
             {
+                exportLogId = auditLog.Id,
                 generatedAt = DateTime.UtcNow.AddHours(7).ToString("yyyy-MM-dd HH:mm:ss"),
                 scopeLabel,
                 branchName,

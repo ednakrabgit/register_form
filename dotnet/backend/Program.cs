@@ -100,7 +100,8 @@ builder.Services.AddCors(options =>
         policy.SetIsOriginAllowed(_ => true)
               .AllowAnyHeader()
               .AllowAnyMethod()
-              .AllowCredentials();
+              .AllowCredentials()
+              .WithExposedHeaders("X-Export-Audit-Id");
     });
 });
 
@@ -179,11 +180,58 @@ try
                 "CREATE INDEX IF NOT EXISTS IX_personcourse_CourseId_RenewOtherId ON personcourse (CourseId, RenewOtherId);",
                 "CREATE INDEX IF NOT EXISTS IX_personothersalesarea_OtherId ON personothersalesarea (OtherId);",
                 "CREATE INDEX IF NOT EXISTS IX_personothercompanies_OtherId ON personothercompanies (OtherId);",
-                "CREATE INDEX IF NOT EXISTS IX_personotherspecialty_OtherId ON personotherspecialty (OtherId);"
+                "CREATE INDEX IF NOT EXISTS IX_personotherspecialty_OtherId ON personotherspecialty (OtherId);",
+                @"CREATE TABLE IF NOT EXISTS trn_export_audit_log (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    user_id INTEGER NULL,
+                    exporter_username TEXT NOT NULL,
+                    exporter_role TEXT NULL,
+                    report_source TEXT NOT NULL DEFAULT 'export_data',
+                    report_title TEXT NULL,
+                    file_format TEXT NOT NULL DEFAULT 'xlsx',
+                    file_name TEXT NULL,
+                    row_count INTEGER NOT NULL DEFAULT 0,
+                    column_mode TEXT NULL,
+                    filter_criteria_json TEXT NULL,
+                    filter_summary TEXT NULL,
+                    branch_scope TEXT NULL,
+                    ip_address TEXT NULL,
+                    user_agent TEXT NULL,
+                    status TEXT NOT NULL DEFAULT 'Success',
+                    preset_name TEXT NULL,
+                    exported_at TEXT NOT NULL
+                );",
+                "CREATE INDEX IF NOT EXISTS IX_trn_export_audit_log_exported_at ON trn_export_audit_log (exported_at);",
+                "CREATE INDEX IF NOT EXISTS IX_trn_export_audit_log_username ON trn_export_audit_log (exporter_username);",
+                @"CREATE TABLE IF NOT EXISTS mst_report_presets (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    name TEXT NOT NULL,
+                    description TEXT NULL,
+                    report_source TEXT NOT NULL DEFAULT 'export_data',
+                    owner_user_id INTEGER NULL,
+                    owner_username TEXT NOT NULL,
+                    is_shared INTEGER NOT NULL DEFAULT 0,
+                    config_json TEXT NOT NULL DEFAULT '{}',
+                    use_count INTEGER NOT NULL DEFAULT 0,
+                    last_used_at TEXT NULL,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );",
+                "CREATE INDEX IF NOT EXISTS IX_mst_report_presets_owner ON mst_report_presets (owner_username);"
             };
             foreach (var idxSql in sqliteIndexes)
             {
-                try { context.Database.ExecuteSqlRaw(idxSql); } catch {}
+                try
+                {
+                    using var cmd = context.Database.GetDbConnection().CreateCommand();
+                    if (cmd.Connection!.State != System.Data.ConnectionState.Open) cmd.Connection.Open();
+                    cmd.CommandText = idxSql;
+                    cmd.ExecuteNonQuery();
+                }
+                catch (Exception idxEx)
+                {
+                    Serilog.Log.Warning(idxEx, "SQLite startup DDL skipped: {Message}", idxEx.Message);
+                }
             }
 
             // Ensure new columns on existing SQLite tables (ConsentVersion, Seat Quota & Waitlist)
@@ -254,6 +302,8 @@ try
             "IF OBJECT_ID('mst_renew_basic', 'U') IS NOT NULL AND COL_LENGTH('mst_renew_basic', 'course_short_name') IS NOT NULL BEGIN ALTER TABLE mst_renew_basic DROP COLUMN course_short_name; END",
             "IF OBJECT_ID('mst_course_curriculum', 'U') IS NULL BEGIN CREATE TABLE mst_course_curriculum (id INT IDENTITY(1,1) PRIMARY KEY, course_type NVARCHAR(20) NOT NULL, course_id INT NOT NULL, agent_type NVARCHAR(20) NULL, training_course_code NVARCHAR(100) NULL, announcement_code NVARCHAR(100) NULL, curriculum_code NVARCHAR(100) NULL, course_short_name NVARCHAR(100) NULL, display_order INT DEFAULT 0, status NVARCHAR(20) DEFAULT 'active'); END",
             "IF OBJECT_ID('trn_training_result', 'U') IS NULL BEGIN CREATE TABLE trn_training_result (id INT IDENTITY(1,1) PRIMARY KEY, nation_id NVARCHAR(13) NULL, person_registration_id INT NULL, original_license_no NVARCHAR(50) NULL, training_course_code NVARCHAR(100) NULL, training_course_name NVARCHAR(500) NULL, training_date_display NVARCHAR(100) NULL, training_status NVARCHAR(50) NULL, deduction_privilege NVARCHAR(10) NULL, deduction_doc_status NVARCHAR(50) NULL, progress_percent NVARCHAR(20) NULL, score_percent NVARCHAR(20) NULL, enrollment_url NVARCHAR(1000) NULL, verified_title_th NVARCHAR(100) NULL, verified_first_name_th NVARCHAR(200) NULL, verified_last_name_th NVARCHAR(200) NULL, verified_license_no NVARCHAR(50) NULL, verified_license_issue_date NVARCHAR(50) NULL, verified_license_expiry_date NVARCHAR(50) NULL, verified_applicant_type NVARCHAR(100) NULL, verified_license_type NVARCHAR(200) NULL, verified_insurance_type NVARCHAR(200) NULL, stamp_date DATETIME DEFAULT GETDATE(), import_file_name NVARCHAR(500) NULL, is_data_mismatch NVARCHAR(10) DEFAULT 'N'); END",
+            "IF OBJECT_ID('trn_export_audit_log', 'U') IS NULL BEGIN CREATE TABLE trn_export_audit_log (id INT IDENTITY(1,1) PRIMARY KEY, user_id INT NULL, exporter_username NVARCHAR(150) NOT NULL, exporter_role NVARCHAR(80) NULL, report_source NVARCHAR(80) NOT NULL DEFAULT 'export_data', report_title NVARCHAR(250) NULL, file_format NVARCHAR(30) NOT NULL DEFAULT 'xlsx', file_name NVARCHAR(300) NULL, row_count INT NOT NULL DEFAULT 0, column_mode NVARCHAR(50) NULL, filter_criteria_json NVARCHAR(MAX) NULL, filter_summary NVARCHAR(600) NULL, branch_scope NVARCHAR(250) NULL, ip_address NVARCHAR(100) NULL, user_agent NVARCHAR(250) NULL, status NVARCHAR(30) NOT NULL DEFAULT 'Success', preset_name NVARCHAR(150) NULL, exported_at DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME()); END",
+            "IF OBJECT_ID('mst_report_presets', 'U') IS NULL BEGIN CREATE TABLE mst_report_presets (id INT IDENTITY(1,1) PRIMARY KEY, name NVARCHAR(120) NOT NULL, description NVARCHAR(400) NULL, report_source NVARCHAR(60) NOT NULL DEFAULT 'export_data', owner_user_id INT NULL, owner_username NVARCHAR(150) NOT NULL, is_shared BIT NOT NULL DEFAULT 0, config_json NVARCHAR(MAX) NOT NULL DEFAULT '{}', use_count INT NOT NULL DEFAULT 0, last_used_at DATETIME2 NULL, created_at DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME(), updated_at DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME()); END",
             "DECLARE @tables TABLE (name VARCHAR(100)); INSERT INTO @tables VALUES ('mst_titles'), ('mst_gender'), ('mst_blood'), ('mst_religion'), ('mst_territories'), ('mst_expertises'), ('mst_companies'), ('mst_renew_pillars'), ('mst_renew_basic'), ('mst_renew_other'), ('mst_renew_dates'), ('mst_renew_course'), ('mst_provinces'), ('mst_districts'), ('mst_sub_districts'), ('mst_agent_regions'), ('mst_agent_branches'); DECLARE @tbl VARCHAR(100); DECLARE tbl_cursor CURSOR FOR SELECT name FROM @tables; OPEN tbl_cursor; FETCH NEXT FROM tbl_cursor INTO @tbl; WHILE @@FETCH_STATUS = 0 BEGIN IF OBJECT_ID(@tbl, 'U') IS NOT NULL BEGIN IF COL_LENGTH(@tbl, 'is_active_backend') IS NULL EXEC('ALTER TABLE ' + @tbl + ' ADD is_active_backend BIT NOT NULL DEFAULT 1;'); IF COL_LENGTH(@tbl, 'is_active_frontend') IS NULL EXEC('ALTER TABLE ' + @tbl + ' ADD is_active_frontend BIT NOT NULL DEFAULT 1;'); IF COL_LENGTH(@tbl, 'start_active_datetime') IS NULL EXEC('ALTER TABLE ' + @tbl + ' ADD start_active_datetime DATETIME NULL;'); IF COL_LENGTH(@tbl, 'end_active_datetime') IS NULL EXEC('ALTER TABLE ' + @tbl + ' ADD end_active_datetime DATETIME NULL;'); END; FETCH NEXT FROM tbl_cursor INTO @tbl; END; CLOSE tbl_cursor; DEALLOCATE tbl_cursor;"
         };
 
@@ -261,7 +311,10 @@ try
         {
             try
             {
-                context.Database.ExecuteSqlRaw(sql);
+                using var cmd = context.Database.GetDbConnection().CreateCommand();
+                if (cmd.Connection!.State != System.Data.ConnectionState.Open) cmd.Connection.Open();
+                cmd.CommandText = sql;
+                cmd.ExecuteNonQuery();
             }
             catch (Exception ex)
             {

@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import jsQR from 'jsqr';
 import { API_BASE_URL } from '../../config/api';
+import { recordExportAudit } from '../../utils/exportTrackingApi';
 import BranchContactCard, { formatBranchAddress } from '../../components/BranchContactCard';
 import RegistrationConfirmationModal from '../../components/RegistrationConfirmationModal';
 
@@ -524,11 +525,23 @@ export default function AttendanceSheet() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `Attendance_${(sheet.sessionKey || 'sheet').replace(/[:/]/g, '_')}.csv`;
+    const downloadName = `Attendance_${(sheet.sessionKey || 'sheet').replace(/[:/]/g, '_')}.csv`;
+    a.download = downloadName;
     document.body.appendChild(a);
     a.click();
     a.remove();
     URL.revokeObjectURL(url);
+    void recordExportAudit({
+      reportSource: 'attendance_csv',
+      reportTitle: `ใบลงชื่อเข้าอบรม: ${sheet.sessionLabel || sheet.sessionKey || 'ทั้งหมด'}`,
+      fileFormat: 'csv',
+      fileName: downloadName,
+      rowCount: filteredItems.length,
+      columnMode: 'attendance',
+      filterCriteria: { sessionKey: sheet.sessionKey, branchId: sheet.branchId || null },
+      filterSummary: `รอบ: ${sheet.sessionLabel || sheet.sessionKey || '-'}`,
+      branchScope: sheet.branchName || 'ทุกสาขา',
+    });
   };
 
   return (

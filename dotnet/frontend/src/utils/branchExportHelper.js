@@ -1,5 +1,6 @@
 import * as XLSX from 'xlsx';
 import { API_BASE_URL } from '../config/api';
+import { finalizeExportAudit, recordExportAudit } from './exportTrackingApi';
 
 const EXPORT_TIMEOUT_MS = 45000;
 
@@ -72,6 +73,7 @@ export async function exportBranchRoster({
   if (regionId !== null && regionId !== undefined && regionId !== '') params.set('regionId', String(regionId));
   if (status) params.set('status', status);
   if (courseType) params.set('courseType', courseType);
+  if (format) params.set('format', format);
 
   const controller = new AbortController();
   let timedOut = false;
@@ -131,6 +133,7 @@ export async function exportBranchRoster({
       const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
       const filename = `${baseName}.csv`;
       triggerBlobDownload(blob, filename);
+      void finalizeExportAudit(payload.exportLogId, { fileName: filename, fileFormat: 'csv', rowCount: rows.length, status: 'Success' }, token);
       return { total: rows.length, scopeLabel: payload.scopeLabel, filename };
     }
 
@@ -152,6 +155,7 @@ export async function exportBranchRoster({
     const blob = new Blob([wbOut], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
     const filename = `${baseName}.xlsx`;
     triggerBlobDownload(blob, filename);
+    void finalizeExportAudit(payload.exportLogId, { fileName: filename, fileFormat: 'xlsx', rowCount: rows.length, status: 'Success' }, token);
     return { total: rows.length, scopeLabel: payload.scopeLabel, filename };
   } catch (err) {
     if (err.name === 'AbortError') {
@@ -167,7 +171,7 @@ export async function exportBranchRoster({
   }
 }
 
-export function exportComparisonSummary({ regions = [], branches = [], format = 'xlsx' }) {
+export function exportComparisonSummary({ regions = [], branches = [], format = 'xlsx', token = null }) {
   const dateStamp = new Date().toISOString().slice(0, 10);
   const cols = [
     { key: 'regionName', label: 'ภาค' },
@@ -193,6 +197,17 @@ export function exportComparisonSummary({ regions = [], branches = [], format = 
     const blob = new Blob(['\uFEFF' + [headerLine, ...lines].join('\r\n')], { type: 'text/csv;charset=utf-8;' });
     const filename = `สรุปเปรียบเทียบรายสาขา_${dateStamp}.csv`;
     triggerBlobDownload(blob, filename);
+    void recordExportAudit({
+      token,
+      reportSource: 'branch_summary',
+      reportTitle: 'สรุปเปรียบเทียบรายภาคและสาขา',
+      fileFormat: 'csv',
+      fileName: filename,
+      rowCount: branches.length,
+      columnMode: 'summary',
+      filterSummary: `${regions.length} ภาค / ${branches.length} สาขา`,
+      branchScope: `${branches.length} สาขา`,
+    });
     return filename;
   }
 
@@ -232,5 +247,16 @@ export function exportComparisonSummary({ regions = [], branches = [], format = 
   const blob = new Blob([wbOut], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
   const filename = `สรุปเปรียบเทียบรายภาคและสาขา_${dateStamp}.xlsx`;
   triggerBlobDownload(blob, filename);
+  void recordExportAudit({
+    token,
+    reportSource: 'branch_summary',
+    reportTitle: 'สรุปเปรียบเทียบรายภาคและสาขา',
+    fileFormat: 'xlsx',
+    fileName: filename,
+    rowCount: branches.length,
+    columnMode: 'summary',
+    filterSummary: `${regions.length} ภาค / ${branches.length} สาขา`,
+    branchScope: `${branches.length} สาขา`,
+  });
   return filename;
 }

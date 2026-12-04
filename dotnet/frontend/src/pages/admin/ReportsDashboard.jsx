@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { BarChart3, FileSpreadsheet, Download, Building2, Loader2, CheckCircle2, AlertCircle, X } from 'lucide-react';
+import { BarChart3, FileSpreadsheet, Download, Building2, Loader2, CheckCircle2, AlertCircle, X, ShieldCheck } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { exportBranchRoster } from '../../utils/branchExportHelper';
 
@@ -147,6 +147,26 @@ export default function ReportsDashboard() {
           <p className="text-gray-500 text-xs mb-6 flex-1">ดูรายการผู้สมัครอบรมทั้งหมดที่มีการระบุหมายเหตุเพิ่มเติม (Remark) พร้อมดูรายละเอียด</p>
           <Link to="/admin/reports/remarks" className="px-6 py-2 border border-primary text-primary rounded hover:bg-primary hover:text-white transition-colors text-sm w-full">
             เข้าสู่หน้ารายงาน
+          </Link>
+        </div>
+
+        {/* Card 4: Export Audit Log & Presets */}
+        <div className="bg-white rounded-lg shadow-sm border border-amber-200 p-8 flex flex-col items-center text-center transition-shadow hover:shadow-md h-full relative overflow-hidden">
+          <span className="absolute top-3 right-3 px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[11px] font-bold">
+            PDPA Audit
+          </span>
+          <div className="w-14 h-14 rounded-2xl bg-amber-50 text-amber-600 flex items-center justify-center mb-4">
+            <ShieldCheck className="w-8 h-8" />
+          </div>
+          <h4 className="text-xl font-bold text-gray-800 mb-2">ประวัติการส่งออกข้อมูล (Export Audit)</h4>
+          <p className="text-gray-500 text-xs mb-6 flex-1">
+            ตรวจสอบประวัติผู้ Export ข้อมูล วันเวลา เงื่อนไข รูปแบบไฟล์ และจำนวนรายการ เพื่อความโปร่งใสตาม PDPA
+          </p>
+          <Link
+            to="/admin/reports/export-logs"
+            className="px-6 py-2 border border-amber-500 text-amber-700 rounded hover:bg-amber-500 hover:text-white transition-colors text-sm font-semibold w-full"
+          >
+            ดูประวัติการส่งออก
           </Link>
         </div>
       </div>

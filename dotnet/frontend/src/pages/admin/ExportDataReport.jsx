@@ -4,6 +4,13 @@ import { Link } from 'react-router-dom';
 import * as XLSX from 'xlsx';
 import JSZip from 'jszip';
 import { saveAs } from 'file-saver';
+import {
+  EXPORT_COLUMN_GROUPS,
+  ALL_CUSTOM_COLUMN_MAP,
+  DEFAULT_CUSTOM_COLUMNS,
+  finalizeExportAudit,
+  getExportAuthHeaders,
+} from '../../utils/exportTrackingApi';
 
 const EXPORT_TIMEOUT_MS = 45000; // 45 seconds timeout threshold
 
@@ -21,6 +28,18 @@ export default function ExportDataReport() {
   const [selectedCourses, setSelectedCourses] = useState({});
 
   const [exportType, setExportType] = useState('all');
+  const [customColumns, setCustomColumns] = useState(DEFAULT_CUSTOM_COLUMNS);
+
+  // Saved Report Presets state
+  const [presets, setPresets] = useState([]);
+  const [presetPermissions, setPresetPermissions] = useState({ canCreate: true, canShare: false });
+  const [activePresetId, setActivePresetId] = useState('');
+  const [activePresetName, setActivePresetName] = useState('');
+  const [presetModalOpen, setPresetModalOpen] = useState(false);
+  const [presetForm, setPresetForm] = useState({ id: null, name: '', description: '', isShared: false });
+  const [presetSaving, setPresetSaving] = useState(false);
+  const [presetNotice, setPresetNotice] = useState(null);
+
   const [loading, setLoading] = useState(false);
   const [exportingFormat, setExportingFormat] = useState(null);
   const [exportStage, setExportStage] = useState('');
@@ -167,6 +186,155 @@ export default function ExportDataReport() {
       })
       .catch(err => console.error('Failed to fetch courses:', err));
   }, []);
+
+  const fetchPresets = async () => {
+    try {
+      const res = await fetch(`${API_BASE_URL}/export-tracking/presets?source=export_data`, {
+        headers: getExportAuthHeaders(),
+      });
+      if (!res.ok) return;
+      const data = await res.json();
+      setPresets(Array.isArray(data.items) ? data.items : []);
+      setPresetPermissions({ canCreate: Boolean(data.canCreate), canShare: Boolean(data.canShare) });
+    } catch {
+      // Ignore preset load failure silently
+    }
+  };
+
+  useEffect(() => {
+    void fetchPresets();
+  }, []);
+
+  const buildCurrentConfig = () => ({
+    searchTerm,
+    idRanges,
+    courseTypeFilter,
+    selectedCourses,
+    exportType,
+    customColumns,
+  });
+
+  const applyPreset = async (preset) => {
+    if (!preset) return;
+    try {
+      const cfg = typeof preset.configJson === 'string' ? JSON.parse(preset.configJson) : (preset.configJson || {});
+      setSearchTerm(cfg.searchTerm || '');
+      setIdRanges(cfg.idRanges || '');
+      setCourseTypeFilter(cfg.courseTypeFilter || 'ทั้งหมด');
+      const nextSelectedCourses = cfg.selectedCourses && typeof cfg.selectedCourses === 'object' ? cfg.selectedCourses : {};
+      setSelectedCourses(nextSelectedCourses);
+      setExportType(cfg.exportType || 'all');
+      if (Array.isArray(cfg.customColumns) && cfg.customColumns.length > 0) {
+        setCustomColumns(cfg.customColumns);
+      }
+
+      // Auto-expand years/courses matching loaded preset selections
+      const selectedCourseIds = new Set(Object.keys(nextSelectedCourses).map(k => String(k)));
+      if (selectedCourseIds.size > 0 && yearGroups.length > 0) {
+        const nextYears = {};
+        const nextCoursesExp = {};
+        yearGroups.forEach(yg => {
+          yg.courses.forEach(c => {
+            if (selectedCourseIds.has(String(c.courseId))) {
+              nextYears[yg.year] = true;
+              nextCoursesExp[`${yg.year}__${c.courseId}`] = true;
+            }
+          });
+        });
+        if (Object.keys(nextYears).length > 0) setExpandedYears(prev => ({ ...prev, ...nextYears }));
+        if (Object.keys(nextCoursesExp).length > 0) setExpandedCourses(prev => ({ ...prev, ...nextCoursesExp }));
+      }
+
+      setActivePresetId(String(preset.id));
+      setActivePresetName(preset.name);
+      setPresetNotice({ type: 'success', text: `โหลดชุดตัวกรอง "${preset.name}" แล้ว` });
+
+      await fetch(`${API_BASE_URL}/export-tracking/presets/${preset.id}/use`, {
+        method: 'POST',
+        headers: getExportAuthHeaders(),
+      }).catch(() => {});
+      void fetchPresets();
+    } catch {
+      setPresetNotice({ type: 'error', text: 'ไม่สามารถอ่านค่าชุดตัวกรอง (Preset) นี้ได้' });
+    }
+  };
+
+  const openSavePresetModal = (editingPreset = null) => {
+    if (editingPreset) {
+      setPresetForm({
+        id: editingPreset.id,
+        name: editingPreset.name || '',
+        description: editingPreset.description || '',
+        isShared: Boolean(editingPreset.isShared),
+      });
+    } else {
+      setPresetForm({ id: null, name: '', description: '', isShared: false });
+    }
+    setPresetModalOpen(true);
+  };
+
+  const handleSavePreset = async (e) => {
+    e.preventDefault();
+    if (!presetForm.name.trim()) return;
+    setPresetSaving(true);
+    try {
+      const isEdit = Boolean(presetForm.id);
+      const url = isEdit
+        ? `${API_BASE_URL}/export-tracking/presets/${presetForm.id}`
+        : `${API_BASE_URL}/export-tracking/presets`;
+      const res = await fetch(url, {
+        method: isEdit ? 'PUT' : 'POST',
+        headers: getExportAuthHeaders(null, true),
+        body: JSON.stringify({
+          name: presetForm.name.trim(),
+          description: presetForm.description.trim() || null,
+          reportSource: 'export_data',
+          isShared: presetForm.isShared,
+          config: buildCurrentConfig(),
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.message || 'บันทึก Preset ไม่สำเร็จ');
+
+      setPresetModalOpen(false);
+      setActivePresetId(String(json.id));
+      setActivePresetName(json.name || presetForm.name.trim());
+      setPresetNotice({ type: 'success', text: isEdit ? 'อัปเดตชุดตัวกรองเรียบร้อยแล้ว' : 'บันทึกชุดตัวกรองเรียบร้อยแล้ว' });
+      await fetchPresets();
+    } catch (err) {
+      setPresetNotice({ type: 'error', text: err.message });
+    } finally {
+      setPresetSaving(false);
+    }
+  };
+
+  const handleDeletePreset = async (presetId, name) => {
+    if (!window.confirm(`ต้องการลบชุดตัวกรอง "${name}" ใช่หรือไม่?`)) return;
+    try {
+      const res = await fetch(`${API_BASE_URL}/export-tracking/presets/${presetId}`, {
+        method: 'DELETE',
+        headers: getExportAuthHeaders(),
+      });
+      if (!res.ok) {
+        const j = await res.json().catch(() => ({}));
+        throw new Error(j.message || 'ลบไม่สำเร็จ');
+      }
+      if (String(activePresetId) === String(presetId)) {
+        setActivePresetId('');
+        setActivePresetName('');
+      }
+      setPresetNotice({ type: 'success', text: `ลบชุดตัวกรอง "${name}" แล้ว` });
+      await fetchPresets();
+    } catch (err) {
+      setPresetNotice({ type: 'error', text: err.message });
+    }
+  };
+
+  const toggleCustomColumn = (key) => {
+    setCustomColumns(prev =>
+      prev.includes(key) ? prev.filter(k => k !== key) : [...prev, key]
+    );
+  };
 
   const handleYearCheck = (yearCourses, checked) => {
     setSelectedCourses(prev => {
@@ -329,6 +497,18 @@ export default function ExportDataReport() {
       }));
     }
 
+    if (exportType === 'custom') {
+      const cols = customColumns.length > 0 ? customColumns : DEFAULT_CUSTOM_COLUMNS;
+      return data.map(r => {
+        const rowObj = {};
+        cols.forEach(colKey => {
+          const header = ALL_CUSTOM_COLUMN_MAP[colKey] || colKey;
+          rowObj[header] = r[colKey] ?? '';
+        });
+        return rowObj;
+      });
+    }
+
     return data;
   };
 
@@ -436,6 +616,8 @@ export default function ExportDataReport() {
       controller.abort();
     }, EXPORT_TIMEOUT_MS);
 
+    let auditLogId = null;
+
     try {
       const payload = {
         searchTerm: searchTerm || null,
@@ -448,7 +630,11 @@ export default function ExportDataReport() {
         allColumns: exportType === 'all',
         mainInfoOnly: exportType === 'main',
         customColumns: exportType === 'custom',
-        bulkLms: exportType === 'bulk_lms'
+        bulkLms: exportType === 'bulk_lms',
+        fileFormat: format,
+        presetId: activePresetId ? Number.parseInt(activePresetId, 10) : null,
+        presetName: activePresetName || null,
+        selectedColumnKeys: exportType === 'custom' ? customColumns : null
       };
 
       const authToken = localStorage.getItem('authToken') || localStorage.getItem('admin_token');
@@ -461,6 +647,9 @@ export default function ExportDataReport() {
         body: JSON.stringify(payload),
         signal: controller.signal
       });
+
+      const rawAuditHeader = res.headers.get('X-Export-Audit-Id');
+      if (rawAuditHeader) auditLogId = Number.parseInt(rawAuditHeader, 10) || null;
 
       if (res.status === 408 || res.status === 504) {
         const timeoutErr = new Error('หมดเวลาการเชื่อมต่อกับเซิร์ฟเวอร์ (Gateway Timeout)');
@@ -532,6 +721,13 @@ export default function ExportDataReport() {
           const blob = new Blob([excelBuffer], { type: mimeType });
           saveAs(blob, fileName);
         }
+        void finalizeExportAudit(auditLogId, {
+          fileName,
+          fileFormat: format,
+          rowCount: rawData.length,
+          status: 'Success',
+          presetName: activePresetName || null,
+        });
       } else {
         const zip = new JSZip();
         keys.forEach(cType => {
@@ -555,8 +751,16 @@ export default function ExportDataReport() {
           }
         });
 
+        const zipFileName = `ExportData_${dateStr}.zip`;
         const zipContent = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE', compressionOptions: { level: 3 } });
-        saveAs(zipContent, `ExportData_${dateStr}.zip`);
+        saveAs(zipContent, zipFileName);
+        void finalizeExportAudit(auditLogId, {
+          fileName: zipFileName,
+          fileFormat: `zip_${format}`,
+          rowCount: rawData.length,
+          status: 'Success',
+          presetName: activePresetName || null,
+        });
       }
 
       const elapsedSec = ((performance.now() - t0) / 1000).toFixed(2);
@@ -569,17 +773,20 @@ export default function ExportDataReport() {
       console.error('Export failed:', err);
       const isAbort = err?.name === 'AbortError';
       if (isAbort && abortReasonRef.current === 'user') {
+        void finalizeExportAudit(auditLogId, { status: 'Cancelled' });
         setExportStatus({
           type: 'warning',
           message: 'ยกเลิกการส่งออกข้อมูลแล้ว'
         });
       } else if ((isAbort && abortReasonRef.current === 'timeout') || err?.isTimeout) {
+        void finalizeExportAudit(auditLogId, { status: 'Failed' });
         const timeoutSecs = Math.round(EXPORT_TIMEOUT_MS / 1000);
         setExportStatus({
           type: 'timeout',
           message: `หมดเวลาการเชื่อมต่อ (Timeout เกิน ${timeoutSecs} วินาที) — เซิร์ฟเวอร์ใช้เวลาประมวลผลนานเกินกำหนด กรุณาลองเลือกกรองรอบหลักสูตรให้น้อยลง หรือลองกดส่งออกใหม่อีกครั้ง`
         });
       } else {
+        void finalizeExportAudit(auditLogId, { status: 'Failed' });
         setExportStatus({
           type: 'error',
           message: `เกิดข้อผิดพลาดในการ Export Data: ${err?.message || 'ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้ กรุณาลองใหม่อีกครั้ง'}`
@@ -601,17 +808,110 @@ export default function ExportDataReport() {
 
   return (
     <div className="max-w-4xl mx-auto p-6 bg-white rounded shadow border border-gray-200">
-      <div className="flex justify-between items-center mb-6">
+      <div className="flex flex-wrap justify-between items-center gap-3 mb-6">
         <Link to="/admin/reports" className="px-4 py-2 border rounded text-gray-600 hover:bg-gray-100 text-sm">
           <i className="fas fa-arrow-left mr-2"></i> กลับหน้ารายงาน
         </Link>
+        <Link
+          to="/admin/reports/export-logs"
+          className="px-4 py-2 bg-slate-800 text-white rounded hover:bg-slate-900 text-sm font-medium inline-flex items-center gap-2 transition-colors"
+        >
+          <i className="fas fa-shield-alt text-amber-300"></i>
+          ประวัติการส่งออก (PDPA Export Audit Log)
+        </Link>
       </div>
 
-      <div className="text-center mb-8">
+      <div className="text-center mb-6">
         <h2 className="text-2xl font-bold text-primary mb-2">ระบบส่งออกข้อมูล (Export Data)</h2>
         <p className="text-sm text-gray-500">
-          กรุณาเลือกรูปแบบที่ต้องการเพื่อดาวน์โหลดข้อมูลการลงทะเบียนล่าสุด ระบบจะทำการรวบรวมข้อมูลจากฐานข้อมูลให้โดยอัตโนมัติ
+          กรุณาเลือกรูปแบบที่ต้องการเพื่อดาวน์โหลดข้อมูลการลงทะเบียนล่าสุด ระบบจะบันทึกประวัติการส่งออกตามนโยบาย PDPA อัตโนมัติ
         </p>
+      </div>
+
+      {/* Saved Report Presets Panel */}
+      <div className="bg-amber-50/70 p-4 rounded-xl border border-amber-200 mb-6">
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <div className="flex items-center gap-2">
+            <i className="fas fa-bookmark text-amber-600"></i>
+            <h3 className="text-sm font-bold text-amber-950">ชุดตัวกรองและคอลัมน์ที่บันทึกไว้ (Saved Report Presets)</h3>
+            {activePresetName && (
+              <span className="text-xs px-2 py-0.5 rounded-full bg-amber-600 text-white font-semibold">
+                กำลังใช้: {activePresetName}
+              </span>
+            )}
+          </div>
+          {presetPermissions.canCreate && (
+            <div className="flex items-center gap-2">
+              {activePresetId && presets.find(p => String(p.id) === String(activePresetId))?.canEdit && (
+                <button
+                  type="button"
+                  onClick={() => openSavePresetModal(presets.find(p => String(p.id) === String(activePresetId)))}
+                  className="px-3 py-1.5 rounded-lg bg-white border border-amber-400 text-amber-800 hover:bg-amber-100 text-xs font-semibold cursor-pointer"
+                >
+                  <i className="fas fa-edit mr-1"></i> อัปเดต Preset นี้
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => openSavePresetModal(null)}
+                className="px-3 py-1.5 rounded-lg bg-amber-600 text-white hover:bg-amber-700 text-xs font-semibold cursor-pointer"
+              >
+                <i className="fas fa-plus mr-1"></i> บันทึกเงื่อนไขปัจจุบันเป็น Preset
+              </button>
+            </div>
+          )}
+        </div>
+
+        {presetNotice && (
+          <div className={`mb-2 px-3 py-1.5 rounded text-xs font-medium ${presetNotice.type === 'success' ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'}`}>
+            {presetNotice.text}
+          </div>
+        )}
+
+        {presets.length === 0 ? (
+          <p className="text-xs text-amber-800/80">
+            ยังไม่มีชุดตัวกรองที่บันทึกไว้ — เลือกหลักสูตรและคอลัมน์ด้านล่าง แล้วกด &quot;บันทึกเงื่อนไขปัจจุบันเป็น Preset&quot; เพื่อเรียกใช้ซ้ำได้ในคลิกเดียว
+          </p>
+        ) : (
+          <div className="flex flex-wrap gap-2">
+            {presets.map(p => {
+              const isSelected = String(activePresetId) === String(p.id);
+              return (
+                <div
+                  key={p.id}
+                  className={`inline-flex items-center rounded-lg border text-xs transition ${
+                    isSelected
+                      ? 'bg-amber-600 text-white border-amber-700 shadow-xs'
+                      : 'bg-white text-gray-800 border-amber-200 hover:border-amber-400'
+                  }`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => void applyPreset(p)}
+                    className="px-3 py-1.5 font-semibold flex items-center gap-1.5 cursor-pointer"
+                    title={p.description || `เจ้าของ: ${p.ownerUsername} • ใช้แล้ว ${p.useCount} ครั้ง`}
+                  >
+                    <i className={`fas ${p.isShared ? 'fa-users' : 'fa-user'} text-[10px] opacity-80`}></i>
+                    <span>{p.name}</span>
+                    <span className={`text-[10px] px-1.5 py-0.2 rounded-full ${isSelected ? 'bg-white/20 text-white' : 'bg-gray-100 text-gray-500'}`}>
+                      {p.useCount}
+                    </span>
+                  </button>
+                  {p.canEdit && (
+                    <button
+                      type="button"
+                      onClick={() => void handleDeletePreset(p.id, p.name)}
+                      className={`pr-2.5 pl-1 py-1.5 opacity-70 hover:opacity-100 cursor-pointer ${isSelected ? 'text-white' : 'text-rose-600'}`}
+                      title="ลบ Preset"
+                    >
+                      <i className="fas fa-times"></i>
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       <div className="bg-blue-50/50 p-6 rounded-lg border border-blue-100 mb-8">
@@ -883,7 +1183,100 @@ export default function ExportDataReport() {
               Template LMS (Add Users)
             </span>
           </label>
+          <label className="flex items-center">
+            <input
+              type="radio"
+              name="exportType"
+              value="custom"
+              checked={exportType === 'custom'}
+              onChange={() => setExportType('custom')}
+              className="w-4 h-4 mr-3 accent-primary"
+            />
+            <span className="text-sm text-gray-700 font-medium">
+              กำหนดคอลัมน์เอง (Custom Columns — เลือกแล้ว {customColumns.length} คอลัมน์)
+            </span>
+          </label>
         </div>
+
+        {/* Custom Column Picker */}
+        {exportType === 'custom' && (
+          <div className="mb-6 bg-white border border-blue-200 rounded-xl p-4 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-gray-100">
+              <div className="text-sm font-bold text-blue-900">
+                <i className="fas fa-columns mr-2 text-blue-600"></i>
+                เลือกคอลัมน์ที่ต้องการส่งออก ({customColumns.length} / {Object.keys(ALL_CUSTOM_COLUMN_MAP).length} คอลัมน์)
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => setCustomColumns(Object.keys(ALL_CUSTOM_COLUMN_MAP))}
+                  className="px-2.5 py-1 text-xs rounded bg-blue-50 text-blue-700 hover:bg-blue-100 cursor-pointer"
+                >
+                  เลือกทั้งหมด
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCustomColumns(DEFAULT_CUSTOM_COLUMNS)}
+                  className="px-2.5 py-1 text-xs rounded bg-gray-100 text-gray-700 hover:bg-gray-200 cursor-pointer"
+                >
+                  ค่าเริ่มต้น (13 คอลัมน์)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCustomColumns(['nationalId', 'title', 'firstName', 'lastName', 'phone', 'email'])}
+                  className="px-2.5 py-1 text-xs rounded bg-amber-50 text-amber-800 hover:bg-amber-100 cursor-pointer"
+                >
+                  เฉพาะข้อมูลติดต่อ (6 คอลัมน์)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCustomColumns([])}
+                  className="px-2.5 py-1 text-xs rounded bg-rose-50 text-rose-700 hover:bg-rose-100 cursor-pointer"
+                >
+                  ล้างทั้งหมด
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {EXPORT_COLUMN_GROUPS.map(group => (
+                <div key={group.groupId} className="border border-gray-200 rounded-lg p-3 bg-gray-50/40">
+                  <div className="flex items-center justify-between mb-2">
+                    <span className="text-xs font-bold text-gray-800">{group.groupLabel}</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const groupKeys = group.columns.map(c => c.key);
+                        const allInGroup = groupKeys.every(k => customColumns.includes(k));
+                        setCustomColumns(prev =>
+                          allInGroup
+                            ? prev.filter(k => !groupKeys.includes(k))
+                            : Array.from(new Set([...prev, ...groupKeys]))
+                        );
+                      }}
+                      className="text-[11px] text-primary hover:underline cursor-pointer"
+                    >
+                      สลับทั้งหมวด
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                    {group.columns.map(col => (
+                      <label key={col.key} className="flex items-center gap-1.5 text-xs text-gray-700 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={customColumns.includes(col.key)}
+                          onChange={() => toggleCustomColumn(col.key)}
+                          className="w-3.5 h-3.5 accent-primary"
+                        />
+                        <span className="truncate" title={`${col.label} (${col.key})`}>{col.label}</span>
+                      </label>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
 
         {/* Live Working Status Banner */}
         {loading && (
@@ -989,6 +1382,84 @@ export default function ExportDataReport() {
           </button>
         </div>
       </div>
+
+      {/* Save/Update Preset Modal */}
+      {presetModalOpen && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <form
+            onSubmit={handleSavePreset}
+            className="bg-white rounded-xl shadow-xl w-full max-w-md p-6 space-y-4 border border-gray-200"
+          >
+            <div className="flex items-center justify-between border-b pb-3">
+              <h3 className="text-lg font-bold text-gray-900">
+                <i className="fas fa-bookmark text-amber-500 mr-2"></i>
+                {presetForm.id ? 'อัปเดตชุดตัวกรอง (Preset)' : 'บันทึกชุดตัวกรองใหม่ (Save Preset)'}
+              </h3>
+              <button type="button" onClick={() => setPresetModalOpen(false)} className="text-gray-400 hover:text-gray-700 cursor-pointer">
+                <i className="fas fa-times"></i>
+              </button>
+            </div>
+
+            <div>
+              <label className="block text-sm font-semibold text-gray-700 mb-1">ชื่อ Preset *</label>
+              <input
+                type="text"
+                required
+                maxLength={120}
+                placeholder="เช่น รายงาน LMS นายหน้ารายสัปดาห์"
+                value={presetForm.name}
+                onChange={e => setPresetForm(prev => ({ ...prev, name: e.target.value }))}
+                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-primary focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="block text-sm font-semibold text-gray-700 mb-1">คำอธิบายเพิ่มเติม</label>
+              <textarea
+                rows={2}
+                maxLength={400}
+                placeholder="ระบุวัตถุประสงค์หรือรอบการส่งออก (ไม่บังคับ)"
+                value={presetForm.description}
+                onChange={e => setPresetForm(prev => ({ ...prev, description: e.target.value }))}
+                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-primary focus:outline-none"
+              />
+            </div>
+
+            <div className="bg-slate-50 rounded-lg p-3 text-xs text-slate-600 space-y-1 border border-slate-200">
+              <div><strong>สิ่งที่จะถูกบันทึก:</strong> ตัวกรองค้นหา/ช่วง ID, ประเภทผู้สมัคร, หลักสูตรที่เลือก ({Object.keys(selectedCourses).length} หลักสูตร), รูปแบบคอลัมน์ (<code>{exportType}</code>{exportType === 'custom' ? ` — ${customColumns.length} คอลัมน์` : ''})</div>
+            </div>
+
+            {presetPermissions.canShare && (
+              <label className="flex items-center gap-2 text-sm text-gray-700 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={presetForm.isShared}
+                  onChange={e => setPresetForm(prev => ({ ...prev, isShared: e.target.checked }))}
+                  className="w-4 h-4 accent-primary"
+                />
+                <span>แชร์ให้ผู้ดูแลระบบ (Admin/สาขา) ท่านอื่นใช้งานร่วมกันได้</span>
+              </label>
+            )}
+
+            <div className="flex justify-end gap-2 pt-2 border-t">
+              <button
+                type="button"
+                onClick={() => setPresetModalOpen(false)}
+                className="px-4 py-2 rounded-lg border border-gray-300 text-gray-700 text-sm hover:bg-gray-50 cursor-pointer"
+              >
+                ยกเลิก
+              </button>
+              <button
+                type="submit"
+                disabled={presetSaving}
+                className="px-4 py-2 rounded-lg bg-amber-600 text-white text-sm font-semibold hover:bg-amber-700 disabled:opacity-50 cursor-pointer"
+              >
+                {presetSaving ? 'กำลังบันทึก...' : 'บันทึก Preset'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 }
