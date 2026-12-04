@@ -167,77 +167,78 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "gcloud compute scp upload failed!" }
 
     $skipBackupFlag = if ($SkipBackup) { "1" } else { "0" }
-    $remoteBash = @"
+    $remoteBash = @'
 #!/usr/bin/env bash
 set -euo pipefail
 
-DEPLOY_TAR="${remoteTar}"
-SKIP_BACKUP="${skipBackupFlag}"
+DEPLOY_TAR="__REMOTE_TAR__"
+SKIP_BACKUP="__SKIP_BACKUP__"
 APP_ROOT="/opt/register_form/dotnet"
-ROLLBACK_DIR="/tmp/viriyah_rollback_${timestamp}"
+ROLLBACK_DIR="/tmp/viriyah_rollback___TIMESTAMP__"
 
 echo "[VM] 1. Pre-deploy SQLite backup..."
-if [ "\$SKIP_BACKUP" = "0" ] && [ -x /home/ednak/backup_sqlite.sh ]; then
+if [ "$SKIP_BACKUP" = "0" ] && [ -x /home/ednak/backup_sqlite.sh ]; then
     /home/ednak/backup_sqlite.sh || echo "[VM][WARN] Backup script returned non-zero; continuing with local snapshot."
 else
-    echo "[VM] Skipping backup_sqlite.sh (SkipBackup=\$SKIP_BACKUP)"
+    echo "[VM] Skipping backup_sqlite.sh (SkipBackup=$SKIP_BACKUP)"
 fi
 
-echo "[VM] 2. Creating rollback snapshot at \$ROLLBACK_DIR..."
-mkdir -p "\$ROLLBACK_DIR"
-[ -d "\$APP_ROOT/backend/out_linux" ] && sudo cp -a "\$APP_ROOT/backend/out_linux" "\$ROLLBACK_DIR/out_linux"
-[ -d "\$APP_ROOT/frontend/dist" ] && sudo cp -a "\$APP_ROOT/frontend/dist" "\$ROLLBACK_DIR/dist"
+echo "[VM] 2. Creating rollback snapshot at $ROLLBACK_DIR..."
+mkdir -p "$ROLLBACK_DIR"
+[ -d "$APP_ROOT/backend/out_linux" ] && sudo cp -a "$APP_ROOT/backend/out_linux" "$ROLLBACK_DIR/out_linux"
+[ -d "$APP_ROOT/frontend/dist" ] && sudo cp -a "$APP_ROOT/frontend/dist" "$ROLLBACK_DIR/dist"
 
 rollback() {
     echo "[VM][ERROR] Health check failed! Initiating AUTOMATIC ROLLBACK..."
     sudo journalctl -u viriyah-backend -n 30 --no-pager || true
     sudo systemctl stop viriyah-backend || true
-    if [ -d "\$ROLLBACK_DIR/out_linux" ]; then
-        sudo rm -rf "\$APP_ROOT/backend/out_linux"
-        sudo cp -a "\$ROLLBACK_DIR/out_linux" "\$APP_ROOT/backend/out_linux"
+    if [ -d "$ROLLBACK_DIR/out_linux" ]; then
+        sudo rm -rf "$APP_ROOT/backend/out_linux"
+        sudo cp -a "$ROLLBACK_DIR/out_linux" "$APP_ROOT/backend/out_linux"
     fi
-    if [ -d "\$ROLLBACK_DIR/dist" ]; then
-        sudo rm -rf "\$APP_ROOT/frontend/dist"
-        sudo cp -a "\$ROLLBACK_DIR/dist" "\$APP_ROOT/frontend/dist"
+    if [ -d "$ROLLBACK_DIR/dist" ]; then
+        sudo rm -rf "$APP_ROOT/frontend/dist"
+        sudo cp -a "$ROLLBACK_DIR/dist" "$APP_ROOT/frontend/dist"
     fi
-    sudo chown -R www-data:www-data "\$APP_ROOT/backend/out_linux" "\$APP_ROOT/frontend/dist"
+    sudo chown -R www-data:www-data "$APP_ROOT/backend/out_linux" "$APP_ROOT/frontend/dist"
     sudo systemctl start viriyah-backend
     sudo systemctl reload nginx || true
     sleep 4
     echo "[VM] Rollback health status:"
     curl -fsS http://127.0.0.1:8085/health || true
     echo ""
-    sudo rm -rf "\$ROLLBACK_DIR" "\$DEPLOY_TAR"
+    sudo rm -rf "$ROLLBACK_DIR" "$DEPLOY_TAR"
     exit 1
 }
 
 echo "[VM] 3. Swapping binaries and static frontend..."
 sudo systemctl stop viriyah-backend
-sudo rm -rf "\$APP_ROOT/backend/out_linux" "\$APP_ROOT/frontend/dist"
-sudo tar -xzf "\$DEPLOY_TAR" -C "\$APP_ROOT"
-sudo chown -R www-data:www-data "\$APP_ROOT/backend/out_linux" "\$APP_ROOT/frontend/dist"
+sudo rm -rf "$APP_ROOT/backend/out_linux" "$APP_ROOT/frontend/dist"
+sudo tar -xzf "$DEPLOY_TAR" -C "$APP_ROOT"
+sudo chown -R www-data:www-data "$APP_ROOT/backend/out_linux" "$APP_ROOT/frontend/dist"
 sudo systemctl start viriyah-backend
 sudo systemctl reload nginx
 
 echo "[VM] 4. Waiting for Kestrel /health (up to 30s)..."
 HEALTH_OK=0
-for i in \$(seq 1 15); do
+for i in $(seq 1 15); do
     if curl -fsS http://127.0.0.1:8085/health >/dev/null 2>&1; then
         HEALTH_OK=1
-        echo "[VM] Healthy after \$((i*2))s: \$(curl -fsS http://127.0.0.1:8085/health)"
+        echo "[VM] Healthy after $((i*2))s: $(curl -fsS http://127.0.0.1:8085/health)"
         break
     fi
     sleep 2
 done
 
-if [ "\$HEALTH_OK" -ne 1 ]; then
+if [ "$HEALTH_OK" -ne 1 ]; then
     rollback
 fi
 
 echo "[VM] 5. Cleaning up temporary files..."
-sudo rm -rf "\$ROLLBACK_DIR" "\$DEPLOY_TAR"
+sudo rm -rf "$ROLLBACK_DIR" "$DEPLOY_TAR"
 echo "[VM] Deploy applied and verified successfully!"
-"@
+'@
+    $remoteBash = $remoteBash.Replace("__REMOTE_TAR__", $remoteTar).Replace("__SKIP_BACKUP__", $skipBackupFlag).Replace("__TIMESTAMP__", $timestamp)
 
     $remoteBashUnix = $remoteBash -replace "`r`n", "`n"
     $b64Script = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($remoteBashUnix))
