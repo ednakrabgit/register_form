@@ -43,6 +43,8 @@ export default function RenewDateCrud() {
 
       const payload = {
         ...formData,
+        maxSeats: Math.max(0, Number.parseInt(formData.maxSeats ?? 0, 10) || 0),
+        waitlistEnabled: Boolean(formData.waitlistEnabled),
         startActiveDatetime: formData.startActiveDatetime || null,
         endActiveDatetime: formData.endActiveDatetime || null
       };
@@ -83,6 +85,8 @@ export default function RenewDateCrud() {
       courseDate: new Date().toISOString().split('T')[0],
       isActiveBackend: true,
       isActiveFrontend: true,
+      maxSeats: 0,
+      waitlistEnabled: false,
       startActiveDatetime: '',
       endActiveDatetime: ''
     });
@@ -96,6 +100,8 @@ export default function RenewDateCrud() {
       courseDate: item.courseDate ? item.courseDate.split('T')[0] : '',
       isActiveBackend: item.isActiveBackend !== false,
       isActiveFrontend: item.isActiveFrontend !== false,
+      maxSeats: item.maxSeats ?? 0,
+      waitlistEnabled: Boolean(item.waitlistEnabled),
       startActiveDatetime: item.startActiveDatetime ? item.startActiveDatetime.slice(0, 16) : '',
       endActiveDatetime: item.endActiveDatetime ? item.endActiveDatetime.slice(0, 16) : ''
     });
@@ -134,6 +140,7 @@ export default function RenewDateCrud() {
                   <th className="p-3 border-b">ข้อความแสดงวันที่ (Display)</th>
                   <th className="p-3 border-b">วันที่จริง (Date)</th>
                   <th className="p-3 border-b">ลำดับ</th>
+                  <th className="p-3 border-b text-center">ที่นั่ง / สำรอง</th>
                   <th className="p-3 border-b text-center">Backend</th>
                   <th className="p-3 border-b text-center">Frontend</th>
                   <th className="p-3 border-b">ช่วงเวลาเปิดใช้งาน (Frontend)</th>
@@ -147,6 +154,22 @@ export default function RenewDateCrud() {
                     <td className="p-3 text-primary font-medium">{item.courseDateDisplay}</td>
                     <td className="p-3">{new Date(item.courseDate).toLocaleDateString('th-TH')}</td>
                     <td className="p-3">{item.displayOrder}</td>
+                    <td className="p-3 text-center text-xs">
+                      {item.maxSeats > 0 ? (
+                        <div className="flex flex-col items-center gap-0.5">
+                          <span className={`px-2 py-0.5 rounded font-bold ${item.isFull ? 'bg-rose-100 text-rose-800' : 'bg-blue-50 text-blue-800'}`}>
+                            {item.enrolledCount ?? 0} / {item.maxSeats} ที่นั่ง
+                          </span>
+                          {item.waitlistEnabled && (
+                            <span className="text-[10px] text-amber-700 font-semibold">
+                              รับสำรอง (คิว: {item.waitlistCount ?? 0})
+                            </span>
+                          )}
+                        </div>
+                      ) : (
+                        <span className="text-gray-400">ไม่จำกัด ({item.enrolledCount ?? 0})</span>
+                      )}
+                    </td>
                     <td className="p-3 text-center">
                       <span className={`px-2 py-0.5 rounded text-xs font-semibold ${item.isActiveBackend !== false ? 'bg-blue-100 text-blue-800' : 'bg-gray-200 text-gray-600'}`}>
                         {item.isActiveBackend !== false ? 'Active' : 'Inactive'}
@@ -179,7 +202,7 @@ export default function RenewDateCrud() {
                 ))}
                 {data.length === 0 && (
                   <tr>
-                    <td colSpan="8" className="text-center p-8 text-gray-500">ไม่มีข้อมูล</td>
+                    <td colSpan="9" className="text-center p-8 text-gray-500">ไม่มีข้อมูล</td>
                   </tr>
                 )}
               </tbody>
@@ -212,6 +235,32 @@ export default function RenewDateCrud() {
                     <option value="active">Active</option>
                     <option value="inactive">Inactive</option>
                   </select>
+                </div>
+              </div>
+
+              {/* Seat Quota & Waitlist */}
+              <div className="mb-4 p-3 bg-blue-50/50 rounded-lg border border-blue-200 space-y-2">
+                <div className="font-semibold text-sm text-blue-900">โควตาที่นั่งและรายชื่อสำรอง (Seat Quota)</div>
+                <div className="grid grid-cols-2 gap-3 items-center">
+                  <div>
+                    <span className="block text-xs text-gray-600 mb-1">จำนวนที่นั่งสูงสุด (0 = ไม่จำกัด)</span>
+                    <input
+                      type="number"
+                      min="0"
+                      value={formData.maxSeats ?? 0}
+                      onChange={e => setFormData({...formData, maxSeats: Number.parseInt(e.target.value, 10) || 0})}
+                      className="w-full border rounded p-1.5 text-sm bg-white focus:ring-2 focus:ring-blue-500 outline-none"
+                    />
+                  </div>
+                  <label className="inline-flex items-center cursor-pointer pt-4">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(formData.waitlistEnabled)}
+                      onChange={e => setFormData({...formData, waitlistEnabled: e.target.checked})}
+                      className="rounded border-gray-300 text-amber-600 h-4 w-4"
+                    />
+                    <span className="ml-2 text-xs font-medium text-gray-700">เปิดรับสำรองเมื่อเต็ม</span>
+                  </label>
                 </div>
               </div>
 

@@ -20,6 +20,8 @@ namespace backend.Controllers
             ["SESSION_TIMEOUT"] = ("3600", "Session timeout in seconds", "system"),
             ["SYSTEM_IS_ONLINE"] = ("true", "Is system online", "system"),
             ["SYSTEM_OPEN_PERIODS"] = ("[]", "JSON array of open periods", "system"),
+            ["PDPA_CONSENT_VERSION"] = ("v1.0", "เวอร์ชันนโยบายความเป็นส่วนตัว PDPA ปัจจุบัน (เช่น v1.0, v2.0) — หากปรับเปลี่ยน ระบบจะขอความยินยอมใหม่อัตโนมัติ", "system"),
+            ["PDPA_POLICY_SUMMARY"] = ("", "สรุปการเปลี่ยนแปลงนโยบาย PDPA ล่าสุด (แสดงในหน้าลงทะเบียนเมื่อต้องขอความยินยอมใหม่)", "system"),
             ["RENEW_COURSE_EXPIRY_DAYS_ADVANCE"] = ("30", "จำนวนวันปิดรับสมัครล่วงหน้าก่อนถึงวันเปิดอบรม (สำหรับ Frontend เช่น 30 วัน หรือ 7 วัน)", "schedule"),
             ["tab4_label_branch"] = ("สาขา *", "Label for Branch", "tab4"),
             ["tab4_hint_branch"] = ("พิมพ์เพื่อค้นหาสาขา", "Hint for Branch", "tab4"),
@@ -149,6 +151,8 @@ namespace backend.Controllers
                 isSystemOnline = isOnline,
                 isRegistrationOpen = isOnline && isWithinPeriod,
                 statusMessage,
+                pdpaConsentVersion = string.IsNullOrWhiteSpace(configs.GetValueOrDefault("PDPA_CONSENT_VERSION")) ? "v1.0" : configs["PDPA_CONSENT_VERSION"]!.Trim(),
+                pdpaPolicySummary = configs.GetValueOrDefault("PDPA_POLICY_SUMMARY", "") ?? "",
                 databaseProvider = _context.Database.ProviderName
             };
 

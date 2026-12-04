@@ -128,7 +128,7 @@ namespace backend.Controllers
 
         [HttpGet("renew-courses")]
         [HttpGet("courses")]
-        public async Task<IActionResult> GetRenewCourses([FromQuery] string? agentType, [FromQuery] bool all = false)
+        public async Task<IActionResult> GetRenewCourses([FromQuery] string? agentType, [FromQuery] bool all = false, [FromQuery] string? nationId = null)
         {
             var query = _context.RenewBasics.AsQueryable();
             var now = DateTime.Now;
@@ -148,7 +148,7 @@ namespace backend.Controllers
                 dateQuery = dateQuery.Where(d => d.IsActiveFrontend && (d.StartActiveDatetime == null || now >= d.StartActiveDatetime) && (d.EndActiveDatetime == null || now <= d.EndActiveDatetime) && d.Status == "active");
             }
 
-            var data = await query
+            var rawList = await query
                 .GroupJoin(dateQuery, b => b.DateId, d => d.Id, (b, dates) => new { b, dates })
                 .SelectMany(x => x.dates.DefaultIfEmpty(), (x, d) => new {
                     id = x.b.Id,
@@ -166,6 +166,35 @@ namespace backend.Controllers
                 .OrderBy(c => c.id)
                 .ToListAsync();
 
+            var cleanExcludeNid = !string.IsNullOrWhiteSpace(nationId) ? nationId.Replace("-", "").Trim() : null;
+            var seatMap = await backend.Services.SeatAllocationHelper.GetBasicCourseSeatStatsAsync(_context, cleanExcludeNid);
+
+            var data = rawList.Select(x =>
+            {
+                var st = seatMap.GetValueOrDefault(x.id) ?? new backend.Services.SeatStatsDto();
+                return new
+                {
+                    x.id,
+                    x.courseName,
+                    x.agentType,
+                    x.dateId,
+                    x.dateDisplay,
+                    x.courseDate,
+                    x.status,
+                    x.isActiveBackend,
+                    x.isActiveFrontend,
+                    x.startActiveDatetime,
+                    x.endActiveDatetime,
+                    maxSeats = st.MaxSeats,
+                    waitlistEnabled = st.WaitlistEnabled,
+                    enrolledCount = st.EnrolledCount,
+                    waitlistCount = st.WaitlistCount,
+                    remainingSeats = st.RemainingSeats,
+                    isFull = st.IsFull,
+                    seatStatusLabel = st.SeatStatusLabel
+                };
+            }).ToList();
+
             return Ok(data);
         }
 
@@ -180,7 +209,7 @@ namespace backend.Controllers
         }
 
         [HttpGet("renew-other-courses")]
-        public async Task<IActionResult> GetRenewOtherCourses([FromQuery] bool all = false)
+        public async Task<IActionResult> GetRenewOtherCourses([FromQuery] bool all = false, [FromQuery] string? nationId = null)
         {
             var now = DateTime.Now;
             var advanceDays = await GetAdvanceExpiryDaysAsync();
@@ -215,7 +244,39 @@ namespace backend.Controllers
                             endActiveDatetime = o.EndActiveDatetime
                         };
 
-            var data = await query.ToListAsync();
+            var rawList = await query.ToListAsync();
+            var cleanExcludeNid = !string.IsNullOrWhiteSpace(nationId) ? nationId.Replace("-", "").Trim() : null;
+            var seatMap = await backend.Services.SeatAllocationHelper.GetRenewOtherSeatStatsAsync(_context, cleanExcludeNid);
+
+            var data = rawList.Select(x =>
+            {
+                var st = seatMap.GetValueOrDefault(x.id) ?? new backend.Services.SeatStatsDto();
+                return new
+                {
+                    x.id,
+                    x.subjectId,
+                    x.subjectName,
+                    x.pillarId,
+                    x.pillarName,
+                    x.dateId,
+                    x.dateDisplay,
+                    x.courseDate,
+                    x.displayName,
+                    x.status,
+                    x.isActiveBackend,
+                    x.isActiveFrontend,
+                    x.startActiveDatetime,
+                    x.endActiveDatetime,
+                    maxSeats = st.MaxSeats,
+                    waitlistEnabled = st.WaitlistEnabled,
+                    enrolledCount = st.EnrolledCount,
+                    waitlistCount = st.WaitlistCount,
+                    remainingSeats = st.RemainingSeats,
+                    isFull = st.IsFull,
+                    seatStatusLabel = st.SeatStatusLabel
+                };
+            }).ToList();
+
             return Ok(data);
         }
 

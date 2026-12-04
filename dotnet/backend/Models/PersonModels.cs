@@ -62,6 +62,9 @@ namespace backend.Models
         [StringLength(13)]
         public string? NationId { get; set; }
         public bool? PdpaConsent { get; set; }
+        [StringLength(50)]
+        public string? ConsentVersion { get; set; }
+        public DateTime? ConsentAcceptedAt { get; set; }
         public DateTime? start_time { get; set; }
         public DateTime? completion_time { get; set; }
         public bool? confirmed { get; set; }
@@ -154,6 +157,9 @@ namespace backend.Models
         public int? CourseId { get; set; }
         public int? CourseDateId { get; set; }
         public int? RenewOtherId { get; set; }
+        [StringLength(20)]
+        public string? SeatStatus { get; set; } // "confirmed" | "waitlist"
+        public int? WaitlistPosition { get; set; }
 
         [ForeignKey("NationId")]
         [System.Text.Json.Serialization.JsonIgnore]

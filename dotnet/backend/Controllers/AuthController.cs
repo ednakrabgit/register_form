@@ -1,4 +1,6 @@
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
+using backend.Common;
 
 using Microsoft.EntityFrameworkCore;
 
@@ -133,7 +135,7 @@ namespace backend.Controllers
 
 
         [HttpPost("login")]
-
+        [EnableRateLimiting(RateLimitPolicies.Login)]
         public async Task<IActionResult> Login([FromBody] LoginRequest request)
 
         {
@@ -951,7 +953,7 @@ namespace backend.Controllers
 
 
         [HttpPost("forgot-password")]
-
+        [EnableRateLimiting(RateLimitPolicies.ForgotPassword)]
         public async Task<IActionResult> ForgotPassword([FromBody] ForgotPasswordRequest request)
 
         {
@@ -1003,7 +1005,7 @@ namespace backend.Controllers
 
 
         [HttpPost("reset-password")]
-
+        [EnableRateLimiting(RateLimitPolicies.ForgotPassword)]
         public async Task<IActionResult> ResetPassword([FromBody] ResetPasswordRequest request)
 
         {

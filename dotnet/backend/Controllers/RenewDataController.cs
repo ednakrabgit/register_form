@@ -42,12 +42,37 @@ namespace backend.Controllers
                     && d.Status == "active"
                     && d.CourseDate >= cutoffDate);
             }
-            return Ok(await query.OrderBy(d => d.DisplayOrder).ToListAsync());
+            var datesList = await query.OrderBy(d => d.DisplayOrder).ToListAsync();
+            var dateSeatMap = await backend.Services.SeatAllocationHelper.GetRenewDateSeatStatsAsync(_context);
+            return Ok(datesList.Select(d =>
+            {
+                var st = dateSeatMap.GetValueOrDefault(d.Id) ?? new backend.Services.SeatStatsDto();
+                return new
+                {
+                    d.Id,
+                    d.CourseDateDisplay,
+                    d.CourseDate,
+                    d.Status,
+                    d.IsActiveBackend,
+                    d.IsActiveFrontend,
+                    d.StartActiveDatetime,
+                    d.EndActiveDatetime,
+                    d.DisplayOrder,
+                    MaxSeats = d.MaxSeats,
+                    WaitlistEnabled = d.WaitlistEnabled,
+                    EnrolledCount = st.EnrolledCount,
+                    WaitlistCount = st.WaitlistCount,
+                    RemainingSeats = st.RemainingSeats,
+                    IsFull = st.IsFull,
+                    SeatStatusLabel = st.SeatStatusLabel
+                };
+            }));
         }
 
         [HttpPost("dates")]
         public async Task<IActionResult> CreateRenewDate([FromBody] MstRenewDate dto)
         {
+            if (dto.MaxSeats < 0) dto.MaxSeats = 0;
             _context.RenewDates.Add(dto);
             await _context.SaveChangesAsync();
             return Ok(new { message = "Created successfully" });
@@ -67,6 +92,8 @@ namespace backend.Controllers
             existing.IsActiveFrontend = dto.IsActiveFrontend;
             existing.StartActiveDatetime = dto.StartActiveDatetime;
             existing.EndActiveDatetime = dto.EndActiveDatetime;
+            existing.MaxSeats = Math.Max(0, dto.MaxSeats);
+            existing.WaitlistEnabled = dto.WaitlistEnabled;
             
             await _context.SaveChangesAsync();
             return Ok(new { message = "Updated successfully" });
@@ -109,7 +136,9 @@ namespace backend.Controllers
                     IsActiveFrontend = y.o.IsActiveFrontend,
                     StartActiveDatetime = y.o.StartActiveDatetime,
                     EndActiveDatetime = y.o.EndActiveDatetime,
-                    DisplayOrder = y.o.DisplayOrder
+                    DisplayOrder = y.o.DisplayOrder,
+                    MaxSeats = y.o.MaxSeats,
+                    WaitlistEnabled = y.o.WaitlistEnabled
                 });
             
             if (!all)
@@ -121,12 +150,44 @@ namespace backend.Controllers
                     && m.CourseDate >= cutoffDate);
             }
             
-            return Ok(await query.OrderBy(m => m.CourseDate).ThenBy(m => m.PillarId).ThenBy(m => m.DisplayOrder).ToListAsync());
+            var rawMappings = await query.OrderBy(m => m.CourseDate).ThenBy(m => m.PillarId).ThenBy(m => m.DisplayOrder).ToListAsync();
+            var roSeatMap = await backend.Services.SeatAllocationHelper.GetRenewOtherSeatStatsAsync(_context);
+            return Ok(rawMappings.Select(m =>
+            {
+                var st = roSeatMap.GetValueOrDefault(m.Id) ?? new backend.Services.SeatStatsDto();
+                return new
+                {
+                    m.Id,
+                    m.PillarId,
+                    m.PillarName,
+                    m.DateId,
+                    m.DateDisplay,
+                    m.CourseDate,
+                    m.SubjectId,
+                    m.SubjectName,
+                    m.Status,
+                    m.IsActiveBackend,
+                    m.IsActiveFrontend,
+                    m.StartActiveDatetime,
+                    m.EndActiveDatetime,
+                    m.DisplayOrder,
+                    m.MaxSeats,
+                    m.WaitlistEnabled,
+                    EffectiveMaxSeats = st.MaxSeats,
+                    EffectiveWaitlistEnabled = st.WaitlistEnabled,
+                    EnrolledCount = st.EnrolledCount,
+                    WaitlistCount = st.WaitlistCount,
+                    RemainingSeats = st.RemainingSeats,
+                    IsFull = st.IsFull,
+                    SeatStatusLabel = st.SeatStatusLabel
+                };
+            }));
         }
 
         [HttpPost("mappings")]
         public async Task<IActionResult> CreateRenewMapping([FromBody] MstRenewOther dto)
         {
+            if (dto.MaxSeats < 0) dto.MaxSeats = 0;
             _context.RenewOthers.Add(dto);
             await _context.SaveChangesAsync();
             return Ok(new { message = "Created successfully" });
@@ -147,6 +208,8 @@ namespace backend.Controllers
             existing.IsActiveFrontend = dto.IsActiveFrontend;
             existing.StartActiveDatetime = dto.StartActiveDatetime;
             existing.EndActiveDatetime = dto.EndActiveDatetime;
+            existing.MaxSeats = Math.Max(0, dto.MaxSeats);
+            existing.WaitlistEnabled = dto.WaitlistEnabled;
             
             await _context.SaveChangesAsync();
             return Ok(new { message = "Updated successfully" });

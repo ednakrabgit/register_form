@@ -4,6 +4,8 @@
 using Microsoft.EntityFrameworkCore;
 using backend.Data;
 using backend.Models;
+using backend.Services;
+using System.Data;
 using System.Text.Json;
 
 namespace backend.Repositories
@@ -34,10 +36,17 @@ namespace backend.Repositories
 
         public async Task<int> CreateAsync(Register register)
         {
-            var cleanNationId = register.NationalId?.Replace("-", "");
+            var cleanNationId = register.NationalId?.Replace("-", "").Trim();
             if (string.IsNullOrEmpty(cleanNationId)) throw new Exception("National ID is required");
 
-            using var transaction = await _context.Database.BeginTransactionAsync();
+            bool consentAccepted = register.PdpaConsent == "true"
+                || register.PdpaConsent == "1"
+                || string.Equals(register.PdpaConsent, "yes", StringComparison.OrdinalIgnoreCase);
+
+            await SeatAllocationHelper.SeatReservationLock.WaitAsync();
+            try
+            {
+            using var transaction = await _context.Database.BeginTransactionAsync(IsolationLevel.Serializable);
             try
             {
                 // 1. Person
@@ -101,11 +110,19 @@ namespace backend.Repositories
             person.EmergencyContactName = register.EmergencyContactName;
             person.EmergencyContactPhone = register.EmergencyContactPhone;
 
-            // 2. PersonRegistration
+            // 2. PersonRegistration (including PDPA ConsentVersion tracking)
+            var currentConsentCfg = await _context.SysConfigs.AsNoTracking()
+                .FirstOrDefaultAsync(c => c.Key == "PDPA_CONSENT_VERSION");
+            var activeConsentVer = !string.IsNullOrWhiteSpace(register.ConsentVersion)
+                ? register.ConsentVersion.Trim()
+                : (!string.IsNullOrWhiteSpace(currentConsentCfg?.Value) ? currentConsentCfg.Value.Trim() : "v1.0");
+
             var personReg = new PersonRegistration
             {
                 NationId = cleanNationId,
-                PdpaConsent = register.PdpaConsent == "true" || register.PdpaConsent == "1" || register.PdpaConsent?.ToLower() == "yes",
+                PdpaConsent = consentAccepted,
+                ConsentVersion = consentAccepted ? activeConsentVer : null,
+                ConsentAcceptedAt = consentAccepted ? DateTime.UtcNow : null,
                 start_time = DateTime.Now,
                 completion_time = DateTime.Now,
                 confirmed = false,
@@ -263,23 +280,28 @@ namespace backend.Repositories
                 }
             }
 
-            // 9.1 PersonCourse
+            // 9.1 PersonCourse (Transaction + Atomic Seat Check & Waitlist Reservation)
+            var seatAllocations = new List<SeatAllocationResultDto>();
             if (int.TryParse(register.CourseType, out var courseId))
             {
                 if (courseId == 9 || courseId == 10) // "ขอต่อใบอนุญาต 4" (Agent and Broker)
                 {
                     if (!string.IsNullOrEmpty(register.SelectedSubjects))
                     {
-                        var subjects = register.SelectedSubjects.Split(',');
+                        var subjects = register.SelectedSubjects.Split(',', StringSplitOptions.RemoveEmptyEntries);
                         foreach (var sStr in subjects)
                         {
-                            if (int.TryParse(sStr, out var subId))
+                            if (int.TryParse(sStr.Trim(), out var subId))
                             {
+                                var alloc = await SeatAllocationHelper.ReserveRenewOtherSeatAsync(_context, cleanNationId, subId);
+                                seatAllocations.Add(alloc);
                                 _context.PersonCourses.Add(new PersonCourse
                                 {
                                     NationId = cleanNationId,
                                     CourseId = courseId,
-                                    RenewOtherId = subId
+                                    RenewOtherId = subId,
+                                    SeatStatus = alloc.SeatStatus,
+                                    WaitlistPosition = alloc.WaitlistPosition
                                 });
                             }
                         }
@@ -288,14 +310,20 @@ namespace backend.Repositories
                 else
                 {
                     // Normal courses
+                    int? dId = int.TryParse(register.TrainingDate, out var parsedDateId) ? parsedDateId : null;
+                    var alloc = await SeatAllocationHelper.ReserveBasicCourseSeatAsync(_context, cleanNationId, courseId, dId);
+                    seatAllocations.Add(alloc);
                     _context.PersonCourses.Add(new PersonCourse
                     {
                         NationId = cleanNationId,
                         CourseId = courseId,
-                        CourseDateId = int.TryParse(register.TrainingDate, out var dId) ? dId : null
+                        CourseDateId = dId,
+                        SeatStatus = alloc.SeatStatus,
+                        WaitlistPosition = alloc.WaitlistPosition
                     });
                 }
             }
+            register.SeatAllocations = seatAllocations;
 
             // 9.2 PersonTraining5y (submitted + ALWAYS preserve officially passed Renew 4+ stamps)
             var added5yCourseIds = new HashSet<int>();
@@ -394,7 +422,13 @@ namespace backend.Repositories
             catch
             {
                 await transaction.RollbackAsync();
+                _context.ChangeTracker.Clear();
                 throw;
+            }
+            }
+            finally
+            {
+                SeatAllocationHelper.SeatReservationLock.Release();
             }
         }
 

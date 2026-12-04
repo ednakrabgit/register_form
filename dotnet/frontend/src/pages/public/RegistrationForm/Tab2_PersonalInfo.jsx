@@ -8,7 +8,7 @@ import Select from '../../../components/Select';
 import ThaiDatePicker from '../../../components/ThaiDatePicker';
 
 export default function Tab2PersonalInfo() {
-  const { nextStep, prevStep, formData, updateData, masterData } = useRegistration();
+  const { nextStep, prevStep, formData, updateData, masterData, setConsentMeta } = useRegistration();
   const { user } = useAuth();
 
   const titleOptions = masterData.titles?.length > 0 ? masterData.titles.map(t => ({ value: t.id.toString(), label: t.name })) : [
@@ -121,8 +121,22 @@ export default function Tab2PersonalInfo() {
         const res = await fetch(`${API_BASE_URL}/person/${val}`);
         if (res.ok) {
           const personData = await res.json();
-          // Merge fetched data, preserving nationalId formatting
-          updateData({ ...personData, nationalId: formatted });
+          // Merge fetched data while preserving current Tab1 consent & formatted nationalId
+          updateData({
+            ...personData,
+            nationalId: formatted,
+            pdpaConsent: formData.pdpaConsent,
+            consentVersion: personData.currentConsentVersion || formData.consentVersion || 'v1.0'
+          });
+          if (setConsentMeta && personData.currentConsentVersion) {
+            setConsentMeta({
+              agreedConsentVersion: personData.agreedConsentVersion || null,
+              currentConsentVersion: personData.currentConsentVersion,
+              requiresReconsent: Boolean(personData.agreedConsentVersion && personData.requiresReconsent),
+              consentAcceptedAt: personData.consentAcceptedAt || null,
+              checked: true
+            });
+          }
         }
       } catch (err) {
         console.error("Failed to auto-fill person data", err);

@@ -999,6 +999,59 @@ export default function ConfigPage() {
               </div>
             </div>
 
+            {/* PDPA Consent Version Control Card */}
+            <div className="border border-blue-200 rounded-2xl p-6 bg-white space-y-5">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+                <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
+                  <ShieldCheck className="w-5 h-5 text-primary" />
+                  เวอร์ชันนโยบายความเป็นส่วนตัว PDPA (ConsentVersion &amp; Auto Re-Consent)
+                </h3>
+                <span className="px-2.5 py-1 rounded-full bg-blue-50 text-primary border border-blue-200 text-xs font-bold">
+                  เวอร์ชันปัจจุบัน: {configs['PDPA_CONSENT_VERSION'] || 'v1.0'}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                <div className="space-y-1.5">
+                  <div className="flex justify-between items-center">
+                    <span className="text-xs font-bold text-slate-700">PDPA Consent Version (PDPA_CONSENT_VERSION)</span>
+                    {canEdit && (
+                      <button
+                        type="button"
+                        onClick={() => handleResetField('PDPA_CONSENT_VERSION')}
+                        className="text-[11px] text-slate-400 hover:text-primary"
+                      >
+                        Default: v1.0
+                      </button>
+                    )}
+                  </div>
+                  <input
+                    type="text"
+                    disabled={!canEdit}
+                    value={configs['PDPA_CONSENT_VERSION'] || 'v1.0'}
+                    onChange={(e) => handleChange('PDPA_CONSENT_VERSION', e.target.value)}
+                    placeholder="เช่น v1.0, v2.0"
+                    className="w-full px-3.5 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary font-mono font-bold"
+                  />
+                  <p className="text-[11px] text-amber-700">
+                    * หากปรับเปลี่ยนเวอร์ชัน (เช่น v1.0 → v2.0) ผู้สมัครเดิมที่กลับมาลงทะเบียนจะต้องอ่านและกดยินยอมนโยบายใหม่อัตโนมัติ
+                  </p>
+                </div>
+
+                <div className="space-y-1.5">
+                  <span className="text-xs font-bold text-slate-700 block">สรุปสาระสำคัญการปรับปรุง (PDPA_POLICY_SUMMARY)</span>
+                  <textarea
+                    rows={2}
+                    disabled={!canEdit}
+                    value={configs['PDPA_POLICY_SUMMARY'] || ''}
+                    onChange={(e) => handleChange('PDPA_POLICY_SUMMARY', e.target.value)}
+                    placeholder="ระบุสรุปการเปลี่ยนแปลงนโยบาย (แสดงเมื่อระบบขอความยินยอมใหม่)"
+                    className="w-full px-3.5 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary"
+                  />
+                </div>
+              </div>
+            </div>
+
             {/* Server Runtime & Diagnostics Info Card */}
             <div className="border border-slate-200 rounded-2xl p-6 bg-slate-50/70 space-y-4">
               <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">

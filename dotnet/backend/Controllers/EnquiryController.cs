@@ -4,7 +4,9 @@ using System.Linq;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
+using backend.Common;
 using backend.Data;
 using backend.Models;
 using backend.Services;
@@ -13,6 +15,7 @@ namespace backend.Controllers
 {
     [ApiController]
     [Route("api/[controller]")]
+    [EnableRateLimiting(RateLimitPolicies.Enquiry)]
     public class EnquiryController : ControllerBase
     {
         private readonly AppDbContext _context;

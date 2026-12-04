@@ -16,6 +16,8 @@ export default function RenewMappingCrud() {
   const [selectedDate, setSelectedDate] = useState(null);
   const [selectedSubject, setSelectedSubject] = useState(null);
   const [displayOrder, setDisplayOrder] = useState(1);
+  const [maxSeats, setMaxSeats] = useState(0);
+  const [waitlistEnabled, setWaitlistEnabled] = useState(false);
   const [isActiveBackend, setIsActiveBackend] = useState(true);
   const [isActiveFrontend, setIsActiveFrontend] = useState(true);
   const [startActiveDatetime, setStartActiveDatetime] = useState('');
@@ -107,6 +109,8 @@ export default function RenewMappingCrud() {
         subjectId: selectedSubject.id,
         status: 'active',
         displayOrder: Number.parseInt(displayOrder) || 1,
+        maxSeats: Math.max(0, Number.parseInt(maxSeats ?? 0, 10) || 0),
+        waitlistEnabled: Boolean(waitlistEnabled),
         isActiveBackend: isActiveBackend,
         isActiveFrontend: isActiveFrontend,
         startActiveDatetime: startActiveDatetime || null,
@@ -125,6 +129,8 @@ export default function RenewMappingCrud() {
       setSelectedPillar(null);
       setSelectedDate(null);
       setSelectedSubject(null);
+      setMaxSeats(0);
+      setWaitlistEnabled(false);
       setStartActiveDatetime('');
       setEndActiveDatetime('');
       setIsActiveBackend(true);
@@ -144,6 +150,8 @@ export default function RenewMappingCrud() {
     try {
       const payload = {
         ...editItem,
+        maxSeats: Math.max(0, Number.parseInt(editItem.maxSeats ?? 0, 10) || 0),
+        waitlistEnabled: Boolean(editItem.waitlistEnabled),
         startActiveDatetime: editItem.startActiveDatetime || null,
         endActiveDatetime: editItem.endActiveDatetime || null
       };
@@ -322,11 +330,19 @@ export default function RenewMappingCrud() {
                     </div>
                   </div>
                   
-                  <div className="flex items-center gap-3">
+                  <div className="flex items-center gap-3 flex-wrap">
                     <div>
                       <span className="text-xs text-gray-500 block">ลำดับแสดงผล</span>
                       <input type="number" value={displayOrder} onChange={e => setDisplayOrder(e.target.value)} className="w-20 border rounded p-2 text-center" min="1" />
                     </div>
+                    <div>
+                      <span className="text-xs text-gray-500 block">ที่นั่งสูงสุด (0=ไม่จำกัด)</span>
+                      <input type="number" value={maxSeats} onChange={e => setMaxSeats(Number.parseInt(e.target.value, 10) || 0)} className="w-28 border rounded p-2 text-center" min="0" />
+                    </div>
+                    <label className="inline-flex items-center gap-1.5 text-xs pt-4 cursor-pointer">
+                      <input type="checkbox" checked={waitlistEnabled} onChange={e => setWaitlistEnabled(e.target.checked)} className="rounded text-amber-600 h-4 w-4" />
+                      <span>รับสำรองเมื่อเต็ม</span>
+                    </label>
                   </div>
                 </div>
 
@@ -394,6 +410,7 @@ export default function RenewMappingCrud() {
                     <tr className="bg-gray-100 text-gray-600">
                       <th className="p-3 border-b text-sm">ข้อความที่แสดงผล</th>
                       <th className="p-3 border-b text-sm w-16 text-center">ลำดับ</th>
+                      <th className="p-3 border-b text-sm text-center">ที่นั่ง / สำรอง</th>
                       <th className="p-3 border-b text-sm text-center">Backend</th>
                       <th className="p-3 border-b text-sm text-center">Frontend</th>
                       <th className="p-3 border-b text-sm">ช่วงเวลา (Frontend)</th>
@@ -409,6 +426,20 @@ export default function RenewMappingCrud() {
                           </div>
                         </td>
                         <td className="p-3 text-center">{m.displayOrder}</td>
+                        <td className="p-3 text-center text-xs">
+                          {m.effectiveMaxSeats > 0 ? (
+                            <div className="flex flex-col items-center gap-0.5">
+                              <span className={`px-2 py-0.5 rounded font-bold ${m.isFull ? 'bg-rose-100 text-rose-800' : 'bg-blue-50 text-blue-800'}`}>
+                                {m.enrolledCount ?? 0} / {m.effectiveMaxSeats}
+                              </span>
+                              {m.effectiveWaitlistEnabled && (
+                                <span className="text-[10px] text-amber-700 font-semibold">สำรอง: {m.waitlistCount ?? 0}</span>
+                              )}
+                            </div>
+                          ) : (
+                            <span className="text-gray-400">ไม่จำกัด ({m.enrolledCount ?? 0})</span>
+                          )}
+                        </td>
                         <td className="p-3 text-center">
                           <span className={`px-2 py-0.5 rounded text-xs font-semibold ${m.isActiveBackend !== false ? 'bg-blue-100 text-blue-800' : 'bg-gray-200 text-gray-600'}`}>
                             {m.isActiveBackend !== false ? 'Active' : 'Inactive'}
@@ -441,7 +472,7 @@ export default function RenewMappingCrud() {
                     ))}
                     {mappings.length === 0 && (
                       <tr>
-                        <td colSpan="6" className="text-center p-8 text-gray-500">ไม่มีข้อมูล</td>
+                        <td colSpan="7" className="text-center p-8 text-gray-500">ไม่มีข้อมูล</td>
                       </tr>
                     )}
                   </tbody>
@@ -465,15 +496,39 @@ export default function RenewMappingCrud() {
                 <div><strong>Subject:</strong> {editItem.subjectName}</div>
               </div>
 
+              <div className="mb-4 grid grid-cols-2 gap-3">
+                <div>
+                  <span className="block text-sm font-medium text-gray-700 mb-1">ลำดับการแสดงผล</span>
+                  <input 
+                    type="number" 
+                    required 
+                    value={editItem.displayOrder || 0} 
+                    onChange={e => setEditItem({...editItem, displayOrder: Number.parseInt(e.target.value)})} 
+                    className="w-full border rounded p-2 focus:ring-2 focus:ring-warning outline-none" 
+                  />
+                </div>
+                <div>
+                  <span className="block text-sm font-medium text-gray-700 mb-1">ที่นั่งสูงสุด (0 = ไม่จำกัด)</span>
+                  <input 
+                    type="number" 
+                    min="0"
+                    value={editItem.maxSeats ?? 0} 
+                    onChange={e => setEditItem({...editItem, maxSeats: Number.parseInt(e.target.value, 10) || 0})} 
+                    className="w-full border rounded p-2 focus:ring-2 focus:ring-blue-500 outline-none" 
+                  />
+                </div>
+              </div>
+
               <div className="mb-4">
-                <span className="block text-sm font-medium text-gray-700 mb-1">ลำดับการแสดงผล</span>
-                <input 
-                  type="number" 
-                  required 
-                  value={editItem.displayOrder || 0} 
-                  onChange={e => setEditItem({...editItem, displayOrder: Number.parseInt(e.target.value)})} 
-                  className="w-full border rounded p-2 focus:ring-2 focus:ring-warning outline-none" 
-                />
+                <label className="inline-flex items-center cursor-pointer">
+                  <input 
+                    type="checkbox" 
+                    checked={Boolean(editItem.waitlistEnabled)} 
+                    onChange={e => setEditItem({...editItem, waitlistEnabled: e.target.checked})}
+                    className="rounded border-gray-300 text-amber-600 h-4 w-4"
+                  />
+                  <span className="ml-2 text-sm text-gray-700">เปิดรับรายชื่อสำรองเมื่อที่นั่งเต็ม (Waitlist)</span>
+                </label>
               </div>
 
               <div className="mb-4 p-3 bg-gray-50 rounded-lg border border-gray-200">

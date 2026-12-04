@@ -5,9 +5,10 @@ import Button from '../../../components/Button';
 import { useNavigate } from 'react-router-dom';
 
 export default function Tab6Confirm() {
-  const { prevStep, formData, updateData, masterData } = useRegistration();
+  const { prevStep, setStep, formData, updateData, masterData, sysConfig } = useRegistration();
   const [errors, setErrors] = useState({});
   const [showConfirmModal, setShowConfirmModal] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const navigate = useNavigate();
 
   const handleChange = (e) => {
@@ -69,13 +70,15 @@ export default function Tab6Confirm() {
   };
 
   const confirmSubmit = async () => {
+    if (isSubmitting) return;
+    setIsSubmitting(true);
     try {
-      console.log('Submitting data to backend:', formData);
-      
-      const payload = { ...formData };
+      const payload = {
+        ...formData,
+        consentVersion: formData.consentVersion || sysConfig?.PDPA_CONSENT_VERSION || 'v1.0'
+      };
       
       // Convert arrays to comma-separated strings of IDs
-      // Convert all array fields to comma-separated strings to match backend string fields and avoid 400 Bad Request
       const arrayFields = [
         'salesTerritories',
         'insuranceSpecialty',
@@ -95,8 +98,6 @@ export default function Tab6Confirm() {
         }
       });
       
-      // Convert empty strings to null for backend validation
-      // and booleans to string representations
       Object.keys(payload).forEach(key => {
         if (payload[key] === '') {
           payload[key] = null;
@@ -104,7 +105,6 @@ export default function Tab6Confirm() {
           payload[key] = payload[key] ? 'true' : 'false';
         }
       });
-      
       
       const res = await fetch(`${API_BASE_URL}/registration`, {
         method: 'POST',
@@ -115,18 +115,31 @@ export default function Tab6Confirm() {
       });
       
       if (!res.ok) {
-        const errData = await res.json();
+        const errData = await res.json().catch(() => ({}));
+        if (res.status === 409 || errData.code === 'SEAT_FULL') {
+          setShowConfirmModal(false);
+          alert(errData.message || 'ขออภัย รอบ/วิชาที่ท่านเลือกเต็มแล้ว กรุณาเลือกรอบอื่น');
+          if (setStep) setStep(5);
+          return;
+        }
         console.error('API Error Details:', errData);
-        alert('Validation Error: ' + JSON.stringify(errData.errors || errData));
+        alert(errData.message || ('Validation Error: ' + JSON.stringify(errData.errors || errData)));
         throw new Error('API Error');
       }
+
+      const savedData = await res.json().catch(() => ({}));
+      const seatAllocations = Array.isArray(savedData.seatAllocations) ? savedData.seatAllocations : [];
       
       setShowConfirmModal(false);
-      void navigate(`/success?national_id=${formData.nationalId}&phone=${formData.phone || formData.phoneOtp}`);
+      void navigate(`/success?national_id=${formData.nationalId}&phone=${formData.phone || formData.phoneOtp}`, {
+        state: { seatAllocations }
+      });
     } catch (error) {
       if (error.message !== 'API Error') {
         alert('เกิดข้อผิดพลาดในการบันทึกข้อมูล: ' + error.message);
       }
+    } finally {
+      setIsSubmitting(false);
     }
   };
 

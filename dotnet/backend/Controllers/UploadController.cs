@@ -1,4 +1,6 @@
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
+using backend.Common;
 using backend.Data;
 using backend.Models;
 using backend.Services;
@@ -13,6 +15,7 @@ namespace backend.Controllers
 {
     [Route("api/[controller]")]
     [ApiController]
+    [EnableRateLimiting(RateLimitPolicies.Upload)]
     public class UploadController : ControllerBase
     {
         private readonly AppDbContext _context;

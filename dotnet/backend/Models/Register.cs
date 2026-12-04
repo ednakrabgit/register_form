@@ -374,5 +374,7 @@ namespace backend.Models
         
         [NotMapped] public DateTime? LicenseIssue { get; set; }
         [NotMapped] public DateTime? LicenseExpire { get; set; }
+        [NotMapped] public string? ConsentVersion { get; set; }
+        [NotMapped] public List<backend.Services.SeatAllocationResultDto>? SeatAllocations { get; set; }
     }
 }

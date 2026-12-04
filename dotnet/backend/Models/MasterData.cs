@@ -310,6 +310,12 @@ namespace backend.Models
 
         [Column("display_order")]
         public int DisplayOrder { get; set; } = 0;
+
+        [Column("max_seats")]
+        public int MaxSeats { get; set; } = 0; // 0 = ไม่จำกัด
+
+        [Column("waitlist_enabled")]
+        public bool WaitlistEnabled { get; set; } = false;
     }
 
     [Table("mst_agent_regions")]
@@ -448,6 +454,12 @@ namespace backend.Models
 
         [Column("agent_type")]
         public string? AgentType { get; set; }
+
+        [Column("max_seats")]
+        public int MaxSeats { get; set; } = 0; // 0 = ไม่จำกัด
+
+        [Column("waitlist_enabled")]
+        public bool WaitlistEnabled { get; set; } = false;
     }
 
     [Table("mst_renew_pillars")]
@@ -489,5 +501,11 @@ namespace backend.Models
 
         [Column("display_order")]
         public int DisplayOrder { get; set; } = 0;
+
+        [Column("max_seats")]
+        public int MaxSeats { get; set; } = 0; // 0 = ไม่จำกัด
+
+        [Column("waitlist_enabled")]
+        public bool WaitlistEnabled { get; set; } = false;
     }
 }

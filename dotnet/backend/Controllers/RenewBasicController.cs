@@ -53,18 +53,33 @@ namespace backend.Controllers
             var curriculums = await currQ.OrderBy(c => c.DisplayOrder).ToListAsync();
 
             var curriculumsByCourseId = curriculums.GroupBy(c => c.CourseId).ToDictionary(g => g.Key, g => g.ToList());
+            var seatMap = await backend.Services.SeatAllocationHelper.GetBasicCourseSeatStatsAsync(_context);
 
-            var result = data.Select(b => new {
-                b.Id,
-                b.CourseName,
-                b.Status,
-                b.DateId,
-                b.AgentType,
-                b.IsActiveBackend,
-                b.IsActiveFrontend,
-                b.StartActiveDatetime,
-                b.EndActiveDatetime,
-                Curriculums = curriculumsByCourseId.GetValueOrDefault(b.Id, new List<MstCourseCurriculum>())
+            var result = data.Select(b =>
+            {
+                var st = seatMap.GetValueOrDefault(b.Id) ?? new backend.Services.SeatStatsDto();
+                return new
+                {
+                    b.Id,
+                    b.CourseName,
+                    b.Status,
+                    b.DateId,
+                    b.AgentType,
+                    b.IsActiveBackend,
+                    b.IsActiveFrontend,
+                    b.StartActiveDatetime,
+                    b.EndActiveDatetime,
+                    MaxSeats = b.MaxSeats,
+                    WaitlistEnabled = b.WaitlistEnabled,
+                    EffectiveMaxSeats = st.MaxSeats,
+                    EffectiveWaitlistEnabled = st.WaitlistEnabled,
+                    EnrolledCount = st.EnrolledCount,
+                    WaitlistCount = st.WaitlistCount,
+                    RemainingSeats = st.RemainingSeats,
+                    IsFull = st.IsFull,
+                    SeatStatusLabel = st.SeatStatusLabel,
+                    Curriculums = curriculumsByCourseId.GetValueOrDefault(b.Id, new List<MstCourseCurriculum>())
+                };
             });
 
             return Ok(result);
@@ -73,6 +88,7 @@ namespace backend.Controllers
         [HttpPost]
         public async Task<IActionResult> Create([FromBody] MstRenewBasic model)
         {
+            if (model.MaxSeats < 0) model.MaxSeats = 0;
             _context.RenewBasics.Add(model);
             await _context.SaveChangesAsync();
             return Ok(model);
@@ -91,7 +107,9 @@ namespace backend.Controllers
             existing.IsActiveFrontend = model.IsActiveFrontend;
             existing.StartActiveDatetime = model.StartActiveDatetime;
             existing.EndActiveDatetime = model.EndActiveDatetime;
-            
+            existing.MaxSeats = Math.Max(0, model.MaxSeats);
+            existing.WaitlistEnabled = model.WaitlistEnabled;
+
             await _context.SaveChangesAsync();
             return Ok(existing);
         }

@@ -53,6 +53,7 @@ namespace backend.Controllers
             var cleanNationId = nationId.Replace("-", "");
 
             var person = await _context.Persons
+                .Include(p => p.Registrations)
                 .Include(p => p.Addresses)
                 .Include(p => p.Licenses)
                 .Include(p => p.Affiliations)
@@ -191,9 +192,28 @@ namespace backend.Controllers
             foreach (var cid in stamped5yIds) prevCourseSet.Add(cid.ToString());
             var stampedPreviousCoursesList = stamped5yIds.OrderBy(x => x).Select(x => x.ToString()).ToList();
 
+            var currentConsentCfg = await _context.SysConfigs.AsNoTracking()
+                .FirstOrDefaultAsync(c => c.Key == "PDPA_CONSENT_VERSION");
+            var currentConsentVersion = string.IsNullOrWhiteSpace(currentConsentCfg?.Value)
+                ? "v1.0"
+                : currentConsentCfg.Value.Trim();
+
+            var latestReg = person?.Registrations?
+                .OrderByDescending(r => r.Id)
+                .FirstOrDefault();
+            var agreedConsentVersion = latestReg?.PdpaConsent == true
+                ? (string.IsNullOrWhiteSpace(latestReg.ConsentVersion) ? "v1.0" : latestReg.ConsentVersion.Trim())
+                : null;
+            bool requiresReconsent = agreedConsentVersion == null ||
+                !string.Equals(agreedConsentVersion, currentConsentVersion, StringComparison.OrdinalIgnoreCase);
+
             var flatData = new
             {
                 nationalId = person?.NationId ?? cleanNationId,
+                agreedConsentVersion,
+                currentConsentVersion,
+                requiresReconsent,
+                consentAcceptedAt = latestReg?.ConsentAcceptedAt ?? latestReg?.completion_time ?? latestReg?.start_time,
                 idCardExpiry = person?.IdCardExpiry?.ToString("yyyy-MM-dd") ?? GetStr("idCardExpiry"),
                 titleTh = rawTitle,
                 titleThName = resolvedTitleName,

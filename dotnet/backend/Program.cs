@@ -1,7 +1,9 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using backend.Data;
+using backend.Common;
 using backend.Repositories;
+using Microsoft.AspNetCore.HttpOverrides;
 using Serilog;
 using Microsoft.Extensions.FileProviders;
 using System.IO;
@@ -108,6 +110,16 @@ builder.Services.AddResponseCompression(options =>
     options.EnableForHttps = true;
 });
 
+// Configure ASP.NET Core Sliding Window RateLimiter per client IP
+builder.Services.AddViriyahRateLimiting(builder.Configuration);
+
+builder.Services.Configure<ForwardedHeadersOptions>(options =>
+{
+    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    options.KnownNetworks.Clear();
+    options.KnownProxies.Clear();
+});
+
 var app = builder.Build();
 
 // Auto-migrate and seed database
@@ -155,6 +167,37 @@ try
             {
                 try { context.Database.ExecuteSqlRaw(idxSql); } catch {}
             }
+
+            // Ensure new columns on existing SQLite tables (ConsentVersion, Seat Quota & Waitlist)
+            void EnsureSqliteColumn(string tableName, string colName, string colDef)
+            {
+                try
+                {
+                    using var cmd = context.Database.GetDbConnection().CreateCommand();
+                    cmd.CommandText = $"PRAGMA table_info({tableName});";
+                    if (cmd.Connection!.State != System.Data.ConnectionState.Open) cmd.Connection.Open();
+                    var cols = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    using (var r = cmd.ExecuteReader())
+                    {
+                        while (r.Read()) cols.Add(r.GetString(1));
+                    }
+                    if (!cols.Contains(colName))
+                    {
+                        context.Database.ExecuteSqlRaw($"ALTER TABLE {tableName} ADD COLUMN {colName} {colDef};");
+                    }
+                }
+                catch { }
+            }
+
+            foreach (var tbl in new[] { "mst_renew_dates", "mst_renew_other", "mst_renew_basic" })
+            {
+                EnsureSqliteColumn(tbl, "max_seats", "INTEGER NOT NULL DEFAULT 0");
+                EnsureSqliteColumn(tbl, "waitlist_enabled", "INTEGER NOT NULL DEFAULT 0");
+            }
+            EnsureSqliteColumn("personcourse", "SeatStatus", "TEXT NULL DEFAULT 'confirmed'");
+            EnsureSqliteColumn("personcourse", "WaitlistPosition", "INTEGER NULL");
+            EnsureSqliteColumn("personregistration", "ConsentVersion", "TEXT NULL");
+            EnsureSqliteColumn("personregistration", "ConsentAcceptedAt", "TEXT NULL");
         }
         else if (context.Database.IsSqlServer())
         {
@@ -164,6 +207,11 @@ try
             "IF OBJECT_ID('person', 'U') IS NOT NULL AND COL_LENGTH('person', 'Remark') IS NULL BEGIN ALTER TABLE person ADD Remark NVARCHAR(MAX) NULL; END",
             "IF OBJECT_ID('personregistration', 'U') IS NOT NULL AND COL_LENGTH('personregistration', 'DeductionPrivilege') IS NULL BEGIN ALTER TABLE personregistration ADD DeductionPrivilege NVARCHAR(MAX) NULL; END",
             "IF OBJECT_ID('personregistration', 'U') IS NOT NULL AND COL_LENGTH('personregistration', 'MasterDegreeStatus') IS NULL BEGIN ALTER TABLE personregistration ADD MasterDegreeStatus NVARCHAR(MAX) NULL; END",
+            "IF OBJECT_ID('personregistration', 'U') IS NOT NULL AND COL_LENGTH('personregistration', 'ConsentVersion') IS NULL BEGIN ALTER TABLE personregistration ADD ConsentVersion NVARCHAR(50) NULL; END",
+            "IF OBJECT_ID('personregistration', 'U') IS NOT NULL AND COL_LENGTH('personregistration', 'ConsentAcceptedAt') IS NULL BEGIN ALTER TABLE personregistration ADD ConsentAcceptedAt DATETIME2 NULL; END",
+            "IF OBJECT_ID('personcourse', 'U') IS NOT NULL AND COL_LENGTH('personcourse', 'SeatStatus') IS NULL BEGIN ALTER TABLE personcourse ADD SeatStatus NVARCHAR(20) NULL CONSTRAINT DF_personcourse_SeatStatus DEFAULT 'confirmed'; END",
+            "IF OBJECT_ID('personcourse', 'U') IS NOT NULL AND COL_LENGTH('personcourse', 'WaitlistPosition') IS NULL BEGIN ALTER TABLE personcourse ADD WaitlistPosition INT NULL; END",
+            "DECLARE @qtables TABLE (name VARCHAR(100)); INSERT INTO @qtables VALUES ('mst_renew_dates'), ('mst_renew_other'), ('mst_renew_basic'); DECLARE @qtbl VARCHAR(100); DECLARE q_cur CURSOR FOR SELECT name FROM @qtables; OPEN q_cur; FETCH NEXT FROM q_cur INTO @qtbl; WHILE @@FETCH_STATUS = 0 BEGIN IF OBJECT_ID(@qtbl, 'U') IS NOT NULL BEGIN IF COL_LENGTH(@qtbl, 'max_seats') IS NULL EXEC('ALTER TABLE ' + @qtbl + ' ADD max_seats INT NOT NULL DEFAULT 0;'); IF COL_LENGTH(@qtbl, 'waitlist_enabled') IS NULL EXEC('ALTER TABLE ' + @qtbl + ' ADD waitlist_enabled BIT NOT NULL DEFAULT 0;'); END; FETCH NEXT FROM q_cur INTO @qtbl; END; CLOSE q_cur; DEALLOCATE q_cur;",
             "IF OBJECT_ID('registrations', 'U') IS NOT NULL AND COL_LENGTH('registrations', 'master_degree_status') IS NULL BEGIN ALTER TABLE registrations ADD master_degree_status NVARCHAR(MAX) NULL; END",
             "IF OBJECT_ID('mst_renew_course', 'U') IS NOT NULL AND COL_LENGTH('mst_renew_course', 'default_pillar_id') IS NULL BEGIN ALTER TABLE mst_renew_course ADD default_pillar_id INT NULL; END",
             "IF OBJECT_ID('mst_renew_course', 'U') IS NOT NULL AND COL_LENGTH('mst_renew_course', 'course_code') IS NOT NULL BEGIN ALTER TABLE mst_renew_course DROP COLUMN course_code; END",
@@ -677,7 +725,9 @@ if (enableSwagger)
 
 // app.UseHttpsRedirection();
 
+app.UseForwardedHeaders();
 app.UseCors("AllowFrontend");
+app.UseRateLimiter();
 app.UseResponseCompression();
 
 var localDataPath = Path.Combine(app.Environment.ContentRootPath, "LocalData");

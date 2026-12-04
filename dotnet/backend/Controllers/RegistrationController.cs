@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Mvc;
 using backend.Models;
 using backend.Repositories;
+using backend.Services;
 
 namespace backend.Controllers
 {
@@ -63,8 +64,32 @@ namespace backend.Controllers
                 }
             }
 
-            var id = await _repository.CreateAsync(register);
-            return CreatedAtAction(nameof(Get), new { id = id }, register);
+            bool consentAccepted = register.PdpaConsent == "true"
+                || register.PdpaConsent == "1"
+                || string.Equals(register.PdpaConsent, "yes", StringComparison.OrdinalIgnoreCase);
+            if (!consentAccepted)
+            {
+                return BadRequest(new { message = "กรุณาอ่านและกดรับทราบนโยบายคุ้มครองข้อมูลส่วนบุคคล (PDPA) ก่อนส่งข้อมูล" });
+            }
+
+            try
+            {
+                var id = await _repository.CreateAsync(register);
+                register.Id = id;
+                return CreatedAtAction(nameof(Get), new { id = id }, register);
+            }
+            catch (SeatCapacityExceededException ex)
+            {
+                return Conflict(new
+                {
+                    code = "SEAT_FULL",
+                    message = ex.Message,
+                    itemId = ex.ItemId,
+                    itemName = ex.ItemName,
+                    maxSeats = ex.MaxSeats,
+                    enrolledCount = ex.EnrolledCount
+                });
+            }
         }
 
         /// <summary>

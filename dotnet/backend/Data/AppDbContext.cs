@@ -121,6 +121,8 @@ namespace backend.Data
                 new SysConfig { Key = "SESSION_TIMEOUT", Value = "3600", Description = "Session timeout in seconds", Group = "system" },
                 new SysConfig { Key = "SYSTEM_IS_ONLINE", Value = "true", Description = "Is system online", Group = "system" },
                 new SysConfig { Key = "SYSTEM_OPEN_PERIODS", Value = "[]", Description = "JSON array of open periods", Group = "system" },
+                new SysConfig { Key = "PDPA_CONSENT_VERSION", Value = "v1.0", Description = "Current PDPA consent policy version (e.g. v1.0, v2.0)", Group = "system" },
+                new SysConfig { Key = "PDPA_POLICY_SUMMARY", Value = "", Description = "Summary of latest PDPA policy update shown on re-consent", Group = "system" },
 
                 // Tab 4 Settings
                 new SysConfig { Key = "tab4_label_branch", Value = "สาขา *", Description = "Label for Branch", Group = "tab4" },

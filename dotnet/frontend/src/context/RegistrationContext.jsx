@@ -30,8 +30,16 @@ export function RegistrationProvider({ children }) {
     companies: []
   });
   const [sysConfig, setSysConfig] = useState({});
+  const [consentMeta, setConsentMeta] = useState({
+    agreedConsentVersion: null,
+    currentConsentVersion: 'v1.0',
+    requiresReconsent: false,
+    consentAcceptedAt: null,
+    checked: false
+  });
   const [formData, setFormData] = useState({
     pdpaConsent: false,
+    consentVersion: 'v1.0',
     nationalId: user?.nationId ? formatNationalId(user.nationId) : '',
     idCard: user?.nationId || '',
     email: user?.email || '',
@@ -103,16 +111,19 @@ export function RegistrationProvider({ children }) {
         setMasterData(prev => ({ ...prev, provinces, titles, blood, gender, religion, agentBranches, territories, expertises, companies }));
         setSysConfig(configData);
 
-        // Set Tab 4 default values if not already present
+        const activeConsentVer = (configData['PDPA_CONSENT_VERSION'] || 'v1.0').trim();
+        setConsentMeta(prev => ({ ...prev, currentConsentVersion: activeConsentVer }));
+
+        // Set Tab 4 default values and active ConsentVersion if not already present
         setFormData(prev => {
-          let updates = {};
+          let updates = { consentVersion: activeConsentVer };
           if (!prev.agentBranch && configData['tab4_default_branch']) updates.agentBranch = configData['tab4_default_branch'];
           if (!prev.viriyahCode && configData['tab4_default_agentcode']) updates.viriyahCode = configData['tab4_default_agentcode'];
           
           if (configData['tab4_allowed_agent_types'] === 'agent' && prev.agentType !== 'agent') updates.agentType = 'agent';
           if (configData['tab4_allowed_agent_types'] === 'broker' && prev.agentType !== 'broker') updates.agentType = 'broker';
           
-          return Object.keys(updates).length > 0 ? { ...prev, ...updates } : prev;
+          return { ...prev, ...updates };
         });
       } catch (err) {
         console.error("Failed to load master data", err);
@@ -121,6 +132,36 @@ export function RegistrationProvider({ children }) {
     
     void fetchMasterData();
   }, []);
+
+  // Preload prior PDPA consent version for authenticated applicant on Tab 1
+  useEffect(() => {
+    if (!user?.nationId) return;
+    const rawId = user.nationId.replace(/\D/g, '');
+    if (rawId.length !== 13) return;
+    fetch(`${API_BASE_URL}/person/${rawId}`)
+      .then(res => (res.ok ? res.json() : null))
+      .then(personData => {
+        if (!personData) return;
+        const currVer = personData.currentConsentVersion || sysConfig['PDPA_CONSENT_VERSION'] || 'v1.0';
+        const agreedVer = personData.agreedConsentVersion || null;
+        const needsReconsent = agreedVer !== null && personData.requiresReconsent === true;
+        setConsentMeta({
+          agreedConsentVersion: agreedVer,
+          currentConsentVersion: currVer,
+          requiresReconsent: needsReconsent,
+          consentAcceptedAt: personData.consentAcceptedAt || null,
+          checked: true
+        });
+        // Auto-tick only if applicant already agreed to the exact current PDPA version;
+        // If policy was bumped (e.g. v1.0 -> v2.0), force re-consent!
+        setFormData(prev => ({
+          ...prev,
+          consentVersion: currVer,
+          pdpaConsent: prev.pdpaConsent || (!needsReconsent && agreedVer !== null && agreedVer.toLowerCase() === currVer.toLowerCase())
+        }));
+      })
+      .catch(() => {});
+  }, [user?.nationId, sysConfig]);
 
   const nextStep = () => {
     setCurrentStep((prev) => Math.min(prev + 1, 6));
@@ -137,7 +178,7 @@ export function RegistrationProvider({ children }) {
   };
 
   return (
-    <RegistrationContext.Provider value={{ currentStep, formData, updateData, nextStep, prevStep, setStep: setCurrentStep, masterData, sysConfig }}>
+    <RegistrationContext.Provider value={{ currentStep, formData, updateData, nextStep, prevStep, setStep: setCurrentStep, masterData, sysConfig, consentMeta, setConsentMeta }}>
       {children}
     </RegistrationContext.Provider>
   );

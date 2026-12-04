@@ -7,6 +7,8 @@ export default function SuccessPage() {
   const searchParams = new URLSearchParams(location.search);
   const nationalId = searchParams.get('national_id') || '';
   const phone = searchParams.get('phone') || '';
+  const seatAllocations = Array.isArray(location.state?.seatAllocations) ? location.state.seatAllocations : [];
+  const waitlistedItems = seatAllocations.filter(s => s.seatStatus === 'waitlist');
 
   return (
     <div className="max-w-3xl mx-auto my-10 animate-[fadeIn_0.5s]">
@@ -14,10 +16,29 @@ export default function SuccessPage() {
 
 
         <div className="p-8">
-          <div className="bg-[#1C3672] text-white py-4 px-6 rounded-md mb-8 shadow-sm">
+          <div className="bg-[#1C3672] text-white py-4 px-6 rounded-md mb-6 shadow-sm">
             <h2 className="text-lg font-semibold text-center">ขั้นตอนถัดไป — กรุณาดำเนินการตามลำดับด้านล่าง</h2>
             <p className="text-center text-sm mt-1 text-blue-100">ระบบได้รับข้อมูลการลงทะเบียนของท่านเรียบร้อยแล้ว</p>
           </div>
+
+          {waitlistedItems.length > 0 && (
+            <div className="mb-6 p-4 rounded-lg bg-amber-50 border border-amber-300 text-amber-950 text-sm space-y-2">
+              <div className="font-bold flex items-center gap-2 text-amber-900">
+                <i className="fas fa-clock text-amber-600"></i>
+                <span>แจ้งสถานะรายชื่อสำรอง (Waitlist)</span>
+              </div>
+              <p className="text-xs text-amber-900">
+                บางรอบ/วิชาที่ท่านเลือกมีผู้สมัครเต็มจำนวนแล้ว ระบบได้จัดท่านเข้าสู่ <strong>รายชื่อสำรอง</strong> เรียบร้อยแล้ว:
+              </p>
+              <ul className="list-disc pl-5 text-xs space-y-1">
+                {waitlistedItems.map((w, idx) => (
+                  <li key={idx}>
+                    <strong>{w.itemName}</strong> — คิวสำรองลำดับที่ <strong>#{w.waitlistPosition || 1}</strong>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
 
           <div className="space-y-6">
             {/* Step 1 */}

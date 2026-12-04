@@ -48,6 +48,10 @@ export default function Tab5Course() {
       newErrors.trainingDate = 'กรุณาเลือกรอบวันอบรม';
     }
 
+    if (formData.courseType && !isComplex && selectedCourseObj?.isFull && !selectedCourseObj?.waitlistEnabled) {
+      newErrors.trainingDate = `ขออภัย รอบอบรม "${selectedCourseObj.courseName}" เต็มแล้ว (${selectedCourseObj.enrolledCount}/${selectedCourseObj.maxSeats} ที่นั่ง)`;
+    }
+
     if (isComplex) {
       const validSelected = (formData.selectedSubjects || []).filter(val => {
         const cleanVal = val.toString().trim();
@@ -55,6 +59,15 @@ export default function Tab5Course() {
       });
       if (validSelected.length === 0) {
         newErrors.selectedSubjects = 'กรุณาเลือกวิชาที่ประสงค์จะเข้าอบรมอย่างน้อย 1 วิชา';
+      } else {
+        const closedFullSelected = renewOtherOptions.find(opt =>
+          validSelected.some(val => val.toString().trim() === opt.id.toString() || val.toString().trim() === opt.name) &&
+          opt.isFull &&
+          !opt.waitlistEnabled
+        );
+        if (closedFullSelected) {
+          newErrors.selectedSubjects = `ขออภัย วิชา "${closedFullSelected.name}" เต็มแล้ว (${closedFullSelected.enrolledCount}/${closedFullSelected.maxSeats} ที่นั่ง) กรุณายกเลิกวิชานี้และเลือกวิชาอื่น`;
+        }
       }
     }
 
@@ -85,25 +98,51 @@ export default function Tab5Course() {
   const [renewCourseCheckboxes, setRenewCourseCheckboxes] = useState([]);
   const [renewOtherOptions, setRenewOtherOptions] = useState([]);
 
-  useEffect(() => {
-    const fetchCourses = async () => {
-      try {
-        setIsLoadingCourses(true);
-        const agentType = formData.agentType || 'agent'; // Default to agent if not set
-        const res = await fetch(`${API_BASE_URL}/masterdata/renew-courses?agentType=${agentType}`);
-        if (res.ok) {
-          const data = await res.json();
-          setCourseOptions(data);
-        }
-      } catch (err) {
-        console.error("Failed to load courses", err);
-      } finally {
-        setIsLoadingCourses(false);
+  const cleanNationIdParam = (formData.idCard || formData.nationalId || '').replace(/\D/g, '');
+  const [refreshingSeats, setRefreshingSeats] = useState(false);
+
+  const loadCourseAndSeatData = async () => {
+    try {
+      setIsLoadingCourses(true);
+      setRefreshingSeats(true);
+      const agentType = formData.agentType || 'agent';
+      const nidQuery = cleanNationIdParam.length === 13 ? `&nationId=${cleanNationIdParam}` : '';
+      const nidFirstQuery = cleanNationIdParam.length === 13 ? `?nationId=${cleanNationIdParam}` : '';
+
+      const [coursesRes, otherRes] = await Promise.all([
+        fetch(`${API_BASE_URL}/masterdata/renew-courses?agentType=${agentType}${nidQuery}`),
+        fetch(`${API_BASE_URL}/masterdata/renew-other-courses${nidFirstQuery}`)
+      ]);
+      if (coursesRes.ok) {
+        setCourseOptions(await coursesRes.json());
       }
-    };
-    
-    void fetchCourses();
-  }, [formData.agentType]);
+      if (otherRes.ok) {
+        const data = await otherRes.json();
+        setRenewOtherOptions(data.map(item => ({
+          id: item.id.toString(),
+          name: item.displayName,
+          courseDate: item.courseDate,
+          pillarId: item.pillarId,
+          maxSeats: item.maxSeats ?? 0,
+          waitlistEnabled: Boolean(item.waitlistEnabled),
+          enrolledCount: item.enrolledCount ?? 0,
+          waitlistCount: item.waitlistCount ?? 0,
+          remainingSeats: item.remainingSeats,
+          isFull: Boolean(item.isFull),
+          seatStatusLabel: item.seatStatusLabel || 'ไม่จำกัดที่นั่ง'
+        })));
+      }
+    } catch (err) {
+      console.error("Failed to load courses/seats", err);
+    } finally {
+      setIsLoadingCourses(false);
+      setRefreshingSeats(false);
+    }
+  };
+
+  useEffect(() => {
+    void loadCourseAndSeatData();
+  }, [formData.agentType, cleanNationIdParam]);
 
   useEffect(() => {
     const fetchRenewCheckboxes = async () => {
@@ -119,26 +158,6 @@ export default function Tab5Course() {
     };
     void fetchRenewCheckboxes();
   }, []);
-
-  useEffect(() => {
-    const fetchRenewOtherOptions = async () => {
-      try {
-        const res = await fetch(`${API_BASE_URL}/masterdata/renew-other-courses`);
-        if (res.ok) {
-          const data = await res.json();
-          setRenewOtherOptions(data.map(item => ({ 
-            id: item.id.toString(), 
-            name: item.displayName,
-            courseDate: item.courseDate,
-            pillarId: item.pillarId
-          })));
-        }
-      } catch (err) {
-        console.error("Failed to load renew other courses", err);
-      }
-    };
-    void fetchRenewOtherOptions();
-    }, []);
 
   // Auto-normalize array fields matching by name
   useEffect(() => {
@@ -188,36 +207,96 @@ export default function Tab5Course() {
   const isComplexCourse = selectedCourseObj && selectedCourseObj.dateId === null;
   const showDeductionPrivilege = formData.courseType === '9' || formData.courseType === '10';
 
-  console.log("Tab5 Render! selectedSubjects:", formData.selectedSubjects);
-  console.log("Tab5 Render! renewOtherOptions:", renewOtherOptions.map(o => ({id: o.id, name: o.name})));
+  const renderSeatBadge = (item) => {
+    if (!item || !item.maxSeats || item.maxSeats <= 0) {
+      return (
+        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-slate-100 text-slate-600 border border-slate-200 shrink-0">
+          ไม่จำกัดที่นั่ง
+        </span>
+      );
+    }
+    if (item.isFull) {
+      if (item.waitlistEnabled) {
+        return (
+          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800 border border-amber-300 shrink-0">
+            <i className="fas fa-clock text-[10px]"></i>
+            {item.seatStatusLabel || `เต็มแล้ว (${item.maxSeats}/${item.maxSeats}) — เปิดรับสำรอง`}
+          </span>
+        );
+      }
+      return (
+        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-rose-100 text-rose-800 border border-rose-300 shrink-0">
+          <i className="fas fa-ban text-[10px]"></i>
+          เต็มแล้ว ({item.enrolledCount}/{item.maxSeats} ที่นั่ง)
+        </span>
+      );
+    }
+    const lowSeats = item.remainingSeats !== null && item.remainingSeats <= Math.max(5, Math.floor(item.maxSeats * 0.15));
+    return (
+      <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold border shrink-0 ${
+        lowSeats
+          ? 'bg-orange-50 text-orange-800 border-orange-300'
+          : 'bg-emerald-50 text-emerald-800 border-emerald-300'
+      }`}>
+        <i className="fas fa-chair text-[10px]"></i>
+        ว่าง {item.remainingSeats} / {item.maxSeats} ที่นั่ง
+      </span>
+    );
+  };
 
   return (
     <div className="bg-white p-6 md:p-8 rounded-lg shadow-sm border border-border">
-      <h3 className="text-xl font-semibold mb-6 text-primary border-b pb-2">
-        <i className="fa-solid fa-chalkboard-user"></i> 5. หลักสูตรที่ประสงค์เข้าอบรม
-      </h3>
+      <div className="flex flex-wrap items-center justify-between gap-2 mb-6 border-b pb-2">
+        <h3 className="text-xl font-semibold text-primary">
+          <i className="fa-solid fa-chalkboard-user"></i> 5. หลักสูตรที่ประสงค์เข้าอบรม
+        </h3>
+        <button
+          type="button"
+          onClick={() => void loadCourseAndSeatData()}
+          disabled={refreshingSeats}
+          className="text-xs px-3 py-1.5 rounded-md border border-blue-200 bg-blue-50 text-primary hover:bg-blue-100 font-medium inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+        >
+          <i className={`fas fa-sync-alt ${refreshingSeats ? 'fa-spin' : ''}`}></i>
+          อัปเดตที่นั่งคงเหลือล่าสุด
+        </button>
+      </div>
       
       <form onSubmit={handleNext} noValidate>
         <div className="mb-6">
           <span className="block mb-2 font-medium text-textMain">ระดับคอร์ส <span className="text-red-500 font-bold">*</span></span>
           <div className="flex flex-col gap-3">
-            {courseOptions.map((course, idx) => (
-              <label key={idx} className={`flex items-center gap-3 cursor-pointer p-3 border rounded-md transition-colors bg-white ${errors.courseType ? 'border-error' : 'hover:bg-gray-50'}`}>
-                <input
-                  type="radio"
-                  name="courseType"
-                  className="w-4 h-4 accent-primary"
-                  value={course.id?.toString()}
-                  checked={formData.courseType === course.id?.toString()}
-                  onChange={() => {
-                    const stampedKeep = Array.isArray(formData.stampedPreviousCourses) ? formData.stampedPreviousCourses : [];
-                    updateData({ courseType: course.id?.toString(), trainingDate: '', previousCourses: stampedKeep, selectedSubjects: [] });
-                    if (errors.courseType) setErrors(prev => ({ ...prev, courseType: '' }));
-                  }}
-                />
-                {course.courseName}
-              </label>
-            ))}
+            {courseOptions.map((course, idx) => {
+              const isClosedFull = Boolean(course.dateId !== null && course.maxSeats > 0 && course.isFull && !course.waitlistEnabled);
+              return (
+                <label
+                  key={idx}
+                  className={`flex flex-wrap items-center justify-between gap-2 p-3 border rounded-md transition-colors ${
+                    isClosedFull
+                      ? 'bg-gray-100 opacity-65 cursor-not-allowed border-gray-200'
+                      : `bg-white cursor-pointer ${errors.courseType ? 'border-error' : 'hover:bg-gray-50'}`
+                  }`}
+                >
+                  <div className="flex items-center gap-3">
+                    <input
+                      type="radio"
+                      name="courseType"
+                      className="w-4 h-4 accent-primary"
+                      value={course.id?.toString()}
+                      disabled={isClosedFull}
+                      checked={formData.courseType === course.id?.toString()}
+                      onChange={() => {
+                        if (isClosedFull) return;
+                        const stampedKeep = Array.isArray(formData.stampedPreviousCourses) ? formData.stampedPreviousCourses : [];
+                        updateData({ courseType: course.id?.toString(), trainingDate: '', previousCourses: stampedKeep, selectedSubjects: [] });
+                        if (errors.courseType) setErrors(prev => ({ ...prev, courseType: '' }));
+                      }}
+                    />
+                    <span className="font-medium text-gray-800">{course.courseName}</span>
+                  </div>
+                  {course.dateId !== null && renderSeatBadge(course)}
+                </label>
+              );
+            })}
           </div>
           {errors.courseType && <p className="text-error text-sm mt-2">{errors.courseType}</p>}
         </div>
@@ -281,26 +360,31 @@ export default function Tab5Course() {
                 }).map((otherCourse, idx) => {
                   // Replicate the previous string-based includes check to disable options
                   const prevCourseNames = (formData.previousCourses || []).map(pId => renewCourseCheckboxes.find(c => c.id === pId)?.name || '');
-                  const isDisabled = prevCourseNames.some(prevName => prevName && otherCourse.name.includes(prevName));
+                  const isAlreadyTaken = prevCourseNames.some(prevName => prevName && otherCourse.name.includes(prevName));
+                  const isClosedFull = Boolean(otherCourse.maxSeats > 0 && otherCourse.isFull && !otherCourse.waitlistEnabled);
+                  const isDisabled = isAlreadyTaken || isClosedFull;
                   return (
-                    <label key={idx} className={`flex items-start gap-3 p-3 border rounded-md ${isDisabled ? 'bg-gray-100 opacity-60 cursor-not-allowed' : 'bg-white hover:bg-gray-50 cursor-pointer'}`}>
-                      <input
-                        type="checkbox"
-                        name="selectedSubjects"
-                        className={`mt-1 w-4 h-4 ${isDisabled ? '' : 'accent-primary cursor-pointer'}`}
-                        value={otherCourse.id}
-                        checked={(formData.selectedSubjects || []).some(val => {
-                          const strVal = val.toString().trim();
-                          if (strVal === otherCourse.id.toString()) return true;
-                          if (otherCourse.name === strVal) return true;
-                          // Only do substring match if it's NOT a numeric ID, to prevent '6' matching year '2569'
-                          if (!/^\d+$/.test(strVal) && otherCourse.name.includes(strVal)) return true;
-                          return false;
-                        })}
-                        disabled={isDisabled}
-                        onChange={(e) => handleCheckboxChange('selectedSubjects', otherCourse.id, e.target.checked)}
-                      />
-                      <span className="text-sm">{otherCourse.name}</span>
+                    <label key={idx} className={`flex flex-wrap items-center justify-between gap-2 p-3 border rounded-md ${isDisabled ? 'bg-gray-100 opacity-65 cursor-not-allowed' : 'bg-white hover:bg-gray-50 cursor-pointer'}`}>
+                      <div className="flex items-start gap-3 flex-1 min-w-[240px]">
+                        <input
+                          type="checkbox"
+                          name="selectedSubjects"
+                          className={`mt-1 w-4 h-4 ${isDisabled ? '' : 'accent-primary cursor-pointer'}`}
+                          value={otherCourse.id}
+                          checked={(formData.selectedSubjects || []).some(val => {
+                            const strVal = val.toString().trim();
+                            if (strVal === otherCourse.id.toString()) return true;
+                            if (otherCourse.name === strVal) return true;
+                            // Only do substring match if it's NOT a numeric ID, to prevent '6' matching year '2569'
+                            if (!/^\d+$/.test(strVal) && otherCourse.name.includes(strVal)) return true;
+                            return false;
+                          })}
+                          disabled={isDisabled}
+                          onChange={(e) => handleCheckboxChange('selectedSubjects', otherCourse.id, e.target.checked)}
+                        />
+                        <span className="text-sm">{otherCourse.name}</span>
+                      </div>
+                      {renderSeatBadge(otherCourse)}
                     </label>
                   );
                 })}
@@ -315,10 +399,26 @@ export default function Tab5Course() {
           <div className="mb-6 animate-[fadeIn_0.3s]" id="trainingDate">
             <label className="block mb-3 font-medium text-primary text-lg">{selectedCourseObj.courseName} <span className="text-red-500 font-bold">*</span></label>
             <div className="flex flex-col gap-3">
-              <label className={`flex items-center gap-3 cursor-pointer p-3 border rounded-md bg-white ${errors.trainingDate ? 'border-error' : 'hover:bg-gray-50'}`}>
-                <input type="radio" name="trainingDate" className="w-4 h-4 accent-primary" value={selectedCourseObj.dateId?.toString()} checked={formData.trainingDate === selectedCourseObj.dateId?.toString()} onChange={(e) => { updateData({ trainingDate: e.target.value }); if (errors.trainingDate) setErrors(prev => ({ ...prev, trainingDate: '' })); }} />
-                {selectedCourseObj.dateDisplay}
-              </label>
+              {(() => {
+                const isClosedFull = Boolean(selectedCourseObj.maxSeats > 0 && selectedCourseObj.isFull && !selectedCourseObj.waitlistEnabled);
+                return (
+                  <label className={`flex flex-wrap items-center justify-between gap-2 p-3 border rounded-md ${isClosedFull ? 'bg-gray-100 opacity-65 cursor-not-allowed' : 'bg-white cursor-pointer hover:bg-gray-50'} ${errors.trainingDate ? 'border-error' : ''}`}>
+                    <div className="flex items-center gap-3">
+                      <input
+                        type="radio"
+                        name="trainingDate"
+                        className="w-4 h-4 accent-primary"
+                        disabled={isClosedFull}
+                        value={selectedCourseObj.dateId?.toString()}
+                        checked={formData.trainingDate === selectedCourseObj.dateId?.toString()}
+                        onChange={(e) => { updateData({ trainingDate: e.target.value }); if (errors.trainingDate) setErrors(prev => ({ ...prev, trainingDate: '' })); }}
+                      />
+                      <span>{selectedCourseObj.dateDisplay}</span>
+                    </div>
+                    {renderSeatBadge(selectedCourseObj)}
+                  </label>
+                );
+              })()}
             </div>
             {errors.trainingDate && <p className="text-error text-sm mt-2">{errors.trainingDate}</p>}
           </div>
