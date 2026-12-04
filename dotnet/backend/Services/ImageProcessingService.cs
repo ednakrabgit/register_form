@@ -21,7 +21,8 @@ namespace backend.Services
         int Width,
         int Height,
         int AutoRotatedDegrees = 0,
-        string OrientationMethod = "none")
+        string OrientationMethod = "none",
+        bool WasAutoFlipped = false)
     {
         public bool WasAutoRotated => AutoRotatedDegrees != 0 || OrientationMethod == "exif";
     }
@@ -31,6 +32,14 @@ namespace backend.Services
         Task<ProcessedImageResult> ValidateAndNormalizeAsync(
             Stream inputStream,
             string? originalFileName = null,
+            int maxTargetBytes = ImageProcessingService.DefaultMaxTargetBytes,
+            string? documentType = null,
+            CancellationToken cancellationToken = default);
+
+        Task<ProcessedImageResult> TransformAndNormalizeAsync(
+            byte[] rawBytes,
+            int rotateDegrees = 0,
+            bool flipHorizontal = false,
             int maxTargetBytes = ImageProcessingService.DefaultMaxTargetBytes,
             CancellationToken cancellationToken = default);
     }
@@ -54,6 +63,7 @@ namespace backend.Services
             Stream inputStream,
             string? originalFileName = null,
             int maxTargetBytes = DefaultMaxTargetBytes,
+            string? documentType = null,
             CancellationToken cancellationToken = default)
         {
             using var rawMs = new MemoryStream();
@@ -93,19 +103,24 @@ namespace backend.Services
             bool exifRotated = origin != SKEncodedOrigin.TopLeft && origin != SKEncodedOrigin.Default;
             using var exifOriented = ApplyExifOrientation(decodedBitmap, origin);
 
-            // Step 2: Detect text-based orientation (0 / 90 / 180 / 270) via OCR and auto-correct if rotated/upside-down
-            var ocrOrientation = await _orientationService.DetectClockwiseRotationAsync(exifOriented, cancellationToken);
+            // Step 2: Detect text-based orientation (0 / 90 / 180 / 270) and horizontal mirror via OCR
+            var ocrOrientation = await _orientationService.DetectClockwiseRotationAsync(exifOriented, documentType, cancellationToken);
             int ocrRotateDeg = ocrOrientation.ClockwiseDegrees;
-            string orientationMethod = ocrRotateDeg != 0
+            bool ocrFlipHorizontal = ocrOrientation.FlipHorizontal;
+            string orientationMethod = (ocrRotateDeg != 0 || ocrFlipHorizontal)
                 ? ocrOrientation.Method
                 : (exifRotated ? "exif" : "none");
 
-            using var uprightBitmap = ocrRotateDeg != 0
+            using var rotatedBitmap = ocrRotateDeg != 0
                 ? ImageOrientationService.RotateBitmapClockwise(exifOriented, ocrRotateDeg)
                 : exifOriented.Copy();
 
-            // If no rotation was needed and file is already within 500 KB -> keep original bytes untouched
-            if (!exifRotated && ocrRotateDeg == 0 && rawBytes.Length <= maxTargetBytes)
+            using var uprightBitmap = ocrFlipHorizontal
+                ? ImageOrientationService.FlipBitmapHorizontal(rotatedBitmap)
+                : rotatedBitmap.Copy();
+
+            // If no rotation/flip was needed and file is already within 500 KB -> keep original bytes untouched
+            if (!exifRotated && ocrRotateDeg == 0 && !ocrFlipHorizontal && rawBytes.Length <= maxTargetBytes)
             {
                 var (mime, ext) = ResolveMimeAndExtension(encodedFormat);
                 return new ProcessedImageResult(
@@ -118,9 +133,83 @@ namespace backend.Services
                     Width: uprightBitmap.Width,
                     Height: uprightBitmap.Height,
                     AutoRotatedDegrees: 0,
-                    OrientationMethod: "none");
+                    OrientationMethod: "none",
+                    WasAutoFlipped: false);
             }
 
+            return EncodeUprightBitmap(
+                uprightBitmap,
+                encodedFormat,
+                rawBytes.Length,
+                maxTargetBytes,
+                ocrRotateDeg,
+                orientationMethod,
+                ocrFlipHorizontal,
+                cancellationToken);
+        }
+
+        public Task<ProcessedImageResult> TransformAndNormalizeAsync(
+            byte[] rawBytes,
+            int rotateDegrees = 0,
+            bool flipHorizontal = false,
+            int maxTargetBytes = DefaultMaxTargetBytes,
+            CancellationToken cancellationToken = default)
+        {
+            if (rawBytes == null || rawBytes.Length == 0)
+            {
+                throw new InvalidImageUploadException("ไม่พบข้อมูลไฟล์รูปภาพสำหรับปรับแต่ง");
+            }
+
+            using var skData = SKData.CreateCopy(rawBytes);
+            using var codec = SKCodec.Create(skData);
+            if (codec == null || !IsPreviewableFormat(codec.EncodedFormat))
+            {
+                throw new InvalidImageUploadException("รองรับเฉพาะไฟล์รูปภาพ JPG, PNG, WebP หรือ GIF");
+            }
+
+            using var decodedBitmap = SKBitmap.Decode(codec);
+            if (decodedBitmap == null || decodedBitmap.Width <= 0 || decodedBitmap.Height <= 0)
+            {
+                throw new InvalidImageUploadException("ไม่สามารถอ่านข้อมูลรูปภาพได้");
+            }
+
+            var origin = codec.EncodedOrigin;
+            using var exifOriented = ApplyExifOrientation(decodedBitmap, origin);
+
+            var normalizedDeg = ((rotateDegrees % 360) + 360) % 360;
+            normalizedDeg = normalizedDeg switch { 90 => 90, 180 => 180, 270 => 270, _ => 0 };
+
+            using var rotated = normalizedDeg != 0
+                ? ImageOrientationService.RotateBitmapClockwise(exifOriented, normalizedDeg)
+                : exifOriented.Copy();
+
+            using var transformed = flipHorizontal
+                ? ImageOrientationService.FlipBitmapHorizontal(rotated)
+                : rotated.Copy();
+
+            var result = EncodeUprightBitmap(
+                transformed,
+                codec.EncodedFormat,
+                rawBytes.Length,
+                maxTargetBytes,
+                normalizedDeg,
+                "manual-transform",
+                flipHorizontal,
+                cancellationToken);
+
+            return Task.FromResult(result);
+        }
+
+        private static ProcessedImageResult EncodeUprightBitmap(
+            SKBitmap uprightBitmap,
+            SKEncodedImageFormat encodedFormat,
+            long originalLength,
+            int maxTargetBytes,
+            int rotateDeg,
+            string orientationMethod,
+            bool flipHorizontal,
+            CancellationToken cancellationToken)
+        {
             // Re-encode upright bitmap (and resize/compress if needed so result is strictly <= 500 KB)
             var targetW = uprightBitmap.Width;
             var targetH = uprightBitmap.Height;
@@ -132,7 +221,7 @@ namespace backend.Services
                 targetH = Math.Max(1, (int)Math.Round(targetH * scale));
             }
 
-            // If rotated from a small PNG and the rotated PNG still fits <= maxTargetBytes, preserve PNG format
+            // If rotated/flipped from a small PNG and the adjusted PNG still fits <= maxTargetBytes, preserve PNG format
             if (encodedFormat == SKEncodedImageFormat.Png && targetW == uprightBitmap.Width && targetH == uprightBitmap.Height)
             {
                 using var pngImg = SKImage.FromBitmap(uprightBitmap);
@@ -144,13 +233,14 @@ namespace backend.Services
                         Bytes: pngBytes,
                         ContentType: "image/png",
                         FileExtension: ".png",
-                        OriginalSizeBytes: rawBytes.Length,
+                        OriginalSizeBytes: originalLength,
                         FinalSizeBytes: pngBytes.Length,
-                        WasCompressed: rawBytes.Length > maxTargetBytes,
+                        WasCompressed: originalLength > maxTargetBytes,
                         Width: uprightBitmap.Width,
                         Height: uprightBitmap.Height,
-                        AutoRotatedDegrees: ocrRotateDeg,
-                        OrientationMethod: orientationMethod);
+                        AutoRotatedDegrees: rotateDeg,
+                        OrientationMethod: orientationMethod,
+                        WasAutoFlipped: flipHorizontal);
                 }
             }
 
@@ -181,13 +271,14 @@ namespace backend.Services
                             Bytes: candidate,
                             ContentType: "image/jpeg",
                             FileExtension: ".jpg",
-                            OriginalSizeBytes: rawBytes.Length,
+                            OriginalSizeBytes: originalLength,
                             FinalSizeBytes: candidate.Length,
-                            WasCompressed: rawBytes.Length > maxTargetBytes,
+                            WasCompressed: originalLength > maxTargetBytes,
                             Width: finalW,
                             Height: finalH,
-                            AutoRotatedDegrees: ocrRotateDeg,
-                            OrientationMethod: orientationMethod);
+                            AutoRotatedDegrees: rotateDeg,
+                            OrientationMethod: orientationMethod,
+                            WasAutoFlipped: flipHorizontal);
                     }
                 }
 
@@ -206,13 +297,14 @@ namespace backend.Services
                 Bytes: bestBytes,
                 ContentType: "image/jpeg",
                 FileExtension: ".jpg",
-                OriginalSizeBytes: rawBytes.Length,
+                OriginalSizeBytes: originalLength,
                 FinalSizeBytes: bestBytes.Length,
-                WasCompressed: rawBytes.Length > maxTargetBytes,
+                WasCompressed: originalLength > maxTargetBytes,
                 Width: finalW,
                 Height: finalH,
-                AutoRotatedDegrees: ocrRotateDeg,
-                OrientationMethod: orientationMethod);
+                AutoRotatedDegrees: rotateDeg,
+                OrientationMethod: orientationMethod,
+                WasAutoFlipped: flipHorizontal);
         }
 
         private static bool IsPreviewableFormat(SKEncodedImageFormat format) =>

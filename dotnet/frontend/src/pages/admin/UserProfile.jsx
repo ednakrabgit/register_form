@@ -388,6 +388,9 @@ export default function UserProfile() {
         } else {
           notes.push(formatFileSize(upFile?.sizeBytes ?? prepared.finalSize));
         }
+        if (upFile?.wasAutoFlipped) {
+          notes.push('กลับภาพซ้าย-ขวาอัตโนมัติ (แก้ Mirror)');
+        }
         if (upFile?.wasAutoRotated) {
           notes.push(upFile.autoRotatedDegrees ? `หมุนปรับภาพกลับด้านอัตโนมัติ ${upFile.autoRotatedDegrees}°` : 'หมุนปรับทิศทางภาพอัตโนมัติ');
         }

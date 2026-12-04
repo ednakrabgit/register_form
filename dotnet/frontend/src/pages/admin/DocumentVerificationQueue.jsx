@@ -59,6 +59,7 @@ export default function DocumentVerificationQueue() {
   const [rejectTarget, setRejectTarget] = useState(null);
   const [rejectReason, setRejectReason] = useState('');
   const [submittingId, setSubmittingId] = useState(null);
+  const [transformingDoc, setTransformingDoc] = useState(false);
 
   const loadQueue = useCallback(async () => {
     setLoading(true);
@@ -86,6 +87,37 @@ export default function DocumentVerificationQueue() {
       setLoading(false);
     }
   }, [statusFilter, docTypeFilter, branchId, masterDegreeOnly, searchTerm]);
+
+  const handleTransformPreviewDoc = async ({ rotateDegrees = 0, flipHorizontal = false }) => {
+    if (!previewDoc?.documentId || !canVerify || transformingDoc) return;
+    setTransformingDoc(true);
+    try {
+      const res = await fetch(`${API_BASE_URL}/upload/transform/${previewDoc.documentId}`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...getAuthHeaders()
+        },
+        body: JSON.stringify({ rotateDegrees, flipHorizontal })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        alert(data.message || 'ปรับทิศทางรูปภาพไม่สำเร็จ');
+        return;
+      }
+      const nextUrl = data.publicUrl || `${API_ORIGIN}${data.filePath}?t=${Date.now()}`;
+      setPreviewDoc(prev => prev ? {
+        ...prev,
+        imageUrl: nextUrl,
+        publicUrl: data.publicUrl || nextUrl
+      } : null);
+      void loadQueue();
+    } catch (err) {
+      alert(err?.message || 'เกิดข้อผิดพลาดในการปรับทิศทางรูปภาพ');
+    } finally {
+      setTransformingDoc(false);
+    }
+  };
 
   useEffect(() => {
     void loadQueue();
@@ -311,6 +343,7 @@ export default function DocumentVerificationQueue() {
                           <button
                             type="button"
                             onClick={() => setPreviewDoc({
+                              documentId: item.documentId,
                               imageUrl: fullFileUrl,
                               publicUrl: fullFileUrl,
                               title: `${item.documentTypeLabel} — ${item.fullName}`,
@@ -495,6 +528,9 @@ export default function DocumentVerificationQueue() {
           publicUrl={previewDoc.publicUrl}
           title={previewDoc.title}
           subtitle={previewDoc.subtitle}
+          canTransform={canVerify && Boolean(previewDoc.documentId)}
+          transforming={transformingDoc}
+          onTransform={handleTransformPreviewDoc}
         />
       )}
 

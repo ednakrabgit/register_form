@@ -7,7 +7,7 @@ import TrainingHours5ySummary from '../../components/TrainingHours5ySummary';
 import BranchContactCard from '../../components/BranchContactCard';
 import RegistrationConfirmationModal from '../../components/RegistrationConfirmationModal';
 import TrainingCertificateModal from '../../components/TrainingCertificateModal';
-import { ALLOWED_IMAGE_ACCEPT, prepareImageForUpload } from '../../utils/imageUploadHelper';
+import { ALLOWED_IMAGE_ACCEPT, formatUploadCorrectionNotice, prepareImageForUpload } from '../../utils/imageUploadHelper';
 
 const APPLICANT_DOC_TYPES = [
   { key: 'Profile', label: 'รูปถ่ายหน้าตรง', required: true },
@@ -49,9 +49,15 @@ export default function MyRegistrations() {
         alert(j.message || 'อัปโหลดไฟล์ไม่สำเร็จ');
         return;
       }
+      const upData = await res.json().catch(() => ({}));
+      const correctionNotice = formatUploadCorrectionNotice(upData?.files);
       const pRes = await fetch(`${API_BASE_URL}/person/${user.nationId}`);
       if (pRes.ok) setPersonData(await pRes.json());
-      setUploadNotice('อัปโหลดไฟล์ซ่อมสำเร็จ สถานะเปลี่ยนเป็น "รอตรวจสอบ" แล้วครับ');
+      setUploadNotice(
+        correctionNotice
+          ? `อัปโหลดไฟล์ซ่อมสำเร็จ สถานะเปลี่ยนเป็น "รอตรวจสอบ" แล้วครับ (${correctionNotice})`
+          : 'อัปโหลดไฟล์ซ่อมสำเร็จ สถานะเปลี่ยนเป็น "รอตรวจสอบ" แล้วครับ'
+      );
     } catch (err) {
       alert(err?.message || 'เกิดข้อผิดพลาดในการอัปโหลดไฟล์');
     } finally {

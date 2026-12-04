@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using backend.Common;
@@ -7,6 +8,7 @@ using backend.Services;
 using System.IO;
 using System;
 using System.Linq;
+using System.Net.Http;
 using System.Threading.Tasks;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
@@ -100,6 +102,7 @@ namespace backend.Controllers
                         rawStream,
                         file.FileName,
                         ImageProcessingService.DefaultMaxTargetBytes,
+                        docType,
                         HttpContext.RequestAborted);
                     preparedUploads.Add((docType, file.FileName, processed));
                 }
@@ -176,6 +179,7 @@ namespace backend.Controllers
                     WasCompressed = processed.WasCompressed,
                     WasAutoRotated = processed.WasAutoRotated,
                     AutoRotatedDegrees = processed.AutoRotatedDegrees,
+                    WasAutoFlipped = processed.WasAutoFlipped,
                     OrientationMethod = processed.OrientationMethod,
                     Width = processed.Width,
                     Height = processed.Height,
@@ -270,6 +274,166 @@ namespace backend.Controllers
             }
 
             return Ok(new { message = "Files uploaded successfully to Google Cloud Storage and history recorded", files = uploadedSummary });
+        }
+
+        public class TransformDocumentRequest
+        {
+            public int RotateDegrees { get; set; } = 0;
+            public bool FlipHorizontal { get; set; } = false;
+        }
+
+        [Authorize]
+        [HttpPost("transform/{docId:int}")]
+        public async Task<IActionResult> TransformDocument(int docId, [FromBody] TransformDocumentRequest request)
+        {
+            var callerRole = RoleHierarchy.GetCallerRole(HttpContext);
+            if (string.IsNullOrWhiteSpace(callerRole) ||
+                string.Equals(callerRole, "Applicant", StringComparison.OrdinalIgnoreCase) ||
+                RoleHierarchy.IsViewerOnlyRole(callerRole))
+            {
+                return StatusCode(403, new { message = "ไม่มีสิทธิ์ปรับทิศทาง/กลับภาพเอกสาร" });
+            }
+
+            if (request == null || (request.RotateDegrees % 360 == 0 && !request.FlipHorizontal))
+            {
+                return BadRequest(new { message = "กรุณาระบุการหมุนภาพหรือกลับภาพซ้าย-ขวา" });
+            }
+
+            var doc = await _context.PersonDocuments.FirstOrDefaultAsync(d => d.Id == docId);
+            if (doc == null)
+            {
+                return NotFound(new { message = "ไม่พบเอกสารที่ต้องการแก้ไข" });
+            }
+
+            var caller = BranchScopeHelper.GetCallerContext(HttpContext, _context);
+            if (caller.IsBranchScoped)
+            {
+                var inBranch = await BranchScopeHelper.IsPersonInAllowedBranchesAsync(_context, doc.NationId, caller.AllowedBranchIds);
+                if (!inBranch)
+                {
+                    return StatusCode(403, new { message = "ท่านไม่มีสิทธิ์แก้ไขเอกสารของผู้สมัครนอกสาขาที่ได้รับมอบหมาย" });
+                }
+            }
+
+            byte[]? sourceBytes = null;
+            string? oldObjectName = null;
+            if (_gcsStorage.TryExtractObjectName(doc.FilePath, out var gcsObj))
+            {
+                oldObjectName = gcsObj;
+                var downloaded = await _gcsStorage.DownloadObjectAsync(gcsObj, HttpContext.RequestAborted);
+                sourceBytes = downloaded?.Data;
+            }
+            else if (!string.IsNullOrWhiteSpace(doc.FilePath) &&
+                     (doc.FilePath.StartsWith("https://", StringComparison.OrdinalIgnoreCase) ||
+                      doc.FilePath.StartsWith("http://", StringComparison.OrdinalIgnoreCase)))
+            {
+                using var http = new HttpClient();
+                sourceBytes = await http.GetByteArrayAsync(doc.FilePath, HttpContext.RequestAborted);
+            }
+            else if (doc.FileData != null && doc.FileData.Length > 0)
+            {
+                sourceBytes = doc.FileData;
+            }
+
+            if (sourceBytes == null || sourceBytes.Length == 0)
+            {
+                return NotFound(new { message = "ไม่สามารถดึงไฟล์รูปภาพต้นฉบับจากระบบจัดเก็บได้" });
+            }
+
+            ProcessedImageResult processed;
+            try
+            {
+                processed = await _imageProcessing.TransformAndNormalizeAsync(
+                    sourceBytes,
+                    request.RotateDegrees,
+                    request.FlipHorizontal,
+                    ImageProcessingService.DefaultMaxTargetBytes,
+                    HttpContext.RequestAborted);
+            }
+            catch (InvalidImageUploadException ex)
+            {
+                return BadRequest(new { message = ex.Message });
+            }
+
+            var docType = string.IsNullOrWhiteSpace(doc.DocumentType) ? "Document" : doc.DocumentType;
+            var fileName = $"{doc.NationId}_{docType}{processed.FileExtension}";
+            string newObjName;
+            string newPublicUrl;
+            using (var ms = new MemoryStream(processed.Bytes, writable: false))
+            {
+                (newObjName, newPublicUrl) = await _gcsStorage.UploadDocumentAsync(
+                    doc.NationId,
+                    docType,
+                    ms,
+                    processed.ContentType,
+                    fileName,
+                    HttpContext.RequestAborted);
+            }
+
+            var oldPath = doc.FilePath;
+            doc.FilePath = newPublicUrl;
+            doc.FileData = null;
+            doc.ContentType = processed.ContentType;
+            doc.UploadedAt = DateTime.Now;
+            _context.PersonDocuments.Update(doc);
+
+            var callerUsername = User?.Identity?.Name ?? callerRole;
+            var reg = await _context.PersonRegistrations
+                .OrderByDescending(r => r.Id)
+                .FirstOrDefaultAsync(r => r.NationId == doc.NationId);
+
+            var oldSnap = new { doc.Id, doc.NationId, doc.DocumentType, FilePath = oldPath };
+            var newSnap = new
+            {
+                Action = "ปรับหมุน/กลับภาพซ้าย-ขวาเอกสาร (Admin)",
+                doc.Id,
+                doc.NationId,
+                doc.DocumentType,
+                FilePath = newPublicUrl,
+                RotateDegrees = request.RotateDegrees,
+                FlipHorizontal = request.FlipHorizontal,
+                UpdatedBy = callerUsername
+            };
+
+            _context.RegisterHistories.Add(new RegisterHistory
+            {
+                RegisterId = reg?.Id ?? 0,
+                EditedByType = callerRole.ToLowerInvariant(),
+                CreatedBy = callerUsername,
+                OldData = JsonSerializer.Serialize(oldSnap),
+                NewData = JsonSerializer.Serialize(newSnap),
+                CreatedAt = DateTime.Now
+            });
+            _context.RegistrationHistoriesNew.Add(new RegistrationHistoryModel
+            {
+                NationId = doc.NationId,
+                RegisterId = reg?.Id,
+                EditedByType = callerRole.ToLowerInvariant(),
+                CreatedBy = callerUsername,
+                OldData = JsonSerializer.Serialize(oldSnap),
+                NewData = JsonSerializer.Serialize(newSnap),
+                CreatedAt = DateTime.Now
+            });
+
+            await _context.SaveChangesAsync();
+
+            if (!string.IsNullOrEmpty(oldObjectName) && oldObjectName != newObjName)
+            {
+                await _gcsStorage.DeleteObjectAsync(oldObjectName, HttpContext.RequestAborted);
+            }
+
+            return Ok(new
+            {
+                message = "ปรับแต่งทิศทางรูปภาพเรียบร้อยแล้ว",
+                documentId = doc.Id,
+                documentType = doc.DocumentType,
+                publicUrl = newPublicUrl,
+                filePath = $"/api/admin/documents/{doc.Id}/file",
+                width = processed.Width,
+                height = processed.Height,
+                sizeBytes = processed.FinalSizeBytes,
+                uploadedAt = doc.UploadedAt
+            });
         }
     }
 }

@@ -2,7 +2,7 @@ import { API_BASE_URL, API_ORIGIN } from '../../config/api';
 import { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import Button from '../../components/Button';
-import { ALLOWED_IMAGE_ACCEPT, formatFileSize, prepareImageForUpload } from '../../utils/imageUploadHelper';
+import { ALLOWED_IMAGE_ACCEPT, formatFileSize, formatUploadCorrectionNotice, prepareImageForUpload, transformImageFile } from '../../utils/imageUploadHelper';
 
 export default function UploadPage() {
   const location = useLocation();
@@ -90,6 +90,37 @@ export default function UploadPage() {
     }
   };
 
+  const handleTransformLocalFile = async (type, transform) => {
+    const currentFile = files[type];
+    if (!currentFile) return;
+
+    setProcessingType(type);
+    setFileErrors(prev => ({ ...prev, [type]: '' }));
+    try {
+      const transformed = await transformImageFile(currentFile, transform);
+      const nextPreviewUrl = URL.createObjectURL(transformed.file);
+      setFilePreviews(prev => {
+        if (prev[type]) URL.revokeObjectURL(prev[type]);
+        return { ...prev, [type]: nextPreviewUrl };
+      });
+      setFiles(prev => ({ ...prev, [type]: transformed.file }));
+      setFileMeta(prev => ({
+        ...prev,
+        [type]: {
+          originalSize: transformed.originalSize,
+          finalSize: transformed.finalSize,
+          wasCompressed: prev[type]?.wasCompressed || transformed.wasCompressed,
+          width: transformed.width,
+          height: transformed.height
+        }
+      }));
+    } catch (err) {
+      setFileErrors(prev => ({ ...prev, [type]: err?.message || 'ไม่สามารถปรับแต่งภาพได้' }));
+    } finally {
+      setProcessingType(null);
+    }
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     
@@ -124,10 +155,8 @@ export default function UploadPage() {
       }
 
       const upData = await res.json().catch(() => ({}));
-      const rotatedFiles = (upData?.files || []).filter(f => f.wasAutoRotated);
-      const rotateNote = rotatedFiles.length > 0
-        ? `\n(ตรวจพบภาพกลับด้าน ${rotatedFiles.length} ไฟล์ ระบบได้หมุนปรับทิศทางให้ถูกต้องอัตโนมัติแล้ว)`
-        : '';
+      const correctionNotice = formatUploadCorrectionNotice(upData?.files);
+      const rotateNote = correctionNotice ? `\n(${correctionNotice})` : '';
 
       alert(`อัปโหลดเอกสารเรียบร้อยแล้ว${rotateNote}`);
       void navigate('/enquiry?national_id=' + nationalId);
@@ -282,12 +311,16 @@ export default function UploadPage() {
                   <button type="button" onClick={() => setPreviewImage(filePreviews.profile)} className="w-14 h-16 rounded overflow-hidden border border-emerald-300 shrink-0 cursor-zoom-in">
                     <img src={filePreviews.profile} alt="ตัวอย่างไฟล์ภาพที่ 1" className="w-full h-full object-cover" />
                   </button>
-                  <div className="text-xs text-emerald-800">
+                  <div className="text-xs text-emerald-800 flex-1">
                     <p className="font-semibold">ตรวจสอบภาพผ่านแล้ว ({fileMeta.profile.width}×{fileMeta.profile.height} px)</p>
                     <p>
                       ขนาดพร้อมอัปโหลด: <strong>{formatFileSize(fileMeta.profile.finalSize)}</strong>
                       {fileMeta.profile.wasCompressed && ` (ย่อขนาดอัตโนมัติจาก ${formatFileSize(fileMeta.profile.originalSize)})`}
                     </p>
+                    <div className="mt-1.5 flex flex-wrap gap-1.5">
+                      <button type="button" disabled={processingType === 'profile'} onClick={() => void handleTransformLocalFile('profile', { rotateDegrees: 90 })} className="px-2 py-0.5 rounded bg-white border border-emerald-300 text-emerald-900 hover:bg-emerald-100 cursor-pointer font-medium">หมุนขวา 90°</button>
+                      <button type="button" disabled={processingType === 'profile'} onClick={() => void handleTransformLocalFile('profile', { flipHorizontal: true })} className="px-2 py-0.5 rounded bg-white border border-emerald-300 text-emerald-900 hover:bg-emerald-100 cursor-pointer font-medium">กลับซ้าย-ขวา</button>
+                    </div>
                   </div>
                 </div>
               )}
@@ -314,12 +347,16 @@ export default function UploadPage() {
                   <button type="button" onClick={() => setPreviewImage(filePreviews.idCardWithFace)} className="w-14 h-16 rounded overflow-hidden border border-emerald-300 shrink-0 cursor-zoom-in">
                     <img src={filePreviews.idCardWithFace} alt="ตัวอย่างไฟล์ภาพที่ 2" className="w-full h-full object-cover" />
                   </button>
-                  <div className="text-xs text-emerald-800">
+                  <div className="text-xs text-emerald-800 flex-1">
                     <p className="font-semibold">ตรวจสอบภาพผ่านแล้ว ({fileMeta.idCardWithFace.width}×{fileMeta.idCardWithFace.height} px)</p>
                     <p>
                       ขนาดพร้อมอัปโหลด: <strong>{formatFileSize(fileMeta.idCardWithFace.finalSize)}</strong>
                       {fileMeta.idCardWithFace.wasCompressed && ` (ย่อขนาดอัตโนมัติจาก ${formatFileSize(fileMeta.idCardWithFace.originalSize)})`}
                     </p>
+                    <div className="mt-1.5 flex flex-wrap gap-1.5">
+                      <button type="button" disabled={processingType === 'idCardWithFace'} onClick={() => void handleTransformLocalFile('idCardWithFace', { rotateDegrees: 90 })} className="px-2 py-0.5 rounded bg-white border border-emerald-300 text-emerald-900 hover:bg-emerald-100 cursor-pointer font-medium">หมุนขวา 90°</button>
+                      <button type="button" disabled={processingType === 'idCardWithFace'} onClick={() => void handleTransformLocalFile('idCardWithFace', { flipHorizontal: true })} className="px-2 py-0.5 rounded bg-white border border-emerald-300 text-emerald-900 hover:bg-emerald-100 cursor-pointer font-medium">กลับซ้าย-ขวา (แก้ Mirror)</button>
+                    </div>
                   </div>
                 </div>
               )}
@@ -346,12 +383,16 @@ export default function UploadPage() {
                   <button type="button" onClick={() => setPreviewImage(filePreviews.idCard)} className="w-14 h-16 rounded overflow-hidden border border-emerald-300 shrink-0 cursor-zoom-in">
                     <img src={filePreviews.idCard} alt="ตัวอย่างไฟล์ภาพที่ 3" className="w-full h-full object-cover" />
                   </button>
-                  <div className="text-xs text-emerald-800">
+                  <div className="text-xs text-emerald-800 flex-1">
                     <p className="font-semibold">ตรวจสอบภาพผ่านแล้ว ({fileMeta.idCard.width}×{fileMeta.idCard.height} px)</p>
                     <p>
                       ขนาดพร้อมอัปโหลด: <strong>{formatFileSize(fileMeta.idCard.finalSize)}</strong>
                       {fileMeta.idCard.wasCompressed && ` (ย่อขนาดอัตโนมัติจาก ${formatFileSize(fileMeta.idCard.originalSize)})`}
                     </p>
+                    <div className="mt-1.5 flex flex-wrap gap-1.5">
+                      <button type="button" disabled={processingType === 'idCard'} onClick={() => void handleTransformLocalFile('idCard', { rotateDegrees: 90 })} className="px-2 py-0.5 rounded bg-white border border-emerald-300 text-emerald-900 hover:bg-emerald-100 cursor-pointer font-medium">หมุนขวา 90°</button>
+                      <button type="button" disabled={processingType === 'idCard'} onClick={() => void handleTransformLocalFile('idCard', { flipHorizontal: true })} className="px-2 py-0.5 rounded bg-white border border-emerald-300 text-emerald-900 hover:bg-emerald-100 cursor-pointer font-medium">กลับซ้าย-ขวา</button>
+                    </div>
                   </div>
                 </div>
               )}

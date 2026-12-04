@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { Check, Copy, ExternalLink, X, AlertCircle } from 'lucide-react';
+import { Check, Copy, ExternalLink, X, AlertCircle, RotateCw, FlipHorizontal2, Loader2 } from 'lucide-react';
 
 let lastCopyAnnouncement = '';
 
@@ -33,6 +33,9 @@ export default function ImagePreviewModal({
   publicUrl,
   title = 'แสดงรูปภาพ',
   subtitle = '',
+  canTransform = false,
+  transforming = false,
+  onTransform = null,
   onClose,
 }) {
   const dialogRef = useRef(null);
@@ -213,6 +216,33 @@ export default function ImagePreviewModal({
 
         {/* Public Link & Action Footer */}
         <div className="px-5 py-4 bg-white border-t border-slate-200 space-y-3">
+          {canTransform && typeof onTransform === 'function' && (
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-100">
+              <span className="text-xs font-semibold text-slate-600">
+                ปรับทิศทางภาพ (กรณีภาพกลับด้าน/ตะแคง):
+              </span>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={transforming}
+                  onClick={() => onTransform({ rotateDegrees: 0, flipHorizontal: true })}
+                  className="min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-amber-50 text-amber-800 hover:bg-amber-100 border border-amber-300 transition-colors cursor-pointer disabled:opacity-50"
+                >
+                  {transforming ? <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" /> : <FlipHorizontal2 className="w-3.5 h-3.5" aria-hidden="true" />}
+                  กลับซ้าย-ขวา (แก้ Mirror)
+                </button>
+                <button
+                  type="button"
+                  disabled={transforming}
+                  onClick={() => onTransform({ rotateDegrees: 90, flipHorizontal: false })}
+                  className="min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-blue-50 text-blue-800 hover:bg-blue-100 border border-blue-200 transition-colors cursor-pointer disabled:opacity-50"
+                >
+                  {transforming ? <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" /> : <RotateCw className="w-3.5 h-3.5" aria-hidden="true" />}
+                  หมุนขวา 90°
+                </button>
+              </div>
+            </div>
+          )}
           <div className="flex flex-col gap-1.5">
             <label htmlFor={urlInputId} className="text-xs font-semibold text-slate-600">
               ลิงก์สาธารณะ (Public Link)

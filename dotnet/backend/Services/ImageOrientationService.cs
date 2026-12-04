@@ -16,39 +16,47 @@ namespace backend.Services
     public sealed record OrientationDetectionResult(
         int ClockwiseDegrees,
         string Method,
-        double Confidence);
+        double Confidence,
+        bool FlipHorizontal = false);
 
     public interface IImageOrientationService
     {
         Task<OrientationDetectionResult> DetectClockwiseRotationAsync(
             SKBitmap bitmap,
+            string? documentType = null,
             CancellationToken cancellationToken = default);
     }
 
     public class ImageOrientationService : IImageOrientationService
     {
+        private sealed record OcrScoreResult(double Score, int StrongKeywordHits, bool HasThaiIdNumber);
+
         private readonly ILogger<ImageOrientationService> _logger;
         private readonly Lazy<bool> _tesseractAvailable;
         private readonly Lazy<string> _ocrLanguages;
 
         private const int OsdMaxDimension = 1400;
         private const int OcrMaxDimension = 960;
+        private const int SparseOcrMaxDimension = 2400;
         private const int ProcessTimeoutMs = 9000;
 
-        // Strong positive keywords commonly present on Thai ID cards, agent licenses, and registration docs
-        private static readonly string[] DocumentKeywords =
+        // Multi-char unambiguous terms present on Thai ID cards, agent licenses, and registration docs
+        private static readonly string[] StrongDocumentKeywords =
         {
             "บัตรประจำตัวประชาชน", "ประจำตัวประชาชน", "ประชาชน", "เลขประจำตัว",
-            "เกิดวันที่", "วันออกบัตร", "วันหมดอายุ", "ศาสนา", "ที่อยู่",
-            "จังหวัด", "อำเภอ", "ตำบล", "แขวง", "เขต", "กรุงเทพ",
-            "นาย", "นาง", "นางสาว", "วิริยะ", "ประกันภัย", "ใบอนุญาต", "ตัวแทน", "นายหน้า",
-            "thai national", "national id", "id card", "identification", "number",
-            "date of birth", "date of issue", "date of expiry", "last name", "name",
-            "religion", "address", "district", "province", "viriyah", "insurance"
+            "ชื่อตัวและชื่อสกุล", "เกิดวันที่", "วันออกบัตร", "วันหมดอายุ", "ศาสนา", "ที่อยู่",
+            "จังหวัด", "อำเภอ", "ตำบล", "กรุงเทพ", "วิริยะ", "ประกันภัย",
+            "ใบอนุญาต", "ตัวแทน", "นายหน้า", "ปริญญา", "มหาบัณฑิต",
+            "thai national", "national id", "id card", "identification",
+            "date of birth", "date of issue", "date of expiry", "last name",
+            "religion", "address", "district", "province", "viriyah", "insurance",
+            "certificate", "university"
         };
 
         private static readonly Regex RotateRegex = new(@"Rotate:\s*(\d+)", RegexOptions.IgnoreCase | RegexOptions.Compiled);
         private static readonly Regex ConfidenceRegex = new(@"Orientation confidence:\s*([0-9]+(?:\.[0-9]+)?)", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex ThaiNationalIdRegex = new(@"\b\d[\s-]?\d{4}[\s-]?\d{5}[\s-]?\d{2}[\s-]?\d\b", RegexOptions.Compiled);
+        private static readonly Regex YearDateRegex = new(@"\b(19\d{2}|20\d{2}|25\d{2})\b", RegexOptions.Compiled);
 
         public ImageOrientationService(ILogger<ImageOrientationService> logger)
         {
@@ -59,39 +67,155 @@ namespace backend.Services
 
         public async Task<OrientationDetectionResult> DetectClockwiseRotationAsync(
             SKBitmap bitmap,
+            string? documentType = null,
             CancellationToken cancellationToken = default)
         {
             if (bitmap == null || bitmap.Width < 32 || bitmap.Height < 32)
             {
-                return new OrientationDetectionResult(0, "none", 0);
+                return new OrientationDetectionResult(0, "none", 0, false);
             }
 
             if (!_tesseractAvailable.Value)
             {
-                return new OrientationDetectionResult(0, "none", 0);
+                return new OrientationDetectionResult(0, "none", 0, false);
             }
 
             try
             {
-                // Stage 1: Fast Tesseract OSD (--psm 0) on high-contrast grayscale image
-                var osdResult = await TryDetectViaOsdAsync(bitmap, cancellationToken);
-                if (osdResult.HasValue && osdResult.Value.Confidence >= 4.5)
+                var isProfile = string.Equals(documentType, "Profile", StringComparison.OrdinalIgnoreCase);
+                var isIdCardFace = string.Equals(documentType, "IDCardFace", StringComparison.OrdinalIgnoreCase);
+                var langs = _ocrLanguages.Value;
+
+                if (string.IsNullOrEmpty(langs))
                 {
-                    _logger.LogInformation(
-                        "Text orientation detected via OSD: rotate={Rotate} deg (confidence={Confidence:F2})",
-                        osdResult.Value.RotateDegrees, osdResult.Value.Confidence);
-                    return new OrientationDetectionResult(osdResult.Value.RotateDegrees, "ocr-osd", osdResult.Value.Confidence);
+                    var osdOnly = await TryDetectViaOsdAsync(bitmap, cancellationToken);
+                    if (osdOnly.HasValue && osdOnly.Value.Confidence >= 4.5)
+                    {
+                        return new OrientationDetectionResult(osdOnly.Value.RotateDegrees, "ocr-osd", osdOnly.Value.Confidence, false);
+                    }
+                    return new OrientationDetectionResult(0, "none", 0, false);
                 }
 
-                // Stage 2: 4-angle Thai+English text readability scoring (handles cropped Thai ID cards & low-confidence OSD)
-                var textResult = await TryDetectViaFourAngleOcrAsync(bitmap, osdResult, cancellationToken);
-                if (textResult.ClockwiseDegrees != 0)
+                // Stage 0: Fast-path upright 0° check using --psm 3 (auto segmentation finds small ID cards inside selfies)
+                int stageMaxDim = isIdCardFace ? SparseOcrMaxDimension : OsdMaxDimension;
+                using var normalGray = PrepareGrayscaleBitmap(bitmap, stageMaxDim);
+                var normal0 = await ScoreOrientationWithOcrAsync(normalGray, langs, 3, cancellationToken);
+
+                if (HasSemanticAnchor(normal0) && normal0.Score >= 55.0)
+                {
+                    _logger.LogInformation(
+                        "Upright orientation confirmed via fast-path --psm 3 ({DocType}): score={Score:F1}, kw={Kw}, hasId={HasId}",
+                        documentType ?? "generic", normal0.Score, normal0.StrongKeywordHits, normal0.HasThaiIdNumber);
+                    return new OrientationDetectionResult(0, "none", normal0.Score, false);
+                }
+
+                // Stage 1: Fast-path 0° mirror check (skipped for portrait "Profile" photos)
+                OcrScoreResult? flipped0 = null;
+                if (!isProfile)
+                {
+                    using var flippedGray = FlipBitmapHorizontal(normalGray);
+                    flipped0 = await ScoreOrientationWithOcrAsync(flippedGray, langs, 3, cancellationToken);
+
+                    if (isIdCardFace && Math.Max(normal0.Score, flipped0.Score) < 15.0)
+                    {
+                        var norm11 = await ScoreOrientationWithOcrAsync(normalGray, langs, 11, cancellationToken);
+                        var flip11 = await ScoreOrientationWithOcrAsync(flippedGray, langs, 11, cancellationToken);
+                        if (Math.Max(norm11.Score, flip11.Score) > Math.Max(normal0.Score, flipped0.Score))
+                        {
+                            normal0 = norm11;
+                            flipped0 = flip11;
+                        }
+                    }
+
+                    _logger.LogInformation(
+                        "Mirror OCR check 0° ({DocType}): normal={NS:F1} (kw={NK},id={NI}), flipped={FS:F1} (kw={FK},id={FI})",
+                        documentType ?? "generic",
+                        normal0.Score, normal0.StrongKeywordHits, normal0.HasThaiIdNumber,
+                        flipped0.Score, flipped0.StrongKeywordHits, flipped0.HasThaiIdNumber);
+
+                    if (ShouldFlipHorizontal(normal0, flipped0))
+                    {
+                        _logger.LogInformation(
+                            "Horizontal mirror detected via ocr-flip: flipHorizontal=true (normal={Normal:F1}, flipped={Flipped:F1})",
+                            normal0.Score, flipped0.Score);
+                        return new OrientationDetectionResult(0, "ocr-flip", flipped0.Score, true);
+                    }
+                }
+
+                // Stage 2: Rotation check (OSD first, then 4-angle --psm 6 strictly enforcing horizontal text lines)
+                var osdResult = await TryDetectViaOsdAsync(bitmap, cancellationToken);
+                OrientationDetectionResult rotResult;
+                if (osdResult.HasValue && osdResult.Value.Confidence >= 4.5)
+                {
+                    rotResult = new OrientationDetectionResult(osdResult.Value.RotateDegrees, "ocr-osd", osdResult.Value.Confidence, false);
+                }
+                else
+                {
+                    rotResult = await TryDetectRotationWithBaseAsync(bitmap, osdResult, langs, cancellationToken);
+                }
+
+                if (rotResult.ClockwiseDegrees != 0)
                 {
                     _logger.LogInformation(
                         "Text orientation detected via {Method}: rotate={Rotate} deg (score={Score:F2})",
-                        textResult.Method, textResult.ClockwiseDegrees, textResult.Confidence);
+                        rotResult.Method, rotResult.ClockwiseDegrees, rotResult.Confidence);
+
+                    if (!isProfile)
+                    {
+                        using var rotBitmap = RotateBitmapClockwise(bitmap, rotResult.ClockwiseDegrees);
+                        using var rotNormalGray = PrepareGrayscaleBitmap(rotBitmap, stageMaxDim);
+                        using var rotFlippedGray = FlipBitmapHorizontal(rotNormalGray);
+
+                        var rotNormalScore = await ScoreOrientationWithOcrAsync(rotNormalGray, langs, 3, cancellationToken);
+                        var rotFlippedScore = await ScoreOrientationWithOcrAsync(rotFlippedGray, langs, 3, cancellationToken);
+
+                        if (ShouldFlipHorizontal(rotNormalScore, rotFlippedScore))
+                        {
+                            var combinedMethod = rotResult.Method != "none" ? $"{rotResult.Method}+flip" : "ocr-flip";
+                            _logger.LogInformation(
+                                "Rotation + mirror detected via {Method}: rotate={Rotate} deg, flipHorizontal=true (normal={Normal:F1}, flipped={Flipped:F1})",
+                                combinedMethod, rotResult.ClockwiseDegrees, rotNormalScore.Score, rotFlippedScore.Score);
+                            return new OrientationDetectionResult(rotResult.ClockwiseDegrees, combinedMethod, rotFlippedScore.Score, true);
+                        }
+                    }
+
+                    return rotResult;
                 }
-                return textResult;
+
+                // Stage 3: Edge case - image is BOTH rotated (90/180/270) AND horizontally mirrored
+                if (!isProfile && Math.Max(normal0.Score, flipped0?.Score ?? 0.0) < 18.0)
+                {
+                    using var baseSmall = PrepareGrayscaleBitmap(bitmap, OcrMaxDimension);
+                    int[] altAngles = { 90, 180, 270 };
+                    int bestAltDeg = 0;
+                    OcrScoreResult? bestAltRes = null;
+
+                    foreach (var deg in altAngles)
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+                        using var rotSmall = RotateBitmapClockwise(baseSmall, deg);
+                        using var rotFlippedSmall = FlipBitmapHorizontal(rotSmall);
+                        var altRes = await ScoreOrientationWithOcrAsync(rotFlippedSmall, langs, 6, cancellationToken);
+                        if (bestAltRes == null || altRes.Score > bestAltRes.Score)
+                        {
+                            bestAltRes = altRes;
+                            bestAltDeg = deg;
+                        }
+                    }
+
+                    if (bestAltDeg != 0 &&
+                        bestAltRes != null &&
+                        (bestAltRes.StrongKeywordHits >= 2 || (bestAltRes.StrongKeywordHits >= 1 && bestAltRes.HasThaiIdNumber)) &&
+                        bestAltRes.Score >= 70.0)
+                    {
+                        _logger.LogInformation(
+                            "Combined rotation+mirror detected via ocr-text+flip: rotate={Rotate} deg, flipHorizontal=true (score={Score:F1}, kw={Kw}, id={Id})",
+                            bestAltDeg, bestAltRes.Score, bestAltRes.StrongKeywordHits, bestAltRes.HasThaiIdNumber);
+                        return new OrientationDetectionResult(bestAltDeg, "ocr-text+flip", bestAltRes.Score, true);
+                    }
+                }
+
+                return new OrientationDetectionResult(0, "none", normal0.Score, false);
             }
             catch (OperationCanceledException)
             {
@@ -100,8 +224,24 @@ namespace backend.Services
             catch (Exception ex)
             {
                 _logger.LogWarning(ex, "Text orientation detection skipped due to error");
-                return new OrientationDetectionResult(0, "none", 0);
+                return new OrientationDetectionResult(0, "none", 0, false);
             }
+        }
+
+        private static bool HasSemanticAnchor(OcrScoreResult res) =>
+            res.StrongKeywordHits >= 1 || res.HasThaiIdNumber;
+
+        private static bool ShouldFlipHorizontal(OcrScoreResult normal, OcrScoreResult flipped)
+        {
+            if (!HasSemanticAnchor(flipped)) return false;
+
+            bool anchorDominates = (!HasSemanticAnchor(normal)) ||
+                (flipped.StrongKeywordHits >= normal.StrongKeywordHits + 2 && flipped.Score >= normal.Score * 2.0);
+            if (!anchorDominates) return false;
+
+            return flipped.Score >= 35.0 &&
+                   flipped.Score >= normal.Score * 1.55 &&
+                   (flipped.Score - normal.Score) >= 25.0;
         }
 
         private async Task<(int RotateDegrees, double Confidence)?> TryDetectViaOsdAsync(
@@ -139,73 +279,61 @@ namespace backend.Services
             }
         }
 
-        private async Task<OrientationDetectionResult> TryDetectViaFourAngleOcrAsync(
+        private async Task<OrientationDetectionResult> TryDetectRotationWithBaseAsync(
             SKBitmap source,
             (int RotateDegrees, double Confidence)? osdHint,
+            string langs,
             CancellationToken cancellationToken)
         {
-            var langs = _ocrLanguages.Value;
-            if (string.IsNullOrEmpty(langs))
-            {
-                if (osdHint.HasValue && osdHint.Value.Confidence >= 2.5)
-                {
-                    return new OrientationDetectionResult(osdHint.Value.RotateDegrees, "ocr-osd", osdHint.Value.Confidence);
-                }
-                return new OrientationDetectionResult(0, "none", 0);
-            }
-
             using var baseGray = PrepareGrayscaleBitmap(source, OcrMaxDimension);
             int[] angles = { 0, 90, 180, 270 };
-            var scores = new Dictionary<int, double>();
+            var results = new Dictionary<int, OcrScoreResult>();
 
             foreach (var deg in angles)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 using var rotated = deg == 0 ? baseGray.Copy() : RotateBitmapClockwise(baseGray, deg);
-                var score = await ScoreOrientationWithOcrAsync(rotated, langs, cancellationToken);
-
-                // Give a modest bonus if OSD also agreed on this angle
+                var res = await ScoreOrientationWithOcrAsync(rotated, langs, 6, cancellationToken);
                 if (osdHint.HasValue && osdHint.Value.RotateDegrees == deg && osdHint.Value.Confidence >= 1.5)
                 {
-                    score += Math.Min(osdHint.Value.Confidence * 4.0, 20.0);
+                    res = res with { Score = res.Score + Math.Min(osdHint.Value.Confidence * 4.0, 20.0) };
                 }
-
-                scores[deg] = score;
+                results[deg] = res;
             }
 
-            var score0 = scores[0];
-            var best = scores.OrderByDescending(kv => kv.Value).First();
+            var score0 = results[0].Score;
+            var best = results.OrderByDescending(kv => kv.Value.Score).First();
 
             _logger.LogInformation(
-                "4-angle OCR orientation scores: 0°={S0:F1}, 90°={S90:F1}, 180°={S180:F1}, 270°={S270:F1} (OSD={Osd})",
-                scores[0], scores[90], scores[180], scores[270],
+                "4-angle --psm 6 OCR orientation scores: 0°={S0:F1}, 90°={S90:F1}, 180°={S180:F1}, 270°={S270:F1} (OSD={Osd})",
+                results[0].Score, results[90].Score, results[180].Score, results[270].Score,
                 osdHint.HasValue ? $"{osdHint.Value.RotateDegrees}°@{osdHint.Value.Confidence:F2}" : "none");
 
-            // Strict guard against false rotations (especially for textless portrait/profile photos)
             if (best.Key != 0 &&
-                best.Value >= 18.0 &&
-                best.Value >= score0 * 1.45 &&
-                (best.Value - score0) >= 12.0)
+                best.Value.Score >= 35.0 &&
+                best.Value.Score >= score0 * 1.55 &&
+                (best.Value.Score - score0) >= 22.0 &&
+                HasSemanticAnchor(best.Value))
             {
-                return new OrientationDetectionResult(best.Key, "ocr-text", best.Value);
+                return new OrientationDetectionResult(best.Key, "ocr-text", best.Value.Score, false);
             }
 
-            // If OSD had moderate confidence (>= 2.5) and OCR didn't strongly prefer 0°, trust OSD
             if (osdHint.HasValue &&
                 osdHint.Value.RotateDegrees != 0 &&
                 osdHint.Value.Confidence >= 2.5 &&
                 score0 < 25.0 &&
-                scores[osdHint.Value.RotateDegrees] >= score0)
+                results[osdHint.Value.RotateDegrees].Score >= score0)
             {
-                return new OrientationDetectionResult(osdHint.Value.RotateDegrees, "ocr-osd", osdHint.Value.Confidence);
+                return new OrientationDetectionResult(osdHint.Value.RotateDegrees, "ocr-osd", osdHint.Value.Confidence, false);
             }
 
-            return new OrientationDetectionResult(0, "none", score0);
+            return new OrientationDetectionResult(0, "none", score0, false);
         }
 
-        private async Task<double> ScoreOrientationWithOcrAsync(
+        private async Task<OcrScoreResult> ScoreOrientationWithOcrAsync(
             SKBitmap bitmap,
             string langs,
+            int psm,
             CancellationToken cancellationToken)
         {
             var tmpPath = Path.Combine(Path.GetTempPath(), $"ocr_{Guid.NewGuid():N}.png");
@@ -213,12 +341,12 @@ namespace backend.Services
             {
                 SaveBitmapAsPng(bitmap, tmpPath);
                 var (exitCode, stdout, _) = await RunTesseractAsync(
-                    $"\"{tmpPath}\" stdout -l {langs} --psm 6 tsv",
+                    $"\"{tmpPath}\" stdout -l {langs} --psm {psm} tsv",
                     cancellationToken);
 
                 if (exitCode != 0 || string.IsNullOrWhiteSpace(stdout))
                 {
-                    return 0.0;
+                    return new OcrScoreResult(0.0, 0, false);
                 }
 
                 double score = 0.0;
@@ -230,7 +358,7 @@ namespace backend.Services
                     var cols = lines[i].TrimEnd('\r').Split('\t');
                     if (cols.Length < 12) continue;
 
-                    var text = cols[11].Trim();
+                    var text = NormalizeThaiForOcr(cols[11].Trim());
                     if (string.IsNullOrEmpty(text)) continue;
 
                     if (!double.TryParse(cols[10], NumberStyles.Float, CultureInfo.InvariantCulture, out var conf))
@@ -249,26 +377,63 @@ namespace backend.Services
                     recognizedWords.Add(text);
                 }
 
+                int keywordHits = 0;
+                bool hasThaiId = false;
+
                 if (recognizedWords.Count > 0)
                 {
-                    var joined = string.Join(" ", recognizedWords).ToLowerInvariant();
+                    var joined = NormalizeThaiForOcr(string.Join(" ", recognizedWords)).ToLowerInvariant();
                     var joinedCompact = joined.Replace(" ", "");
-                    foreach (var kw in DocumentKeywords)
+                    foreach (var kw in StrongDocumentKeywords)
                     {
-                        var kwLower = kw.ToLowerInvariant();
+                        var kwLower = NormalizeThaiForOcr(kw).ToLowerInvariant();
                         if (joined.Contains(kwLower) || joinedCompact.Contains(kwLower.Replace(" ", "")))
                         {
+                            keywordHits++;
                             score += 35.0;
                         }
                     }
+
+                    if (ThaiNationalIdRegex.IsMatch(joined))
+                    {
+                        hasThaiId = true;
+                        score += 45.0;
+                    }
+
+                    if (YearDateRegex.IsMatch(joined))
+                    {
+                        score += 12.0;
+                    }
                 }
 
-                return score;
+                return new OcrScoreResult(score, keywordHits, hasThaiId);
             }
             finally
             {
                 TryDeleteFile(tmpPath);
             }
+        }
+
+        public static string NormalizeThaiForOcr(string? text)
+        {
+            if (string.IsNullOrEmpty(text)) return string.Empty;
+            var normalized = text.Normalize(NormalizationForm.FormC);
+            // Tesseract often emits Thai SARA AM as NIKHAHIT (\u0E4D) + SARA AA (\u0E32)
+            return normalized.Replace("\u0E4D\u0E32", "\u0E33");
+        }
+
+        public static SKBitmap FlipBitmapHorizontal(SKBitmap bitmap)
+        {
+            var flipped = new SKBitmap(bitmap.Width, bitmap.Height, bitmap.ColorType, bitmap.AlphaType);
+            using var canvas = new SKCanvas(flipped);
+            canvas.Clear(SKColors.White);
+            canvas.Translate(bitmap.Width, 0);
+            canvas.Scale(-1, 1);
+            using var srcImg = SKImage.FromBitmap(bitmap);
+            var sampling = new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.None);
+            canvas.DrawImage(srcImg, new SKRect(0, 0, bitmap.Width, bitmap.Height), sampling);
+            canvas.Flush();
+            return flipped;
         }
 
         private static int CountReadableChars(string text)

@@ -5,7 +5,7 @@ import ThaiDatePicker from '../../components/ThaiDatePicker';
 import ImagePreviewModal from '../../components/ImagePreviewModal';
 import TrainingHours5ySummary from '../../components/TrainingHours5ySummary';
 import TrainingCertificateModal from '../../components/TrainingCertificateModal';
-import { ALLOWED_IMAGE_ACCEPT, formatFileSize, prepareImageForUpload } from '../../utils/imageUploadHelper';
+import { ALLOWED_IMAGE_ACCEPT, formatFileSize, formatUploadCorrectionNotice, prepareImageForUpload } from '../../utils/imageUploadHelper';
 import { useAuth } from '../../context/AuthContext';
 
 // Helper: Check if training result status is truly passed (mirrors TrainingImportService.IsTrainingPassed)
@@ -104,6 +104,7 @@ export default function TraineeEditModal({ nationId, isReadOnly = false, onClose
   const [documents, setDocuments] = useState([]);
   const [uploadingDocType, setUploadingDocType] = useState(null);
   const [previewDoc, setPreviewDoc] = useState(null);
+  const [transformingDoc, setTransformingDoc] = useState(false);
   const [showCertModal, setShowCertModal] = useState(false);
   const [verifyingDocId, setVerifyingDocId] = useState(null);
   const [rejectPromptDoc, setRejectPromptDoc] = useState(null);
@@ -920,6 +921,9 @@ export default function TraineeEditModal({ nationId, isReadOnly = false, onClose
         } else {
           notes.push(formatFileSize(upFile?.sizeBytes ?? prepared.finalSize));
         }
+        if (upFile?.wasAutoFlipped) {
+          notes.push('กลับภาพซ้าย-ขวาอัตโนมัติ (แก้ Mirror)');
+        }
         if (upFile?.wasAutoRotated) {
           notes.push(upFile.autoRotatedDegrees ? `หมุนปรับภาพกลับด้านอัตโนมัติ ${upFile.autoRotatedDegrees}°` : 'หมุนปรับทิศทางภาพอัตโนมัติ');
         }
@@ -934,6 +938,50 @@ export default function TraineeEditModal({ nationId, isReadOnly = false, onClose
     } finally {
       setUploadingDocType(null);
       e.target.value = '';
+    }
+  };
+
+  const handleTransformPreviewDoc = async ({ rotateDegrees = 0, flipHorizontal = false }) => {
+    if (!previewDoc?.documentId || effectiveReadOnly || transformingDoc) return;
+    const targetNationId = formData?.nationId || nationId;
+    setTransformingDoc(true);
+    setSaveErrorMsg('');
+    try {
+      const token = localStorage.getItem('authToken') || localStorage.getItem('admin_token');
+      const res = await fetch(`${API_BASE_URL}/upload/transform/${previewDoc.documentId}`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+        },
+        body: JSON.stringify({ rotateDegrees, flipHorizontal })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setSaveErrorMsg(data.message || 'ปรับทิศทางรูปภาพไม่สำเร็จ');
+        return;
+      }
+      const nextUrl = data.publicUrl || `${API_ORIGIN}${data.filePath}?t=${Date.now()}`;
+      setPreviewDoc(prev => prev ? {
+        ...prev,
+        imageUrl: nextUrl,
+        publicUrl: data.publicUrl || nextUrl,
+        subtitle: `อัปเดตล่าสุด: ${new Date(data.uploadedAt || Date.now()).toLocaleString('th-TH')}`
+      } : null);
+      if (targetNationId) {
+        const docRes = await fetch(`${API_BASE_URL}/admin/trainees/${targetNationId}/documents?_t=${Date.now()}`, {
+          headers: token ? { 'Authorization': `Bearer ${token}` } : {}
+        });
+        if (docRes.ok) {
+          const updatedDocs = await docRes.json();
+          setDocuments(Array.isArray(updatedDocs) ? updatedDocs : []);
+        }
+      }
+      setSaveSuccessMsg(flipHorizontal ? 'กลับภาพซ้าย-ขวาและบันทึกเรียบร้อยแล้ว' : `หมุนภาพ ${rotateDegrees}° และบันทึกเรียบร้อยแล้ว`);
+    } catch (err) {
+      setSaveErrorMsg(err?.message || 'เกิดข้อผิดพลาดในการปรับทิศทางรูปภาพ');
+    } finally {
+      setTransformingDoc(false);
     }
   };
 
@@ -2371,6 +2419,7 @@ export default function TraineeEditModal({ nationId, isReadOnly = false, onClose
                             <button
                               type="button"
                               onClick={() => setPreviewDoc({
+                                documentId: doc.id,
                                 imageUrl: displayUrl,
                                 publicUrl,
                                 title: traineeFullName ? `${type.label} — ${traineeFullName}` : type.label,
@@ -2549,6 +2598,9 @@ export default function TraineeEditModal({ nationId, isReadOnly = false, onClose
         publicUrl={previewDoc?.publicUrl || ''}
         title={previewDoc?.title || 'แสดงรูปภาพ'}
         subtitle={previewDoc?.subtitle || ''}
+        canTransform={!effectiveReadOnly && Boolean(previewDoc?.documentId)}
+        transforming={transformingDoc}
+        onTransform={handleTransformPreviewDoc}
         onClose={() => setPreviewDoc(null)}
       />
 
