@@ -1,7 +1,10 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using backend.Common;
 using backend.Data;
 using backend.Models;
+using backend.Services;
 using System.Linq;
 using System.Threading.Tasks;
 using System.Text.Json;
@@ -42,8 +45,98 @@ namespace backend.Controllers
             if (string.IsNullOrEmpty(cleanNationId))
                 return BadRequest(new { message = "กรุณาระบุเลขประจำตัวประชาชน" });
 
-            var summary = await backend.Services.TrainingHoursHelper.BuildSummaryAsync(_context, cleanNationId);
+            var summary = await TrainingHoursHelper.BuildSummaryAsync(_context, cleanNationId);
             return Ok(summary);
+        }
+
+        [Authorize]
+        [HttpPost("{nationId}/reset-5y-cycle")]
+        public async Task<IActionResult> Reset5yCycle(string nationId)
+        {
+            var cleanNationId = (nationId ?? string.Empty).Replace("-", "").Trim();
+            if (string.IsNullOrEmpty(cleanNationId))
+                return BadRequest(new { message = "กรุณาระบุเลขประจำตัวประชาชน" });
+
+            var callerRole = RoleHierarchy.GetCallerRole(HttpContext);
+            var callerNationId = User.FindFirst("NationId")?.Value?.Replace("-", "").Trim();
+            bool isAdminEditor = !RoleHierarchy.IsViewerOnlyRole(callerRole) && !RoleHierarchy.IsBranchScopedRole(callerRole) &&
+                                 (string.Equals(callerRole, "Superadmin", StringComparison.OrdinalIgnoreCase) ||
+                                  string.Equals(callerRole, "Admin", StringComparison.OrdinalIgnoreCase));
+            bool isSelfApplicant = !string.IsNullOrEmpty(callerNationId) &&
+                                   string.Equals(callerNationId, cleanNationId, StringComparison.OrdinalIgnoreCase);
+
+            if (!isAdminEditor && !isSelfApplicant)
+            {
+                return StatusCode(403, new { message = "ไม่มีสิทธิ์รีเซ็ตการสะสมชั่วโมง 5 ปีของผู้สมัครรายนี้" });
+            }
+
+            var person = await _context.Persons
+                .Include(p => p.Trainings)
+                .FirstOrDefaultAsync(p => p.NationId == cleanNationId);
+
+            if (person == null)
+            {
+                person = new Person { NationId = cleanNationId };
+                _context.Persons.Add(person);
+            }
+
+            var beforeSummary = await TrainingHoursHelper.BuildSummaryAsync(_context, cleanNationId);
+
+            // Identify Non-OIC courses to preserve attendance history while clearing OIC 5-year courses
+            var pillars = await _context.RenewPillars.AsNoTracking().ToListAsync();
+            var nonOicPillarIds = pillars
+                .Where(p => TrainingHoursHelper.IsNonOicPillar(p.Id, p.Name))
+                .Select(p => p.Id)
+                .ToHashSet();
+            nonOicPillarIds.Add(4);
+
+            var nonOicCourseIds = (await _context.RenewCourses.AsNoTracking().ToListAsync())
+                .Where(c => nonOicPillarIds.Contains(c.DefaultPillarId ?? 0))
+                .Select(c => c.Id)
+                .ToHashSet();
+
+            var oic5yToRemove = person.Trainings
+                .Where(t => !t.CourseId.HasValue || !nonOicCourseIds.Contains(t.CourseId.Value))
+                .ToList();
+            if (oic5yToRemove.Count > 0)
+            {
+                _context.PersonTrainings5y.RemoveRange(oic5yToRemove);
+            }
+
+            var nowUtc = DateTime.UtcNow;
+            var actor = User.Identity?.Name ?? callerNationId ?? (isAdminEditor ? "Admin" : "Applicant");
+            person.TrainingCycleResetAt = nowUtc;
+            person.TrainingCycleResetBy = actor;
+
+            _context.RegistrationHistoriesNew.Add(new RegistrationHistoryModel
+            {
+                NationId = cleanNationId,
+                EditedByType = isAdminEditor && !isSelfApplicant ? "admin_reset_5y" : "applicant_reset_5y",
+                CreatedBy = actor,
+                OldData = JsonSerializer.Serialize(new
+                {
+                    totalHours = beforeSummary.TotalHours,
+                    targetHours = beforeSummary.TargetHours,
+                    passedOicCourses = beforeSummary.Pillars
+                        .Where(pl => !pl.IsNonOic)
+                        .SelectMany(pl => pl.PassedSubjects.Select(s => s.CourseId))
+                        .ToList(),
+                    removed5yRows = oic5yToRemove.Select(t => t.CourseId).ToList()
+                }),
+                NewData = JsonSerializer.Serialize(new { resetAt = nowUtc, resetBy = actor }),
+                CreatedAt = nowUtc
+            });
+
+            await _context.SaveChangesAsync();
+
+            var updatedSummary = await TrainingHoursHelper.BuildSummaryAsync(_context, cleanNationId);
+            return Ok(new
+            {
+                message = "รีเซ็ตการสะสมวิชาและชั่วโมงอบรมรอบ 5 ปีเรียบร้อยแล้ว เริ่มสะสมรอบ 5 ปีใหม่สำเร็จ",
+                resetAt = nowUtc,
+                resetBy = actor,
+                trainingHoursSummary = updatedSummary
+            });
         }
 
         [HttpGet("{nationId}")]
@@ -169,25 +262,52 @@ namespace backend.Controllers
 
             var resolvedTitleName = GetTitleName(rawTitle);
 
-            // Compute officially stamped passed Renew 4+ courses (even if person has not yet submitted a registration)
+            // Compute officially stamped passed Renew 4+ OIC courses in the CURRENT 5-year cycle (after TrainingCycleResetAt)
             var stamped5yIds = new HashSet<int>();
+            var resetAt = person?.TrainingCycleResetAt;
             var rawStamps = person?.TrainingResults?.ToList()
                 ?? await _context.TrainingResults.AsNoTracking().Where(t => t.NationId == cleanNationId).ToListAsync();
-            if (rawStamps.Any(t => backend.Services.TrainingImportService.IsTrainingPassed(t.TrainingStatus)))
+            var activeCycleStamps = rawStamps
+                .Where(t => TrainingImportService.IsTrainingPassed(t.TrainingStatus)
+                         && (!resetAt.HasValue || t.StampDate > resetAt.Value))
+                .ToList();
+
+            var allPillars = await _context.RenewPillars.AsNoTracking().ToListAsync();
+            var nonOicPillarIds = allPillars
+                .Where(p => TrainingHoursHelper.IsNonOicPillar(p.Id, p.Name))
+                .Select(p => p.Id)
+                .ToHashSet();
+            nonOicPillarIds.Add(4);
+
+            var allRenewCourses = await _context.RenewCourses.AsNoTracking().ToListAsync();
+            var nonOicCourseIds = allRenewCourses
+                .Where(c => nonOicPillarIds.Contains(c.DefaultPillarId ?? 0))
+                .Select(c => c.Id)
+                .ToHashSet();
+
+            if (activeCycleStamps.Any())
             {
-                var allRenewCourses = await _context.RenewCourses.AsNoTracking().ToListAsync();
                 var allCurriculums = await _context.CourseCurriculums.AsNoTracking().ToListAsync();
-                foreach (var tr in rawStamps.Where(t => backend.Services.TrainingImportService.IsTrainingPassed(t.TrainingStatus)))
+                foreach (var tr in activeCycleStamps)
                 {
-                    var matched = backend.Services.TrainingImportService.MatchRenewCourseIds(
+                    var matched = TrainingImportService.MatchRenewCourseIds(
                         tr.TrainingCourseCode, tr.SubjectNames, tr.TrainingCourseName, allRenewCourses, allCurriculums);
-                    foreach (var cid in matched) stamped5yIds.Add(cid);
+                    foreach (var cid in matched)
+                    {
+                        if (!nonOicCourseIds.Contains(cid))
+                        {
+                            stamped5yIds.Add(cid);
+                        }
+                    }
                 }
             }
 
+            // Do not resurrect stale OIC previousCourses JSON once Person exists in DB (or after 5y cycle reset)
             var prevCourseSet = new HashSet<string>(
-                (person?.Trainings != null && person.Trainings.Any(t => t.CourseId != null))
-                    ? person.Trainings.Where(t => t.CourseId != null).Select(t => t.CourseId!.Value.ToString())
+                person != null
+                    ? (person.Trainings ?? Enumerable.Empty<PersonTraining5y>())
+                        .Where(t => t.CourseId != null && !nonOicCourseIds.Contains(t.CourseId.Value))
+                        .Select(t => t.CourseId!.Value.ToString())
                     : (GetStrList("previousCourses") ?? new List<string>()));
             foreach (var cid in stamped5yIds) prevCourseSet.Add(cid.ToString());
             var stampedPreviousCoursesList = stamped5yIds.OrderBy(x => x).Select(x => x.ToString()).ToList();
@@ -280,6 +400,10 @@ namespace backend.Controllers
                 selectedSubjects = (person?.Courses != null && person.Courses.Any(c => c.RenewOtherId != null)) ? person.Courses.Where(c => c.RenewOtherId != null).Select(c => c.RenewOtherId?.ToString() ?? "").Where(s => !string.IsNullOrEmpty(s)).ToList() : (GetStrList("selectedSubjects") ?? new List<string>()),
                 previousCourses = prevCourseSet.ToList(),
                 stampedPreviousCourses = stampedPreviousCoursesList,
+                deductionPrivilege = latestReg?.DeductionPrivilege,
+                masterDegreeStatus = latestReg?.MasterDegreeStatus,
+                trainingCycleResetAt = person?.TrainingCycleResetAt,
+                trainingCycleResetBy = person?.TrainingCycleResetBy,
 
                 // Other
                 insuranceExperienceYears = other?.InsuranceExperienceYears?.ToString() ?? GetStr("insuranceExperienceYears"),

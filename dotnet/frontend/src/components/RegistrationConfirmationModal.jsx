@@ -63,12 +63,13 @@ export default function RegistrationConfirmationModal({ isOpen, onClose, data })
         </div>
       </div>` : '';
 
-    const hoursHtml = hoursSummary ? `
+    const oicPillarsOnly = (hoursSummary?.pillars || []).filter(p => !p.isNonOic && p.pillarId !== 4);
+    const hoursHtml = (hoursSummary && hoursSummary.isRenew4) ? `
       <div style="margin-top:12px;padding:10px 14px;border:1px solid #d1fae5;background:#ecfdf5;border-radius:10px;display:flex;justify-content:space-between;align-items:center;">
         <div>
-          <div style="font-weight:700;color:#065f46;font-size:13px;">ชั่วโมงสะสม 5 ปี (ต่ออายุครั้งที่ 4 ขึ้นไป)</div>
+          <div style="font-weight:700;color:#065f46;font-size:13px;">ชั่วโมงสะสม 5 ปี (เฉพาะต่ออายุครั้งที่ 4 ขึ้นไป)</div>
           <div style="font-size:11px;color:#047857;">
-            ${(hoursSummary.pillars || []).map(p => `${esc(p.pillarName)}: ${p.passedHours} ชม.`).join(' &bull; ')}
+            ${oicPillarsOnly.map(p => `${esc(p.pillarName)}: ${p.passedHours} ชม.`).join(' &bull; ')}
           </div>
         </div>
         <div style="font-size:18px;font-weight:800;color:#065f46;">${hoursSummary.totalHours} / ${hoursSummary.targetHours} ชม.</div>

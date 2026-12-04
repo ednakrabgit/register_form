@@ -9,6 +9,7 @@ import Select from 'react-select';
 import ThaiDatePicker from '../../components/ThaiDatePicker';
 import HistorySnapshotViewer from '../../components/HistorySnapshotViewer';
 import ImagePreviewModal from '../../components/ImagePreviewModal';
+import TrainingHours5ySummary from '../../components/TrainingHours5ySummary';
 import { ALLOWED_IMAGE_ACCEPT, formatFileSize, prepareImageForUpload } from '../../utils/imageUploadHelper';
 import { useAuth } from '../../context/AuthContext';
 
@@ -194,7 +195,7 @@ export default function UserProfile() {
         safeFetchArray(`${API_BASE_URL}/masterdata/expertises?all=true`),
         safeFetchArray(`${API_BASE_URL}/masterdata/companies?all=true`),
         safeFetchArray(`${API_BASE_URL}/masterdata/renewcourse?all=true`),
-        safeFetchArray(`${API_BASE_URL}/masterdata/renew-other-courses?all=true`),
+        safeFetchArray(`${API_BASE_URL}/masterdata/renew-other-courses?all=true${authUser?.nationId ? `&nationId=${encodeURIComponent(authUser.nationId)}` : ''}`),
         fetch(`${API_BASE_URL}/auth/profile`, { headers: getAuthHeaders() }).then(r => r.ok ? r.json() : {}).catch(() => ({}))
       ]);
 
@@ -268,6 +269,7 @@ export default function UserProfile() {
             licenseIssueDate: formatDate(l.licenseIssueDate),
             licenseExpiryDate: formatDate(l.licenseExpiryDate)
           })) || [{ licenseNo: '', courseType: 'agent', licenseIssueDate: '', licenseExpiryDate: '' }],
+          trainingCycleResetAt: p.trainingCycleResetAt || null,
           courses: p.courses || [],
           trainings: p.trainings || [],
           others: p.others?.length > 0 ? p.others : [{ otherBusiness: '', insuranceExperienceYears: null, salesAreas: [], specialties: [], otherCompanies: [] }],
@@ -1848,6 +1850,23 @@ export default function UserProfile() {
             <BookOpen className="w-5 h-5 text-primary" /> หลักสูตรและวิชาที่เลือก (Courses & Subjects)
           </h2>
 
+          {/* กล่องสรุปชั่วโมงสะสม 5 ปี (แสดงเฉพาะสถานะ ตนว.4 เท่านั้น) */}
+          <TrainingHours5ySummary
+            nationId={personData.nationId || authUser?.nationId}
+            forceShowRenew4={isComplexCourse}
+            allowReset={!readOnly}
+            onResetSuccess={(data) => {
+              const nonOicIds = (masterData?.renewCourseCheckboxes || [])
+                .filter(c => c.defaultPillarId === 4)
+                .map(c => c.id?.toString());
+              setPersonData(prev => ({
+                ...prev,
+                trainingCycleResetAt: data?.resetAt || new Date().toISOString(),
+                trainings: (prev.trainings || []).filter(t => nonOicIds.includes(t.courseId?.toString()))
+              }));
+            }}
+          />
+
           <div className="space-y-4">
             {/* Level Radio List */}
             <div>
@@ -1916,11 +1935,15 @@ export default function UserProfile() {
                   </span>
                   
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-2 pt-1">
-                    {masterData?.renewCourseCheckboxes?.map((course, idx) => {
+                    {masterData?.renewCourseCheckboxes?.filter(c => c.defaultPillarId !== 4).map((course, idx) => {
                       const isCheckedInForm = personData.trainings?.some(t => t.courseId?.toString() === course.id.toString());
 
-                      // Check if this course was passed in stamped trainingResults
-                      const matchedResults = (personData.trainingResults || []).filter(tr => isSubjectMatch(tr, course.name));
+                      const resetTs = personData.trainingCycleResetAt ? new Date(personData.trainingCycleResetAt).getTime() : null;
+                      // Check if this course was passed in stamped trainingResults (after last 5y cycle reset)
+                      const matchedResults = (personData.trainingResults || []).filter(tr => {
+                        if (resetTs && tr.stampDate && new Date(tr.stampDate).getTime() <= resetTs) return false;
+                        return isSubjectMatch(tr, course.name);
+                      });
                       const isPassedFromStamp = matchedResults.length > 0;
                       const isChecked = isCheckedInForm || isPassedFromStamp;
 
@@ -2035,7 +2058,7 @@ export default function UserProfile() {
                     {selectedCourseObj.courseName} (เลือกวิชาที่ต้องการเข้าอบรม)
                   </label>
                   <span className="text-xs text-red-500 block">
-                    * เลือกได้มากกว่า 1 วิชา (วิชาที่เคยอบรมจะไม่สามารถเลือกซ้ำได้)
+                    * เลือกได้มากกว่า 1 วิชา (วิชา คปภ. ที่เคยอบรมผ่านแล้วจะไม่สามารถเลือกซ้ำได้ • หลักสูตร Non-OIC สามารถอบรมซ้ำได้ไม่จำกัดครั้ง)
                   </span>
 
                   <div className="flex flex-col gap-2 pt-1">
@@ -2045,16 +2068,51 @@ export default function UserProfile() {
                       if (dateA !== dateB) return dateA - dateB;
                       return (a.pillarId || 0) - (b.pillarId || 0);
                     }).map((otherCourse, idx) => {
+                      const isNonOic = Boolean(otherCourse.isNonOic || otherCourse.pillarId === 4);
+                      const resetTs = personData.trainingCycleResetAt ? new Date(personData.trainingCycleResetAt).getTime() : null;
+                      const isPassedInCurrentCycle = !isNonOic && (
+                        Boolean(otherCourse.isAlreadyPassed) ||
+                        personData.trainings?.some(t => t.courseId?.toString() === otherCourse.subjectId?.toString()) ||
+                        (personData.trainingResults || []).some(tr => {
+                          if (resetTs && tr.stampDate && new Date(tr.stampDate).getTime() <= resetTs) return false;
+                          return otherCourse.subjectName && isSubjectMatch(tr, otherCourse.subjectName);
+                        })
+                      );
                       const isChecked = personData.courses?.some(c => c.renewOtherId === otherCourse.id);
                       return (
-                        <label key={idx} className="flex items-start gap-2.5 p-2.5 border rounded-lg bg-white hover:bg-blue-50/20 cursor-pointer">
-                          <input
-                            type="checkbox"
-                            className="mt-1 w-4 h-4 accent-primary"
-                            checked={isChecked}
-                            onChange={(e) => handleCourseSubjectChange(otherCourse.id, e.target.checked)}
-                          />
-                          <span className="text-xs text-slate-800">{otherCourse.displayName}</span>
+                        <label
+                          key={idx}
+                          className={`flex flex-wrap items-center justify-between gap-2 p-2.5 border rounded-lg ${
+                            isPassedInCurrentCycle
+                              ? 'bg-gray-100 opacity-75 cursor-not-allowed border-gray-200'
+                              : isNonOic
+                                ? 'bg-teal-50/40 hover:bg-teal-50/70 border-teal-200 cursor-pointer'
+                                : 'bg-white hover:bg-blue-50/20 cursor-pointer'
+                          }`}
+                        >
+                          <div className="flex items-start gap-2.5 flex-1 min-w-[220px]">
+                            <input
+                              type="checkbox"
+                              className="mt-1 w-4 h-4 accent-primary"
+                              checked={isChecked}
+                              disabled={readOnly || isPassedInCurrentCycle}
+                              onChange={(e) => {
+                                if (isPassedInCurrentCycle) return;
+                                handleCourseSubjectChange(otherCourse.id, e.target.checked);
+                              }}
+                            />
+                            <span className="text-xs text-slate-800">{otherCourse.displayName}</span>
+                          </div>
+                          {isPassedInCurrentCycle && (
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300 shrink-0">
+                              ✓ ผ่านแล้ว — ลงซ้ำไม่ได้
+                            </span>
+                          )}
+                          {isNonOic && (
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-teal-100 text-teal-800 border border-teal-300 shrink-0">
+                              Non-OIC (อบรมซ้ำได้)
+                            </span>
+                          )}
                         </label>
                       );
                     })}

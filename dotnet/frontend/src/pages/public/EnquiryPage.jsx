@@ -313,10 +313,10 @@ export default function EnquiryPage() {
                     <span className="w-[56%] text-slate-900 text-right font-semibold text-emerald-800">{result.renewLevel || 'ไม่มีข้อมูล'}</span>
                   </div>
 
-                  {/* แถบสรุปชั่วโมงสะสม 5 ปี (4 Pillars) */}
-                  {result.trainingHoursSummary && (
+                  {/* แถบสรุปชั่วโมงสะสม 5 ปี (แสดงเฉพาะสถานะ ตนว.4 เท่านั้น) */}
+                  {result.trainingHoursSummary?.isRenew4 && (
                     <div className="py-3">
-                      <TrainingHours5ySummary summary={result.trainingHoursSummary} compact />
+                      <TrainingHours5ySummary summary={result.trainingHoursSummary} compact allowReset={false} />
                     </div>
                   )}
 

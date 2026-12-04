@@ -78,6 +78,16 @@ namespace backend.Controllers
                 register.Id = id;
                 return CreatedAtAction(nameof(Get), new { id = id }, register);
             }
+            catch (DuplicatePassedSubjectException ex)
+            {
+                return BadRequest(new
+                {
+                    code = "DUPLICATE_PASSED_SUBJECT",
+                    message = ex.Message,
+                    subjectId = ex.SubjectId,
+                    subjectName = ex.SubjectName
+                });
+            }
             catch (SeatCapacityExceededException ex)
             {
                 return Conflict(new

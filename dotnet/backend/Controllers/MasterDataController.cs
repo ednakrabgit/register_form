@@ -247,26 +247,46 @@ namespace backend.Controllers
             var rawList = await query.ToListAsync();
             var cleanExcludeNid = !string.IsNullOrWhiteSpace(nationId) ? nationId.Replace("-", "").Trim() : null;
             var seatMap = await backend.Services.SeatAllocationHelper.GetRenewOtherSeatStatsAsync(_context, cleanExcludeNid);
+            HashSet<int> passedOicSubjectIds = !string.IsNullOrEmpty(cleanExcludeNid)
+                ? await backend.Services.TrainingHoursHelper.GetActivePassedOicSubjectIdsAsync(_context, cleanExcludeNid)
+                : new HashSet<int>();
+
+            var nonOicCounts = new Dictionary<int, int>();
+            if (!string.IsNullOrEmpty(cleanExcludeNid))
+            {
+                var summary = await backend.Services.TrainingHoursHelper.BuildSummaryAsync(_context, cleanExcludeNid);
+                foreach (var ac in summary.NonOicSummary.AttendedCourses)
+                {
+                    nonOicCounts[ac.CourseId] = ac.AttendedCount;
+                }
+            }
 
             var data = rawList.Select(x =>
             {
                 var st = seatMap.GetValueOrDefault(x.id) ?? new backend.Services.SeatStatsDto();
+                bool isNonOic = backend.Services.TrainingHoursHelper.IsNonOicPillar(x.pillarId, x.pillarName);
+                bool isAlreadyPassed = !isNonOic && passedOicSubjectIds.Contains(x.subjectId);
+                int attendedCount = isNonOic ? nonOicCounts.GetValueOrDefault(x.subjectId, 0) : (isAlreadyPassed ? 1 : 0);
+                var displayPillarName = isNonOic ? "Non-OIC" : x.pillarName;
                 return new
                 {
                     x.id,
                     x.subjectId,
                     x.subjectName,
                     x.pillarId,
-                    x.pillarName,
+                    pillarName = displayPillarName,
                     x.dateId,
                     x.dateDisplay,
                     x.courseDate,
-                    x.displayName,
+                    displayName = $"[{displayPillarName}][{x.dateDisplay}] : {x.subjectName}",
                     x.status,
                     x.isActiveBackend,
                     x.isActiveFrontend,
                     x.startActiveDatetime,
                     x.endActiveDatetime,
+                    isNonOic,
+                    isAlreadyPassed,
+                    attendedCount,
                     maxSeats = st.MaxSeats,
                     waitlistEnabled = st.WaitlistEnabled,
                     enrolledCount = st.EnrolledCount,

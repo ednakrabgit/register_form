@@ -40,6 +40,10 @@ namespace backend.Models
         [Column("Remark")]
         public string? Remark { get; set; }
 
+        public DateTime? TrainingCycleResetAt { get; set; }
+        [StringLength(100)]
+        public string? TrainingCycleResetBy { get; set; }
+
         // Navigation properties
         public ICollection<PersonRegistration> Registrations { get; set; } = new List<PersonRegistration>();
         public ICollection<PersonAddress> Addresses { get; set; } = new List<PersonAddress>();

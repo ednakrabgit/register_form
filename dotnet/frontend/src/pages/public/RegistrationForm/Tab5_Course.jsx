@@ -3,6 +3,7 @@ import { useState, useEffect } from 'react';
 import { useRegistration } from '../../../context/RegistrationContext';
 import Button from '../../../components/Button';
 import Select from '../../../components/Select';
+import TrainingHours5ySummary from '../../../components/TrainingHours5ySummary';
 
 export default function Tab5Course() {
   const { nextStep, prevStep, formData, updateData } = useRegistration();
@@ -27,7 +28,19 @@ export default function Tab5Course() {
         return true;
       });
     }
-    updateData({ [name]: newArray });
+    const updates = { [name]: newArray };
+    if (name === 'previousCourses' && isChecked) {
+      const checkedCourse = renewCourseCheckboxes.find(c => c.id.toString() === value.toString());
+      if (checkedCourse && !checkedCourse.isNonOic) {
+        updates.selectedSubjects = (formData.selectedSubjects || []).filter(selVal => {
+          const opt = renewOtherOptions.find(o => o.id.toString() === selVal.toString().trim());
+          if (!opt) return true;
+          if (opt.isNonOic) return true;
+          return opt.subjectId?.toString() !== checkedCourse.id.toString();
+        });
+      }
+    }
+    updateData(updates);
     if (errors[name]) {
       setErrors(prev => ({ ...prev, [name]: '' }));
     }
@@ -67,6 +80,17 @@ export default function Tab5Course() {
         );
         if (closedFullSelected) {
           newErrors.selectedSubjects = `ขออภัย วิชา "${closedFullSelected.name}" เต็มแล้ว (${closedFullSelected.enrolledCount}/${closedFullSelected.maxSeats} ที่นั่ง) กรุณายกเลิกวิชานี้และเลือกวิชาอื่น`;
+        } else {
+          const duplicateOicSelected = renewOtherOptions.find(opt => {
+            const isSel = validSelected.some(val => val.toString().trim() === opt.id.toString() || val.toString().trim() === opt.name);
+            if (!isSel || opt.isNonOic) return false;
+            const passedInForm = (formData.previousCourses || []).some(pId => pId.toString().trim() === opt.subjectId?.toString()) ||
+              (formData.stampedPreviousCourses || []).some(pId => pId.toString().trim() === opt.subjectId?.toString());
+            return opt.isAlreadyPassed || passedInForm;
+          });
+          if (duplicateOicSelected) {
+            newErrors.selectedSubjects = `วิชา "${duplicateOicSelected.subjectName || duplicateOicSelected.name}" เป็นวิชา คปภ. ที่เคยอบรมผ่านแล้ว ไม่สามารถลงทะเบียนซ้ำได้`;
+          }
         }
       }
     }
@@ -120,9 +144,14 @@ export default function Tab5Course() {
         const data = await otherRes.json();
         setRenewOtherOptions(data.map(item => ({
           id: item.id.toString(),
+          subjectId: item.subjectId,
+          subjectName: item.subjectName,
           name: item.displayName,
           courseDate: item.courseDate,
           pillarId: item.pillarId,
+          isNonOic: Boolean(item.isNonOic || item.pillarId === 4),
+          isAlreadyPassed: Boolean(item.isAlreadyPassed),
+          attendedCount: item.attendedCount ?? 0,
           maxSeats: item.maxSeats ?? 0,
           waitlistEnabled: Boolean(item.waitlistEnabled),
           enrolledCount: item.enrolledCount ?? 0,
@@ -150,7 +179,12 @@ export default function Tab5Course() {
         const res = await fetch(`${API_BASE_URL}/masterdata/renewcourse`);
         if (res.ok) {
           const data = await res.json();
-          setRenewCourseCheckboxes(data.map(item => ({ id: item.id.toString(), name: item.name })));
+          setRenewCourseCheckboxes(data.map(item => ({
+            id: item.id.toString(),
+            name: item.name,
+            defaultPillarId: item.defaultPillarId,
+            isNonOic: item.defaultPillarId === 4 || (item.defaultPillarName || '').toLowerCase().includes('non-oic')
+          })));
         }
       } catch (err) {
         console.error("Failed to load renew courses", err);
@@ -303,13 +337,30 @@ export default function Tab5Course() {
 
         {isComplexCourse && (
           <div className="mb-6 animate-[fadeIn_0.3s]">
+            {cleanNationIdParam.length === 13 && (
+              <div className="mb-6">
+                <TrainingHours5ySummary
+                  nationId={cleanNationIdParam}
+                  forceShowRenew4={true}
+                  allowReset={true}
+                  onResetSuccess={() => {
+                    const nonOicIds = renewCourseCheckboxes.filter(c => c.isNonOic).map(c => c.id.toString());
+                    updateData({
+                      previousCourses: (formData.previousCourses || []).filter(p => nonOicIds.includes(p.toString().trim())),
+                      stampedPreviousCourses: []
+                    });
+                    void loadCourseAndSeatData();
+                  }}
+                />
+              </div>
+            )}
             
             <span className="block mb-2 font-medium text-textMain mt-2">
-              หากท่านถือใบอนุญาตเป็นตัวแทนหรือนายหน้าประกันวินาศภัยที่ต่ออายุครั้งที่ 4 เป็นต้นไป โปรดระบุวิชาที่ท่านเคยเข้าอบรมในรอบการสะสมชั่วโมงอบรมปัจจุบัน (5 ปี)<br/>
-              <span className="text-error text-sm font-normal">* สำคัญ * : เพื่อท่านจะต้องไม่อบรมวิชาที่เคยเข้าอบรมซ้ำอีก ตามข้อกำหนดของ สำนักงาน คปภ.</span>
+              หากท่านถือใบอนุญาตเป็นตัวแทนหรือนายหน้าประกันวินาศภัยที่ต่ออายุครั้งที่ 4 เป็นต้นไป โปรดระบุวิชา คปภ. ที่ท่านเคยเข้าอบรมในรอบการสะสมชั่วโมงอบรมปัจจุบัน (5 ปี)<br/>
+              <span className="text-error text-sm font-normal">* สำคัญ * : วิชา คปภ. ที่เคยอบรมผ่านแล้วจะไม่สามารถลงทะเบียนอบรมซ้ำได้อีก (ยกเว้นหลักสูตร Non-OIC ที่สามารถอบรมซ้ำได้ไม่จำกัดครั้ง)</span>
             </span>
             <div className="p-4 border border-border rounded-md bg-gray-50 flex flex-col gap-3 mb-6">
-              {renewCourseCheckboxes.map((course, idx) => {
+              {renewCourseCheckboxes.filter(c => !c.isNonOic).map((course, idx) => {
                 const isStamped = (formData.stampedPreviousCourses || []).some(val => val.toString().trim() === course.id.toString());
                 const isChecked = isStamped || (formData.previousCourses || []).some(val => {
                   const strVal = val.toString().trim();
@@ -350,7 +401,7 @@ export default function Tab5Course() {
             <label className="block mb-3 font-medium text-primary text-lg">{selectedCourseObj.courseName} <span className="text-red-500 font-bold">*</span></label>
             <div className="mb-4">
               <span className="text-error text-sm block mb-1">* เลือกได้มากกว่า 1 วิชา *</span>
-              <span className="text-error text-sm block mb-2">* หากเลือกวิชาที่เคยอบรม จะไม่นับรวมรอบปัจจุบัน (5 ปี) *</span>
+              <span className="text-error text-sm block mb-2">* วิชา คปภ. (Pillar 1–3) ที่เคยอบรมผ่านแล้วในรอบ 5 ปีปัจจุบันจะถูกล็อกไม่ให้ลงทะเบียนซ้ำ • หลักสูตร Non-OIC ไม่นับ ชม. แต่ลงทะเบียนอบรมได้ไม่จำกัดครั้ง *</span>
               <div className="flex flex-col gap-3">
                 {renewOtherOptions.slice().sort((a, b) => {
                   const dateA = a.courseDate ? new Date(a.courseDate).getTime() : 0;
@@ -358,31 +409,57 @@ export default function Tab5Course() {
                   if (dateA !== dateB) return dateA - dateB;
                   return (a.pillarId || 0) - (b.pillarId || 0);
                 }).map((otherCourse, idx) => {
-                  // Replicate the previous string-based includes check to disable options
-                  const prevCourseNames = (formData.previousCourses || []).map(pId => renewCourseCheckboxes.find(c => c.id === pId)?.name || '');
-                  const isAlreadyTaken = prevCourseNames.some(prevName => prevName && otherCourse.name.includes(prevName));
+                  const isNonOic = Boolean(otherCourse.isNonOic || otherCourse.pillarId === 4);
+                  const passedBySubjectId = !isNonOic && (
+                    otherCourse.isAlreadyPassed ||
+                    (formData.stampedPreviousCourses || []).some(pId => pId.toString().trim() === otherCourse.subjectId?.toString()) ||
+                    (formData.previousCourses || []).some(pId => {
+                      const cleanPid = pId.toString().trim();
+                      if (otherCourse.subjectId && cleanPid === otherCourse.subjectId.toString()) return true;
+                      const prevName = renewCourseCheckboxes.find(c => c.id === cleanPid)?.name || '';
+                      return Boolean(prevName && otherCourse.name.includes(prevName));
+                    })
+                  );
+                  const isAlreadyTaken = !isNonOic && passedBySubjectId;
                   const isClosedFull = Boolean(otherCourse.maxSeats > 0 && otherCourse.isFull && !otherCourse.waitlistEnabled);
                   const isDisabled = isAlreadyTaken || isClosedFull;
                   return (
-                    <label key={idx} className={`flex flex-wrap items-center justify-between gap-2 p-3 border rounded-md ${isDisabled ? 'bg-gray-100 opacity-65 cursor-not-allowed' : 'bg-white hover:bg-gray-50 cursor-pointer'}`}>
+                    <label key={idx} className={`flex flex-wrap items-center justify-between gap-2 p-3 border rounded-md ${
+                      isDisabled
+                        ? 'bg-gray-100 opacity-75 cursor-not-allowed border-gray-200'
+                        : isNonOic
+                          ? 'bg-teal-50/40 hover:bg-teal-50/70 cursor-pointer border-teal-200'
+                          : 'bg-white hover:bg-gray-50 cursor-pointer'
+                    }`}>
                       <div className="flex items-start gap-3 flex-1 min-w-[240px]">
                         <input
                           type="checkbox"
                           name="selectedSubjects"
                           className={`mt-1 w-4 h-4 ${isDisabled ? '' : 'accent-primary cursor-pointer'}`}
                           value={otherCourse.id}
-                          checked={(formData.selectedSubjects || []).some(val => {
+                          checked={!isAlreadyTaken && (formData.selectedSubjects || []).some(val => {
                             const strVal = val.toString().trim();
                             if (strVal === otherCourse.id.toString()) return true;
                             if (otherCourse.name === strVal) return true;
-                            // Only do substring match if it's NOT a numeric ID, to prevent '6' matching year '2569'
                             if (!/^\d+$/.test(strVal) && otherCourse.name.includes(strVal)) return true;
                             return false;
                           })}
                           disabled={isDisabled}
                           onChange={(e) => handleCheckboxChange('selectedSubjects', otherCourse.id, e.target.checked)}
                         />
-                        <span className="text-sm">{otherCourse.name}</span>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-sm">{otherCourse.name}</span>
+                          {isAlreadyTaken && (
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300">
+                              ✓ ผ่านแล้ว — ลงซ้ำไม่ได้
+                            </span>
+                          )}
+                          {isNonOic && (
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-teal-100 text-teal-800 border border-teal-300">
+                              Non-OIC • ไม่นับ ชม. / อบรมซ้ำได้{otherCourse.attendedCount > 0 ? ` (เคยอบรม ${otherCourse.attendedCount} ครั้ง)` : ''}
+                            </span>
+                          )}
+                        </div>
                       </div>
                       {renderSeatBadge(otherCourse)}
                     </label>

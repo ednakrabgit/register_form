@@ -761,6 +761,7 @@ namespace backend.Controllers
             public bool HasPartial { get; set; }
             public int PassedStampsCount { get; set; }
             public double Hours5y { get; set; }
+            public double TargetHours5y { get; set; } = 50.0;
             public bool Completed50h { get; set; }
             public bool HasCheckedIn { get; set; }
             public DateTime? RegisteredAt { get; set; }
@@ -827,12 +828,19 @@ namespace backend.Controllers
 
             var regs = await _context.PersonRegistrations
                 .AsNoTracking()
-                .Select(r => new { r.NationId, r.start_time })
+                .Select(r => new { r.Id, r.NationId, r.start_time, r.DeductionPrivilege })
                 .ToListAsync();
             var regDateByNation = regs
                 .Where(r => !string.IsNullOrWhiteSpace(r.NationId))
                 .GroupBy(r => r.NationId!)
                 .ToDictionary(g => g.Key, g => g.Max(x => x.start_time));
+            var hasDiscountByNation = regs
+                .Where(r => !string.IsNullOrWhiteSpace(r.NationId))
+                .GroupBy(r => r.NationId!)
+                .ToDictionary(
+                    g => g.Key,
+                    g => backend.Services.TrainingHoursHelper.HasDeductionPrivilege(
+                        g.OrderByDescending(x => x.Id).First().DeductionPrivilege));
 
             var stamps = await _context.TrainingResults
                 .AsNoTracking()
@@ -854,12 +862,20 @@ namespace backend.Controllers
                 }
             }
 
+            var nonOicCourseIds = (await _context.RenewCourses
+                .AsNoTracking()
+                .Where(c => c.DefaultPillarId == 4)
+                .Select(c => c.Id)
+                .ToListAsync())
+                .ToHashSet();
+
             var t5y = await _context.PersonTrainings5y
                 .AsNoTracking()
                 .Where(t => !string.IsNullOrWhiteSpace(t.NationId) && t.CourseId.HasValue)
                 .Select(t => new { t.NationId, t.CourseId })
                 .ToListAsync();
             var subjects5yCountByNation = t5y
+                .Where(x => !nonOicCourseIds.Contains(x.CourseId!.Value))
                 .GroupBy(x => x.NationId!)
                 .ToDictionary(g => g.Key, g => g.Select(x => x.CourseId!.Value).Distinct().Count());
 
@@ -935,7 +951,11 @@ namespace backend.Controllers
 
                 int subjCount = subjects5yCountByNation.GetValueOrDefault(nid, 0);
                 double hours5y = Math.Round(subjCount * backend.Services.TrainingHoursHelper.DefaultHoursPerSubject, 1);
-                bool completed50h = hours5y >= backend.Services.TrainingHoursHelper.TargetHours5y;
+                double baseTarget = lType == "agent"
+                    ? backend.Services.TrainingHoursHelper.AgentTargetHours5y
+                    : backend.Services.TrainingHoursHelper.BrokerTargetHours5y;
+                double targetHrs = hasDiscountByNation.GetValueOrDefault(nid, false) ? Math.Round(baseTarget / 2.0, 1) : baseTarget;
+                bool completed50h = hours5y >= targetHrs;
 
                 bool isExpiring90 = false;
                 if (lic?.LicenseExpiryDate != null)
@@ -967,6 +987,7 @@ namespace backend.Controllers
                     HasPartial = hasPartial,
                     PassedStampsCount = passedStamps,
                     Hours5y = hours5y,
+                    TargetHours5y = targetHrs,
                     Completed50h = completed50h,
                     HasCheckedIn = checkedInSet.Contains(nid),
                     RegisteredAt = regDateByNation.TryGetValue(nid, out var rd) ? rd : null
@@ -1201,7 +1222,8 @@ namespace backend.Controllers
                 trainingStatus = r.HasPassed ? "ผ่านการอบรมแล้ว" : (r.HasPartial ? "ผ่าน (1/2 วิชา) - รอยืนยัน" : "ยังไม่ผ่านการอบรม"),
                 passedStampsCount = r.PassedStampsCount,
                 hours5y = r.Hours5y,
-                completed50h = r.Completed50h ? "ครบ 50 ชม." : $"ขาด {Math.Max(0, Math.Round(50.0 - r.Hours5y, 1))} ชม.",
+                targetHours5y = r.TargetHours5y,
+                completed50h = r.Completed50h ? $"ครบ {r.TargetHours5y} ชม." : $"ขาด {Math.Max(0, Math.Round(r.TargetHours5y - r.Hours5y, 1))} ชม.",
                 checkedIn = r.HasCheckedIn ? "เช็คอินแล้ว" : "-",
                 registeredAt = r.RegisteredAt?.ToString("dd/MM/yyyy HH:mm") ?? "",
                 remark = r.Remark

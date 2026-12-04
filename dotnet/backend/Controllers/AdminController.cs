@@ -777,11 +777,13 @@ namespace backend.Controllers
                                    p.Courses.Any(pc => pc.CourseId == 9 || pc.CourseId == 10) || 
                                    (p.Courses.Count == 0 && p.TrainingResults.Any(tr => tr.TrainingCourseCode == "ตนว4642037" || (tr.TrainingCourseName != null && (tr.TrainingCourseName.Contains("นว.4") || tr.TrainingCourseName.Contains("ตว.4")))));
 
-                // Identify all passed RenewCourse IDs from stamped results this year
+                // Identify all passed RenewCourse IDs from CURRENT-CYCLE stamped results (respecting 5-year reset)
                 var passedRenewCourseIdsFromStamps = new HashSet<int>();
-                foreach (var st in stampedList.Where(s => s.isPassed))
+                var resetAt = p.TrainingCycleResetAt;
+                foreach (var trRaw in p.TrainingResults.Where(tr => IsTrainingPassed(tr.TrainingStatus) && (!resetAt.HasValue || tr.StampDate > resetAt.Value)))
                 {
-                    var matchedIds = backend.Services.TrainingImportService.MatchRenewCourseIds(st.courseCode, st.subjectNames, st.courseName, renewCourses, allCurriculums);
+                    var matchedIds = backend.Services.TrainingImportService.MatchRenewCourseIds(
+                        trRaw.TrainingCourseCode, trRaw.SubjectNames, trRaw.TrainingCourseName, renewCourses, allCurriculums);
                     foreach (var id in matchedIds)
                     {
                         passedRenewCourseIdsFromStamps.Add(id);
@@ -789,11 +791,11 @@ namespace backend.Controllers
                 }
 
                 // Deduplicate and combine genuine 5-year accumulated training courses from persontraining5y (p.Trainings)
-                // Rule: If a subject was already taken and passed this year in stamped results, do NOT show it as 5-year history
                 var used5YearCourseIds = new HashSet<int>(passedRenewCourseIdsFromStamps);
-                foreach (var st in stampedList)
+                foreach (var trRaw in p.TrainingResults.Where(tr => !resetAt.HasValue || tr.StampDate > resetAt.Value))
                 {
-                    var stMatchedIds = backend.Services.TrainingImportService.MatchRenewCourseIds(st.courseCode, st.subjectNames, st.courseName, renewCourses, allCurriculums);
+                    var stMatchedIds = backend.Services.TrainingImportService.MatchRenewCourseIds(
+                        trRaw.TrainingCourseCode, trRaw.SubjectNames, trRaw.TrainingCourseName, renewCourses, allCurriculums);
                     foreach (var id in stMatchedIds)
                     {
                         used5YearCourseIds.Add(id);
@@ -1434,11 +1436,15 @@ namespace backend.Controllers
                 .AsNoTracking()
                 .Where(tr => tr.NationId == nationId)
                 .ToListAsync();
-            if (personStamps.Any(tr => IsTrainingPassed(tr.TrainingStatus)))
+            var resetCutoff = p.TrainingCycleResetAt;
+            var activeStamps = personStamps
+                .Where(tr => IsTrainingPassed(tr.TrainingStatus) && (!resetCutoff.HasValue || tr.StampDate > resetCutoff.Value))
+                .ToList();
+            if (activeStamps.Any())
             {
                 var allRenewCoursesFor5y = await context.RenewCourses.AsNoTracking().ToListAsync();
                 var allCurriculumsFor5y = await context.CourseCurriculums.AsNoTracking().ToListAsync();
-                foreach (var tr in personStamps.Where(tr => IsTrainingPassed(tr.TrainingStatus)))
+                foreach (var tr in activeStamps)
                 {
                     var matchedIds = backend.Services.TrainingImportService.MatchRenewCourseIds(
                         tr.TrainingCourseCode, tr.SubjectNames, tr.TrainingCourseName, allRenewCoursesFor5y, allCurriculumsFor5y);

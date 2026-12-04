@@ -194,6 +194,8 @@ try
                 EnsureSqliteColumn(tbl, "max_seats", "INTEGER NOT NULL DEFAULT 0");
                 EnsureSqliteColumn(tbl, "waitlist_enabled", "INTEGER NOT NULL DEFAULT 0");
             }
+            EnsureSqliteColumn("person", "TrainingCycleResetAt", "TEXT NULL");
+            EnsureSqliteColumn("person", "TrainingCycleResetBy", "TEXT NULL");
             EnsureSqliteColumn("personcourse", "SeatStatus", "TEXT NULL DEFAULT 'confirmed'");
             EnsureSqliteColumn("personcourse", "WaitlistPosition", "INTEGER NULL");
             EnsureSqliteColumn("personregistration", "ConsentVersion", "TEXT NULL");
@@ -205,6 +207,8 @@ try
         string[] schemaMigrations = new[]
         {
             "IF OBJECT_ID('person', 'U') IS NOT NULL AND COL_LENGTH('person', 'Remark') IS NULL BEGIN ALTER TABLE person ADD Remark NVARCHAR(MAX) NULL; END",
+            "IF OBJECT_ID('person', 'U') IS NOT NULL AND COL_LENGTH('person', 'TrainingCycleResetAt') IS NULL BEGIN ALTER TABLE person ADD TrainingCycleResetAt DATETIME2 NULL; END",
+            "IF OBJECT_ID('person', 'U') IS NOT NULL AND COL_LENGTH('person', 'TrainingCycleResetBy') IS NULL BEGIN ALTER TABLE person ADD TrainingCycleResetBy NVARCHAR(100) NULL; END",
             "IF OBJECT_ID('personregistration', 'U') IS NOT NULL AND COL_LENGTH('personregistration', 'DeductionPrivilege') IS NULL BEGIN ALTER TABLE personregistration ADD DeductionPrivilege NVARCHAR(MAX) NULL; END",
             "IF OBJECT_ID('personregistration', 'U') IS NOT NULL AND COL_LENGTH('personregistration', 'MasterDegreeStatus') IS NULL BEGIN ALTER TABLE personregistration ADD MasterDegreeStatus NVARCHAR(MAX) NULL; END",
             "IF OBJECT_ID('personregistration', 'U') IS NOT NULL AND COL_LENGTH('personregistration', 'ConsentVersion') IS NULL BEGIN ALTER TABLE personregistration ADD ConsentVersion NVARCHAR(50) NULL; END",
@@ -461,6 +465,22 @@ try
         catch (Exception ex)
         {
             Serilog.Log.Warning(ex, "Failed to ensure extended columns on mst_agent_branches: {Message}", ex.Message);
+        }
+
+        // Convert legacy Pillar 4 into Non-OIC master pillar
+        try
+        {
+            var pillar4 = context.RenewPillars.FirstOrDefault(p => p.Id == 4);
+            if (pillar4 != null && (string.Equals(pillar4.Name?.Trim(), "Pillar 4", StringComparison.OrdinalIgnoreCase)
+                || (pillar4.Name?.Contains("หัวข้อพิเศษ") == true)))
+            {
+                pillar4.Name = "Non-OIC";
+                context.SaveChanges();
+            }
+        }
+        catch (Exception ex)
+        {
+            Serilog.Log.Warning(ex, "Failed to rename Pillar 4 to Non-OIC: {Message}", ex.Message);
         }
 
         // Auto-seed and synchronize admin_roles, admin_menus & admin_role_permissions across all environments

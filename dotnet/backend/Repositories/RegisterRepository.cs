@@ -280,6 +280,21 @@ namespace backend.Repositories
                 }
             }
 
+            // Capture active 5y course IDs before replacing PersonTrainings5y, in case API caller omits PreviousCourses
+            var previousDb5yIds = await _context.PersonTrainings5y
+                .AsNoTracking()
+                .Where(t => t.NationId == cleanNationId && t.CourseId.HasValue)
+                .Select(t => t.CourseId!.Value)
+                .ToListAsync();
+
+            var submitted5yIds = !string.IsNullOrEmpty(register.PreviousCourses)
+                ? register.PreviousCourses.Split(',', StringSplitOptions.RemoveEmptyEntries)
+                    .Select(s => int.TryParse(s.Trim(), out var v) ? v : (int?)null)
+                    .Where(v => v.HasValue)
+                    .Select(v => v!.Value)
+                    .ToList()
+                : (register.PreviousCourses == null ? previousDb5yIds : new List<int>());
+
             // 9.1 PersonCourse (Transaction + Atomic Seat Check & Waitlist Reservation)
             var seatAllocations = new List<SeatAllocationResultDto>();
             if (int.TryParse(register.CourseType, out var courseId))
@@ -288,11 +303,35 @@ namespace backend.Repositories
                 {
                     if (!string.IsNullOrEmpty(register.SelectedSubjects))
                     {
+                        var passedOicSubjectIds = await TrainingHoursHelper.GetActivePassedOicSubjectIdsAsync(
+                            _context, cleanNationId, submitted5yIds);
+
+                        var renewOthersMap = await _context.RenewOthers
+                            .AsNoTracking()
+                            .ToDictionaryAsync(o => o.Id, o => o);
+                        var pillarNamesMap = await _context.RenewPillars
+                            .AsNoTracking()
+                            .ToDictionaryAsync(p => p.Id, p => p.Name);
+                        var subjectNamesMap = await _context.RenewCourses
+                            .AsNoTracking()
+                            .ToDictionaryAsync(c => c.Id, c => c.Name);
+
                         var subjects = register.SelectedSubjects.Split(',', StringSplitOptions.RemoveEmptyEntries);
                         foreach (var sStr in subjects)
                         {
                             if (int.TryParse(sStr.Trim(), out var subId))
                             {
+                                if (renewOthersMap.TryGetValue(subId, out var ro))
+                                {
+                                    pillarNamesMap.TryGetValue(ro.PillarId, out var pName);
+                                    bool isNonOic = TrainingHoursHelper.IsNonOicPillar(ro.PillarId, pName);
+                                    if (!isNonOic && passedOicSubjectIds.Contains(ro.SubjectId))
+                                    {
+                                        var subjName = subjectNamesMap.GetValueOrDefault(ro.SubjectId) ?? $"วิชา #{ro.SubjectId}";
+                                        throw new DuplicatePassedSubjectException(ro.SubjectId, subjName);
+                                    }
+                                }
+
                                 var alloc = await SeatAllocationHelper.ReserveRenewOtherSeatAsync(_context, cleanNationId, subId);
                                 seatAllocations.Add(alloc);
                                 _context.PersonCourses.Add(new PersonCourse
@@ -343,17 +382,22 @@ namespace backend.Repositories
                 }
             }
 
+            var resetAt = person.TrainingCycleResetAt;
             var existingStamps = await _context.TrainingResults
                 .AsNoTracking()
                 .Where(t => t.NationId == cleanNationId)
                 .ToListAsync();
-            if (existingStamps.Any(t => backend.Services.TrainingImportService.IsTrainingPassed(t.TrainingStatus)))
+            var activeStamps = existingStamps
+                .Where(t => TrainingImportService.IsTrainingPassed(t.TrainingStatus)
+                         && (!resetAt.HasValue || t.StampDate > resetAt.Value))
+                .ToList();
+            if (activeStamps.Any())
             {
                 var allRenewCourses = await _context.RenewCourses.AsNoTracking().ToListAsync();
                 var allCurriculums = await _context.CourseCurriculums.AsNoTracking().ToListAsync();
-                foreach (var tr in existingStamps.Where(t => backend.Services.TrainingImportService.IsTrainingPassed(t.TrainingStatus)))
+                foreach (var tr in activeStamps)
                 {
-                    var matchedIds = backend.Services.TrainingImportService.MatchRenewCourseIds(
+                    var matchedIds = TrainingImportService.MatchRenewCourseIds(
                         tr.TrainingCourseCode, tr.SubjectNames, tr.TrainingCourseName, allRenewCourses, allCurriculums);
                     foreach (var cid in matchedIds)
                     {

@@ -89,10 +89,19 @@ export default function MyRegistrations() {
           </div>
         ) : personData ? (
           <div className="space-y-4">
-            {/* แถบสรุปชั่วโมงสะสม 5 ปี แยกตาม 4 Pillars */}
+            {/* แถบสรุปชั่วโมงสะสม 5 ปี (แสดงเฉพาะสถานะ ตนว.4 เท่านั้น) */}
             <TrainingHours5ySummary
               summary={personData.trainingHoursSummary}
               nationId={user?.nationId}
+              allowReset={true}
+              onResetSuccess={(data) => {
+                setPersonData(prev => prev ? {
+                  ...prev,
+                  trainingHoursSummary: data.trainingHoursSummary || prev.trainingHoursSummary,
+                  previousCourses: [],
+                  stampedPreviousCourses: []
+                } : prev);
+              }}
             />
 
             <div className="border border-slate-200 rounded-xl p-5 hover:border-primary/50 transition-colors shadow-sm bg-slate-50/50">
