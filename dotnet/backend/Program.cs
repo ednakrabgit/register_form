@@ -421,14 +421,15 @@ try
                 ("profile", "ข้อมูลส่วนตัว (My Profile)", "Admin", "fas fa-id-card", "/admin/profile", 2),
                 ("trainees", "ข้อมูลผู้สมัคร/ผู้อบรม", "Admin", "fas fa-users", "/admin/trainees", 3),
                 ("training_import", "นำเข้าผลการอบรม (Stamp ผล)", "Admin", "fas fa-file-import", "/admin/training-import", 4),
-                ("reports", "รายงาน (Reports)", "Admin", "fas fa-file-excel", "/admin/reports", 5),
-                ("users", "จัดการผู้ใช้งาน & กำหนดสิทธิ์", "Admin", "fas fa-user-cog", "/admin/users", 6),
-                ("config", "ตั้งค่าระบบ (System Config)", "Admin", "fas fa-cogs", "/admin/config", 7),
-                ("master_data", "จัดการข้อมูล (Master Data)", "Admin", "fas fa-database", "/admin/master-data", 8),
-                ("audit_logs", "ประวัติการแก้ไข (Audit Logs)", "Admin", "fas fa-history", "/admin/audit-logs", 9),
-                ("system_logs", "บันทึกระบบ (System Logs)", "Admin", "fas fa-terminal", "/admin/system-logs", 10),
-                ("registration_form", "แบบฟอร์มลงทะเบียน", "Applicant", "fas fa-edit", "/", 11),
-                ("my_registrations", "ประวัติการสมัครของผู้เข้าอบรม", "Applicant", "fas fa-id-card", "/my-registrations", 12)
+                ("data_tools", "เคลียร์ผล 1/2 & ข้อมูลซ้ำ", "Admin", "fas fa-tools", "/admin/data-tools", 5),
+                ("reports", "รายงาน (Reports)", "Admin", "fas fa-file-excel", "/admin/reports", 6),
+                ("users", "จัดการผู้ใช้งาน & กำหนดสิทธิ์", "Admin", "fas fa-user-cog", "/admin/users", 7),
+                ("config", "ตั้งค่าระบบ (System Config)", "Admin", "fas fa-cogs", "/admin/config", 8),
+                ("master_data", "จัดการข้อมูล (Master Data)", "Admin", "fas fa-database", "/admin/master-data", 9),
+                ("audit_logs", "ประวัติการแก้ไข (Audit Logs)", "Admin", "fas fa-history", "/admin/audit-logs", 10),
+                ("system_logs", "บันทึกระบบ (System Logs)", "Admin", "fas fa-terminal", "/admin/system-logs", 11),
+                ("registration_form", "แบบฟอร์มลงทะเบียน", "Applicant", "fas fa-edit", "/", 12),
+                ("my_registrations", "ประวัติการสมัครของผู้เข้าอบรม", "Applicant", "fas fa-id-card", "/my-registrations", 13)
             };
 
             foreach (var m in defaultMenus)

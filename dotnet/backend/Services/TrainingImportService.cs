@@ -81,6 +81,7 @@ namespace backend.Services
             if (string.IsNullOrWhiteSpace(status)) return false;
             var s = status.Trim().ToLowerInvariant();
             if (s.StartsWith("ไม่ผ่าน") || s.StartsWith("ไม่สำเร็จ") || s == "failed" || s == "fail") return false;
+            if (s.Contains("ยืนยันวิชาแล้ว") || s.Contains("ยืนยันครบ")) return true;
             if (s.Contains("1/2") || s.Contains("0 วิชา")) return false;
             return s.Contains("ครบทุกวิชา") || s == "ผ่าน" || s.StartsWith("อนุมัติ") || s == "passed" || s == "pass" || s == "approved" || s == "สำเร็จ";
         }

@@ -37,6 +37,7 @@ import ReportRemarks from './pages/admin/ReportRemarks';
 import ExportDataReport from './pages/admin/ExportDataReport';
 import UserProfile from './pages/admin/UserProfile';
 import TrainingImport from './pages/admin/TrainingImport';
+import DataTools from './pages/admin/DataTools';
 import ErrorBoundary from './components/ErrorBoundary';
 
 export default function App() {
@@ -80,8 +81,9 @@ export default function App() {
             <Route path="system-logs" element={<SystemLogs />} />
             <Route path="config" element={<ConfigPage />} />
             
-            {/* Training Stamp Import Route */}
+            {/* Training Stamp Import & Data Tools Routes */}
             <Route path="training-import" element={<TrainingImport />} />
+            <Route path="data-tools" element={<DataTools />} />
             
             {/* Reports Routes */}
             <Route path="reports" element={<ReportsDashboard />} />
