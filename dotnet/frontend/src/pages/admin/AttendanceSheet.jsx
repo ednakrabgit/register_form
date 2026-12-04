@@ -13,6 +13,21 @@ function getAuthHeaders(includeJson = false) {
   return headers;
 }
 
+function getSessionBuddhistYear(session) {
+  if (!session) return 'other';
+  const rawDate = (session.courseDate || '').trim();
+  const isoMatch = rawDate.match(/^(\d{4})/);
+  if (isoMatch) {
+    const yr = Number.parseInt(isoMatch[1], 10);
+    if (yr > 0) {
+      return String(yr < 2400 ? yr + 543 : yr);
+    }
+  }
+  const dispMatch = (session.dateDisplay || '').match(/(25\d{2}|24\d{2})/);
+  if (dispMatch) return dispMatch[1];
+  return 'other';
+}
+
 export default function AttendanceSheet() {
   const [searchParams] = useSearchParams();
   const initialCheckinCode = searchParams.get('checkin') || '';
@@ -24,7 +39,8 @@ export default function AttendanceSheet() {
   const [isBranchScoped, setIsBranchScoped] = useState(false);
   const [canCheckIn, setCanCheckIn] = useState(true);
 
-  // Selected session & branch
+  // Selected year, session & branch
+  const [selectedYear, setSelectedYear] = useState('');
   const [selectedSessionKey, setSelectedSessionKey] = useState('');
   const [selectedBranchId, setSelectedBranchId] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
@@ -61,6 +77,26 @@ export default function AttendanceSheet() {
   const rafRef = useRef(null);
   const lastDecodedRef = useRef({ code: '', ts: 0 });
 
+  const availableYears = useMemo(() => {
+    const countByYear = new Map();
+    sessions.forEach(s => {
+      const y = getSessionBuddhistYear(s);
+      countByYear.set(y, (countByYear.get(y) || 0) + 1);
+    });
+    return Array.from(countByYear.entries())
+      .map(([year, count]) => ({ year, count }))
+      .sort((a, b) => {
+        if (a.year === 'other') return 1;
+        if (b.year === 'other') return -1;
+        return b.year.localeCompare(a.year);
+      });
+  }, [sessions]);
+
+  const filteredSessions = useMemo(() => {
+    if (!selectedYear || selectedYear === 'all') return sessions;
+    return sessions.filter(s => getSessionBuddhistYear(s) === selectedYear);
+  }, [sessions, selectedYear]);
+
   const selectedSessionObj = useMemo(
     () => sessions.find(s => s.sessionKey === selectedSessionKey) || null,
     [sessions, selectedSessionKey]
@@ -85,9 +121,23 @@ export default function AttendanceSheet() {
         setSelectedBranchId(String(loadedBranches[0].branchId));
       }
 
-      // Auto-select first session that has registrants
-      if (!selectedSessionKey && loadedSessions.length > 0) {
+      // Auto-select default year (current B.E. year if available, otherwise latest year with sessions)
+      let defaultYear = selectedYear;
+      if (!defaultYear && loadedSessions.length > 0) {
+        const currentBeYear = String(new Date().getFullYear() + 543);
         const firstWithRegs = loadedSessions.find(s => s.registeredCount > 0) || loadedSessions[0];
+        const hasCurrentBe = loadedSessions.some(s => getSessionBuddhistYear(s) === currentBeYear);
+        defaultYear = hasCurrentBe ? currentBeYear : getSessionBuddhistYear(firstWithRegs);
+        setSelectedYear(defaultYear);
+      }
+
+      // Auto-select first session that has registrants within selected year
+      if (!selectedSessionKey && loadedSessions.length > 0) {
+        const yearPool = (defaultYear && defaultYear !== 'all')
+          ? loadedSessions.filter(s => getSessionBuddhistYear(s) === defaultYear)
+          : loadedSessions;
+        const pool = yearPool.length > 0 ? yearPool : loadedSessions;
+        const firstWithRegs = pool.find(s => s.registeredCount > 0) || pool[0];
         setSelectedSessionKey(firstWithRegs.sessionKey);
       }
     } catch (err) {
@@ -95,7 +145,19 @@ export default function AttendanceSheet() {
     } finally {
       setMetaLoading(false);
     }
-  }, [selectedSessionKey]);
+  }, [selectedYear, selectedSessionKey]);
+
+  const handleYearChange = (nextYear) => {
+    setSelectedYear(nextYear);
+    if (!nextYear || nextYear === 'all') return;
+
+    const matchingSessions = sessions.filter(s => getSessionBuddhistYear(s) === nextYear);
+    if (selectedSessionKey && matchingSessions.some(s => s.sessionKey === selectedSessionKey)) {
+      return;
+    }
+    const nextSession = matchingSessions.find(s => s.registeredCount > 0) || matchingSessions[0];
+    setSelectedSessionKey(nextSession ? nextSession.sessionKey : '');
+  };
 
   useEffect(() => {
     void fetchMeta();
@@ -508,9 +570,32 @@ export default function AttendanceSheet() {
       {/* Session & Branch Selector Card */}
       <div className="bg-white rounded-xl border border-gray-200 p-4 shadow-sm space-y-4">
         <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
-          <div className="md:col-span-7">
+          <div className="md:col-span-2">
+            <label className="block text-xs font-bold text-gray-700 mb-1">
+              <i className="fas fa-calendar-alt mr-1 text-blue-600"></i> เลือกปี (พ.ศ.)
+            </label>
+            <select
+              value={selectedYear || 'all'}
+              onChange={e => handleYearChange(e.target.value)}
+              className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500 bg-white font-semibold"
+            >
+              <option value="all">-- ทุกปี ({sessions.length} รอบ) --</option>
+              {availableYears.map(y => (
+                <option key={y.year} value={y.year}>
+                  {y.year === 'other' ? `ไม่ระบุปี (${y.count} รอบ)` : `ปี ${y.year} (${y.count} รอบ)`}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="md:col-span-6">
             <label className="block text-xs font-bold text-gray-700 mb-1">
               <i className="fas fa-calendar-check mr-1 text-blue-600"></i> เลือกรอบหลักสูตร / วิชาที่จัดอบรม
+              {selectedYear && selectedYear !== 'all' && (
+                <span className="ml-1.5 text-[11px] font-normal text-blue-700">
+                  (แสดงปี {selectedYear === 'other' ? 'ไม่ระบุ' : selectedYear}: {filteredSessions.length} รอบ)
+                </span>
+              )}
             </label>
             <select
               value={selectedSessionKey}
@@ -518,24 +603,28 @@ export default function AttendanceSheet() {
               className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500"
             >
               <option value="">-- ทุกหลักสูตร (เช็คอินทั่วไป) --</option>
-              <optgroup label="ขอรับ / ขอต่อใบอนุญาต ครั้งที่ 1-3">
-                {sessions.filter(s => s.type === 'basic').map(s => (
-                  <option key={s.sessionKey} value={s.sessionKey}>
-                    {s.courseName} ({s.dateDisplay}) — ลงทะเบียน {s.registeredCount} | เช็คอิน {s.checkedInCount}
-                  </option>
-                ))}
-              </optgroup>
-              <optgroup label="ขอต่อใบอนุญาต ครั้งที่ 4 เป็นต้นไป (รายวิชา)">
-                {sessions.filter(s => s.type === 'renew4').map(s => (
-                  <option key={s.sessionKey} value={s.sessionKey}>
-                    [{s.dateDisplay}] {s.subjectName} — ลงทะเบียน {s.registeredCount} | เช็คอิน {s.checkedInCount}
-                  </option>
-                ))}
-              </optgroup>
+              {filteredSessions.some(s => s.type === 'basic') && (
+                <optgroup label={`ขอรับ / ขอต่อใบอนุญาต ครั้งที่ 1-3 (${filteredSessions.filter(s => s.type === 'basic').length} รอบ)`}>
+                  {filteredSessions.filter(s => s.type === 'basic').map(s => (
+                    <option key={s.sessionKey} value={s.sessionKey}>
+                      {s.courseName} ({s.dateDisplay}) — ลงทะเบียน {s.registeredCount} | เช็คอิน {s.checkedInCount}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+              {filteredSessions.some(s => s.type === 'renew4') && (
+                <optgroup label={`ขอต่อใบอนุญาต ครั้งที่ 4 เป็นต้นไป (${filteredSessions.filter(s => s.type === 'renew4').length} รอบ)`}>
+                  {filteredSessions.filter(s => s.type === 'renew4').map(s => (
+                    <option key={s.sessionKey} value={s.sessionKey}>
+                      [{s.dateDisplay}] {s.subjectName} — ลงทะเบียน {s.registeredCount} | เช็คอิน {s.checkedInCount}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
             </select>
           </div>
 
-          <div className="md:col-span-4">
+          <div className="md:col-span-3">
             <label className="block text-xs font-bold text-gray-700 mb-1">
               <i className="fas fa-building mr-1 text-blue-600"></i> สาขาต้นสังกัด
             </label>
