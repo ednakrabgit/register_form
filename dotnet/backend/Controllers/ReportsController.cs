@@ -62,6 +62,7 @@ namespace backend.Controllers
         {
             public string? SearchTerm { get; set; }
             public string? IdRanges { get; set; }
+            public int? BranchId { get; set; }
             public List<string>? SelectedNationalIds { get; set; }
             public List<CourseSelection>? SelectedCourses { get; set; }
             public bool AllColumns { get; set; }
@@ -79,7 +80,28 @@ namespace backend.Controllers
             HashSet<string>? candidateNationIds = null;
             if (caller.IsBranchScoped)
             {
-                candidateNationIds = await backend.Common.BranchScopeHelper.GetAllowedNationIdsAsync(_context, caller.AllowedBranchIds);
+                if (request.BranchId.HasValue)
+                {
+                    if (!caller.AllowedBranchIds.Contains(request.BranchId.Value))
+                    {
+                        return Ok(Array.Empty<object>());
+                    }
+                    candidateNationIds = await backend.Common.BranchScopeHelper.GetAllowedNationIdsAsync(
+                        _context, new HashSet<int> { request.BranchId.Value });
+                }
+                else
+                {
+                    candidateNationIds = await backend.Common.BranchScopeHelper.GetAllowedNationIdsAsync(_context, caller.AllowedBranchIds);
+                }
+                if (candidateNationIds.Count == 0)
+                {
+                    return Ok(Array.Empty<object>());
+                }
+            }
+            else if (request.BranchId.HasValue && request.BranchId.Value > 0)
+            {
+                candidateNationIds = await backend.Common.BranchScopeHelper.GetAllowedNationIdsAsync(
+                    _context, new HashSet<int> { request.BranchId.Value });
                 if (candidateNationIds.Count == 0)
                 {
                     return Ok(Array.Empty<object>());
@@ -714,6 +736,486 @@ namespace backend.Controllers
                 // PersonTraining5y
                 Training5y_CourseIds = string.Join(", ", pTrainings.Where(t => t.CourseId.HasValue).Select(t => subjects.TryGetValue(t.CourseId!.Value, out var sVal) ? sVal : t.CourseId.Value.ToString()))
             };
+        }
+
+        // =========================================================================
+        // 12. Branch & Region Performance Comparison + 1-Click Branch Roster Export
+        // =========================================================================
+        private sealed class PersonBranchPerfRow
+        {
+            public string NationId { get; set; } = "";
+            public string FullName { get; set; } = "";
+            public string Phone { get; set; } = "";
+            public string Email { get; set; } = "";
+            public string Remark { get; set; } = "";
+            public int? BranchId { get; set; }
+            public int? RegionId { get; set; }
+            public string BranchName { get; set; } = "ไม่ระบุสาขา";
+            public string RegionName { get; set; } = "ไม่ระบุภาค";
+            public string AgentCode { get; set; } = "";
+            public string LicenseNo { get; set; } = "";
+            public string LicenseType { get; set; } = "agent";
+            public DateTime? LicenseExpiryDate { get; set; }
+            public bool IsExpiring90d { get; set; }
+            public bool HasPassed { get; set; }
+            public bool HasPartial { get; set; }
+            public int PassedStampsCount { get; set; }
+            public double Hours5y { get; set; }
+            public bool Completed50h { get; set; }
+            public bool HasCheckedIn { get; set; }
+            public DateTime? RegisteredAt { get; set; }
+        }
+
+        private async Task<(
+            backend.Common.CallerContextInfo Caller,
+            List<MstAgentRegion> Regions,
+            List<MstAgentBranch> Branches,
+            List<PersonBranchPerfRow> Rows
+        )> BuildBranchPerformanceDataAsync(string? courseType = null)
+        {
+            var caller = backend.Common.BranchScopeHelper.GetCallerContext(HttpContext, _context);
+
+            var allRegions = await _context.AgentRegions.AsNoTracking().OrderBy(r => r.Id).ToListAsync();
+            var allBranches = await _context.AgentBranches.AsNoTracking().OrderBy(b => b.RegionId).ThenBy(b => b.Id).ToListAsync();
+
+            var regionDict = allRegions.ToDictionary(r => r.Id, r => r.Name ?? $"ภาค {r.Id}");
+            var branchDict = allBranches.ToDictionary(b => b.Id, b => b);
+            var branchByNormName = new Dictionary<string, MstAgentBranch>(StringComparer.OrdinalIgnoreCase);
+            foreach (var b in allBranches)
+            {
+                var norm = backend.Common.BranchScopeHelper.NormalizeBranchName(b.Name);
+                if (!string.IsNullOrEmpty(norm) && !branchByNormName.ContainsKey(norm))
+                {
+                    branchByNormName[norm] = b;
+                }
+            }
+
+            // Load core tables flat & AsNoTracking for sub-second execution
+            var persons = await _context.Persons
+                .AsNoTracking()
+                .Select(p => new
+                {
+                    p.NationId,
+                    p.TitleTh,
+                    p.FirstNameTh,
+                    p.LastNameTh,
+                    p.PhoneOtp,
+                    p.EmailAlt,
+                    p.Remark
+                })
+                .ToListAsync();
+
+            var titles = await _context.Titles.AsNoTracking().ToDictionaryAsync(t => t.Id.ToString(), t => t.Name ?? "");
+
+            var affiliations = await _context.PersonAffiliations
+                .AsNoTracking()
+                .Select(a => new { a.Id, a.NationId, a.RegionId, a.BranchId, a.BrokerBranch, a.ViriyahAgentCode })
+                .ToListAsync();
+            var affByNation = affiliations
+                .Where(a => !string.IsNullOrWhiteSpace(a.NationId))
+                .GroupBy(a => a.NationId!)
+                .ToDictionary(g => g.Key, g => g.OrderByDescending(x => x.Id).First());
+
+            var licenses = await _context.PersonLicenses
+                .AsNoTracking()
+                .Select(l => new { l.Id, l.NationId, l.LicenseNo, l.CourseType, l.LicenseExpiryDate })
+                .ToListAsync();
+            var licByNation = licenses
+                .Where(l => !string.IsNullOrWhiteSpace(l.NationId))
+                .GroupBy(l => l.NationId!)
+                .ToDictionary(g => g.Key, g => g.OrderByDescending(x => x.Id).First());
+
+            var regs = await _context.PersonRegistrations
+                .AsNoTracking()
+                .Select(r => new { r.NationId, r.start_time })
+                .ToListAsync();
+            var regDateByNation = regs
+                .Where(r => !string.IsNullOrWhiteSpace(r.NationId))
+                .GroupBy(r => r.NationId!)
+                .ToDictionary(g => g.Key, g => g.Max(x => x.start_time));
+
+            var stamps = await _context.TrainingResults
+                .AsNoTracking()
+                .Select(s => new { s.NationId, s.TrainingStatus })
+                .ToListAsync();
+            var passedCountByNation = new Dictionary<string, int>(StringComparer.Ordinal);
+            var partialNationSet = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var st in stamps)
+            {
+                if (string.IsNullOrWhiteSpace(st.NationId)) continue;
+                var nid = st.NationId.Trim();
+                if (backend.Services.TrainingImportService.IsTrainingPassed(st.TrainingStatus))
+                {
+                    passedCountByNation[nid] = passedCountByNation.GetValueOrDefault(nid, 0) + 1;
+                }
+                else if (!string.IsNullOrWhiteSpace(st.TrainingStatus) && st.TrainingStatus.Contains("1/2"))
+                {
+                    partialNationSet.Add(nid);
+                }
+            }
+
+            var t5y = await _context.PersonTrainings5y
+                .AsNoTracking()
+                .Where(t => !string.IsNullOrWhiteSpace(t.NationId) && t.CourseId.HasValue)
+                .Select(t => new { t.NationId, t.CourseId })
+                .ToListAsync();
+            var subjects5yCountByNation = t5y
+                .GroupBy(x => x.NationId!)
+                .ToDictionary(g => g.Key, g => g.Select(x => x.CourseId!.Value).Distinct().Count());
+
+            var checkedInSet = new HashSet<string>(StringComparer.Ordinal);
+            try
+            {
+                var cNids = await _context.AttendanceCheckins
+                    .AsNoTracking()
+                    .Select(c => c.NationId)
+                    .Distinct()
+                    .ToListAsync();
+                foreach (var n in cNids)
+                {
+                    if (!string.IsNullOrWhiteSpace(n)) checkedInSet.Add(n.Trim());
+                }
+            }
+            catch
+            {
+                // Ignore if table not initialized
+            }
+
+            var today = DateTime.UtcNow.AddHours(7).Date;
+            var ctFilter = (courseType ?? "all").Trim().ToLowerInvariant();
+            var rows = new List<PersonBranchPerfRow>(persons.Count);
+
+            foreach (var p in persons)
+            {
+                if (string.IsNullOrWhiteSpace(p.NationId)) continue;
+                var nid = p.NationId.Trim();
+
+                affByNation.TryGetValue(nid, out var aff);
+                int? resolvedBranchId = null;
+                MstAgentBranch? resolvedBranch = null;
+
+                if (aff?.BranchId != null && branchDict.TryGetValue(aff.BranchId.Value, out var bObj))
+                {
+                    resolvedBranchId = bObj.Id;
+                    resolvedBranch = bObj;
+                }
+                else if (!string.IsNullOrWhiteSpace(aff?.BrokerBranch))
+                {
+                    var norm = backend.Common.BranchScopeHelper.NormalizeBranchName(aff.BrokerBranch);
+                    if (!string.IsNullOrEmpty(norm) && branchByNormName.TryGetValue(norm, out var fb))
+                    {
+                        resolvedBranchId = fb.Id;
+                        resolvedBranch = fb;
+                    }
+                }
+
+                // Enforce branch.manager scope strictly (Fail-Closed)
+                if (caller.IsBranchScoped)
+                {
+                    if (!resolvedBranchId.HasValue || !caller.AllowedBranchIds.Contains(resolvedBranchId.Value))
+                    {
+                        continue;
+                    }
+                }
+
+                licByNation.TryGetValue(nid, out var lic);
+                var lType = (lic?.CourseType ?? "agent").Trim().ToLowerInvariant();
+                if (lType != "broker") lType = "agent";
+
+                if (ctFilter == "agent" && lType != "agent") continue;
+                if (ctFilter == "broker" && lType != "broker") continue;
+
+                int? resolvedRegionId = resolvedBranch?.RegionId;
+                var rName = resolvedRegionId.HasValue && regionDict.TryGetValue(resolvedRegionId.Value, out var rn) ? rn : "ไม่ระบุภาค";
+                var bName = resolvedBranch?.Name ?? (!string.IsNullOrWhiteSpace(aff?.BrokerBranch) ? aff!.BrokerBranch!.Trim() : "ไม่ระบุสาขา");
+
+                int passedStamps = passedCountByNation.GetValueOrDefault(nid, 0);
+                bool hasPassed = passedStamps > 0;
+                bool hasPartial = !hasPassed && partialNationSet.Contains(nid);
+
+                int subjCount = subjects5yCountByNation.GetValueOrDefault(nid, 0);
+                double hours5y = Math.Round(subjCount * backend.Services.TrainingHoursHelper.DefaultHoursPerSubject, 1);
+                bool completed50h = hours5y >= backend.Services.TrainingHoursHelper.TargetHours5y;
+
+                bool isExpiring90 = false;
+                if (lic?.LicenseExpiryDate != null)
+                {
+                    var diff = (lic.LicenseExpiryDate.Value.Date - today).Days;
+                    if (diff >= 0 && diff <= 90) isExpiring90 = true;
+                }
+
+                var titleStr = FormatTitle(p.TitleTh, titles);
+                var fullName = $"{titleStr}{p.FirstNameTh} {p.LastNameTh}".Trim();
+
+                rows.Add(new PersonBranchPerfRow
+                {
+                    NationId = nid,
+                    FullName = fullName,
+                    Phone = p.PhoneOtp?.Trim() ?? "",
+                    Email = p.EmailAlt?.Trim() ?? "",
+                    Remark = p.Remark?.Trim() ?? "",
+                    BranchId = resolvedBranchId,
+                    RegionId = resolvedRegionId,
+                    BranchName = bName,
+                    RegionName = rName,
+                    AgentCode = aff?.ViriyahAgentCode?.Trim() ?? "",
+                    LicenseNo = lic?.LicenseNo?.Trim() ?? "",
+                    LicenseType = lType,
+                    LicenseExpiryDate = lic?.LicenseExpiryDate,
+                    IsExpiring90d = isExpiring90,
+                    HasPassed = hasPassed,
+                    HasPartial = hasPartial,
+                    PassedStampsCount = passedStamps,
+                    Hours5y = hours5y,
+                    Completed50h = completed50h,
+                    HasCheckedIn = checkedInSet.Contains(nid),
+                    RegisteredAt = regDateByNation.TryGetValue(nid, out var rd) ? rd : null
+                });
+            }
+
+            var visibleBranches = caller.IsBranchScoped
+                ? allBranches.Where(b => caller.AllowedBranchIds.Contains(b.Id)).ToList()
+                : allBranches;
+            var visibleRegionIds = visibleBranches.Where(b => b.RegionId > 0).Select(b => b.RegionId).ToHashSet();
+            var visibleRegions = caller.IsBranchScoped
+                ? allRegions.Where(r => visibleRegionIds.Contains(r.Id)).ToList()
+                : allRegions;
+
+            return (caller, visibleRegions, visibleBranches, rows);
+        }
+
+        [HttpGet("branch-performance")]
+        public async Task<IActionResult> GetBranchPerformance([FromQuery] string? courseType = "all")
+        {
+            var (caller, visibleRegions, visibleBranches, rows) = await BuildBranchPerformanceDataAsync(courseType);
+            var regionDict = visibleRegions.ToDictionary(r => r.Id, r => r.Name ?? $"ภาค {r.Id}");
+
+            int totalReg = rows.Count;
+            int totalAgents = rows.Count(r => r.LicenseType == "agent");
+            int totalBrokers = rows.Count(r => r.LicenseType == "broker");
+            int totalPassed = rows.Count(r => r.HasPassed);
+            int totalPartial = rows.Count(r => r.HasPartial);
+            int totalNotPassed = totalReg - totalPassed;
+            int totalCompleted50h = rows.Count(r => r.Completed50h);
+            int totalExpiring90d = rows.Count(r => r.IsExpiring90d);
+            int totalCheckedIn = rows.Count(r => r.HasCheckedIn);
+            double avgHours5y = totalReg > 0 ? Math.Round(rows.Average(r => r.Hours5y), 1) : 0;
+            double overallPassRate = totalReg > 0 ? Math.Round((totalPassed * 100.0) / totalReg, 1) : 0;
+
+            var rowsByBranch = rows
+                .Where(r => r.BranchId.HasValue)
+                .GroupBy(r => r.BranchId!.Value)
+                .ToDictionary(g => g.Key, g => g.ToList());
+
+            var branchStats = visibleBranches.Select(b =>
+            {
+                rowsByBranch.TryGetValue(b.Id, out var bRows);
+                bRows ??= new List<PersonBranchPerfRow>();
+                int cnt = bRows.Count;
+                int passed = bRows.Count(x => x.HasPassed);
+                int partial = bRows.Count(x => x.HasPartial);
+                int notPassed = cnt - passed;
+                double passRate = cnt > 0 ? Math.Round((passed * 100.0) / cnt, 1) : 0;
+                double sharePct = totalReg > 0 ? Math.Round((cnt * 100.0) / totalReg, 1) : 0;
+
+                return new
+                {
+                    branchId = b.Id,
+                    branchCode = b.BranchCode ?? "",
+                    branchName = b.Name ?? $"สาขา {b.Id}",
+                    regionId = b.RegionId,
+                    regionName = regionDict.TryGetValue(b.RegionId, out var rn) ? rn : "ไม่ระบุภาค",
+                    phone = b.Phone ?? "",
+                    registeredCount = cnt,
+                    agentCount = bRows.Count(x => x.LicenseType == "agent"),
+                    brokerCount = bRows.Count(x => x.LicenseType == "broker"),
+                    passedCount = passed,
+                    notPassedCount = notPassed,
+                    partialCount = partial,
+                    passRate,
+                    completed50hCount = bRows.Count(x => x.Completed50h),
+                    expiring90dCount = bRows.Count(x => x.IsExpiring90d),
+                    checkedInCount = bRows.Count(x => x.HasCheckedIn),
+                    avgHours5y = cnt > 0 ? Math.Round(bRows.Average(x => x.Hours5y), 1) : 0,
+                    shareOfTotalPercent = sharePct
+                };
+            }).ToList();
+
+            var regionStats = visibleRegions.Select(reg =>
+            {
+                var rBranches = branchStats.Where(b => b.regionId == reg.Id).ToList();
+                var rRows = rows.Where(x => x.RegionId == reg.Id).ToList();
+                int cnt = rRows.Count;
+                int passed = rRows.Count(x => x.HasPassed);
+                int partial = rRows.Count(x => x.HasPartial);
+                int notPassed = cnt - passed;
+                double passRate = cnt > 0 ? Math.Round((passed * 100.0) / cnt, 1) : 0;
+                double sharePct = totalReg > 0 ? Math.Round((cnt * 100.0) / totalReg, 1) : 0;
+                var topBranch = rBranches.Where(b => b.registeredCount > 0)
+                    .OrderByDescending(b => b.passRate)
+                    .ThenByDescending(b => b.passedCount)
+                    .FirstOrDefault();
+
+                return new
+                {
+                    regionId = reg.Id,
+                    regionName = reg.Name ?? $"ภาค {reg.Id}",
+                    branchCount = rBranches.Count,
+                    registeredCount = cnt,
+                    agentCount = rRows.Count(x => x.LicenseType == "agent"),
+                    brokerCount = rRows.Count(x => x.LicenseType == "broker"),
+                    passedCount = passed,
+                    notPassedCount = notPassed,
+                    partialCount = partial,
+                    passRate,
+                    completed50hCount = rRows.Count(x => x.Completed50h),
+                    expiring90dCount = rRows.Count(x => x.IsExpiring90d),
+                    checkedInCount = rRows.Count(x => x.HasCheckedIn),
+                    avgHours5y = cnt > 0 ? Math.Round(rRows.Average(x => x.Hours5y), 1) : 0,
+                    shareOfTotalPercent = sharePct,
+                    topBranchName = topBranch?.branchName ?? "-",
+                    topBranchPassRate = topBranch?.passRate ?? 0
+                };
+            }).ToList();
+
+            var unassignedRows = caller.IsBranchScoped
+                ? new List<PersonBranchPerfRow>()
+                : rows.Where(r => !r.BranchId.HasValue).ToList();
+            int unCnt = unassignedRows.Count;
+            int unPassed = unassignedRows.Count(r => r.HasPassed);
+
+            return Ok(new
+            {
+                generatedAt = DateTime.UtcNow.AddHours(7).ToString("yyyy-MM-dd HH:mm:ss"),
+                isBranchScoped = caller.IsBranchScoped,
+                courseType = courseType ?? "all",
+                allowedBranches = visibleBranches.Select(b => new
+                {
+                    branchId = b.Id,
+                    branchName = b.Name ?? "",
+                    branchCode = b.BranchCode ?? "",
+                    regionName = regionDict.TryGetValue(b.RegionId, out var rn) ? rn : ""
+                }).ToList(),
+                overall = new
+                {
+                    totalRegions = visibleRegions.Count,
+                    totalBranches = visibleBranches.Count,
+                    totalRegistered = totalReg,
+                    totalAgents,
+                    totalBrokers,
+                    totalPassed,
+                    totalNotPassed,
+                    totalPartial,
+                    overallPassRate,
+                    totalCompleted50h,
+                    totalExpiring90d,
+                    totalCheckedIn,
+                    avgHours5y
+                },
+                regions = regionStats,
+                branches = branchStats,
+                unassigned = new
+                {
+                    registeredCount = unCnt,
+                    passedCount = unPassed,
+                    notPassedCount = unCnt - unPassed,
+                    passRate = unCnt > 0 ? Math.Round((unPassed * 100.0) / unCnt, 1) : 0
+                }
+            });
+        }
+
+        [HttpGet("branch-trainees-export")]
+        public async Task<IActionResult> GetBranchTraineesExport(
+            [FromQuery] int? branchId = null,
+            [FromQuery] int? regionId = null,
+            [FromQuery] string? status = "all",
+            [FromQuery] string? courseType = "all")
+        {
+            var (caller, visibleRegions, visibleBranches, rows) = await BuildBranchPerformanceDataAsync(courseType);
+
+            if (caller.IsBranchScoped && branchId.HasValue && !caller.AllowedBranchIds.Contains(branchId.Value))
+            {
+                return StatusCode(403, new { message = "ไม่มีสิทธิ์ส่งออกข้อมูลสาขาที่อยู่นอกขอบเขตที่กำหนด" });
+            }
+
+            IEnumerable<PersonBranchPerfRow> filtered = rows;
+            string scopeLabel = "ทุกสาขา";
+            string branchName = "";
+
+            if (branchId.HasValue)
+            {
+                if (branchId.Value == -1 && !caller.IsBranchScoped)
+                {
+                    filtered = filtered.Where(r => !r.BranchId.HasValue);
+                    scopeLabel = "ไม่ระบุสาขา";
+                    branchName = "ไม่ระบุสาขา";
+                }
+                else
+                {
+                    filtered = filtered.Where(r => r.BranchId == branchId.Value);
+                    var bObj = visibleBranches.FirstOrDefault(b => b.Id == branchId.Value);
+                    branchName = bObj?.Name ?? $"สาขา_{branchId.Value}";
+                    scopeLabel = $"สาขา {branchName}";
+                }
+            }
+            else if (regionId.HasValue)
+            {
+                filtered = filtered.Where(r => r.RegionId == regionId.Value);
+                var rObj = visibleRegions.FirstOrDefault(r => r.Id == regionId.Value);
+                scopeLabel = rObj?.Name ?? $"ภาค_{regionId.Value}";
+                branchName = scopeLabel;
+            }
+            else if (caller.IsBranchScoped)
+            {
+                var names = visibleBranches.Select(b => b.Name).Where(n => !string.IsNullOrWhiteSpace(n)).ToList();
+                branchName = names.Count == 1 ? names[0]! : $"สาขาในสังกัด_{names.Count}สาขา";
+                scopeLabel = names.Count > 0 ? string.Join(", ", names) : "สาขาในสังกัด";
+            }
+
+            var stFilter = (status ?? "all").Trim().ToLowerInvariant();
+            if (stFilter == "passed") filtered = filtered.Where(r => r.HasPassed);
+            else if (stFilter == "not_passed") filtered = filtered.Where(r => !r.HasPassed);
+            else if (stFilter == "partial") filtered = filtered.Where(r => r.HasPartial);
+            else if (stFilter == "expiring90") filtered = filtered.Where(r => r.IsExpiring90d);
+
+            var ordered = filtered
+                .OrderBy(r => r.RegionName)
+                .ThenBy(r => r.BranchName)
+                .ThenBy(r => r.HasPassed ? 1 : 0)
+                .ThenBy(r => r.FullName)
+                .ToList();
+
+            var exportRows = ordered.Select((r, idx) => new
+            {
+                no = idx + 1,
+                nationId = r.NationId,
+                fullName = r.FullName,
+                agentCode = r.AgentCode,
+                licenseNo = r.LicenseNo,
+                licenseType = r.LicenseType == "broker" ? "นายหน้า" : "ตัวแทน",
+                licenseExpiryDate = r.LicenseExpiryDate?.ToString("yyyy-MM-dd") ?? "",
+                phone = r.Phone,
+                email = r.Email,
+                regionName = r.RegionName,
+                branchName = r.BranchName,
+                trainingStatus = r.HasPassed ? "ผ่านการอบรมแล้ว" : (r.HasPartial ? "ผ่าน (1/2 วิชา) - รอยืนยัน" : "ยังไม่ผ่านการอบรม"),
+                passedStampsCount = r.PassedStampsCount,
+                hours5y = r.Hours5y,
+                completed50h = r.Completed50h ? "ครบ 50 ชม." : $"ขาด {Math.Max(0, Math.Round(50.0 - r.Hours5y, 1))} ชม.",
+                checkedIn = r.HasCheckedIn ? "เช็คอินแล้ว" : "-",
+                registeredAt = r.RegisteredAt?.ToString("dd/MM/yyyy HH:mm") ?? "",
+                remark = r.Remark
+            }).ToList();
+
+            return Ok(new
+            {
+                generatedAt = DateTime.UtcNow.AddHours(7).ToString("yyyy-MM-dd HH:mm:ss"),
+                scopeLabel,
+                branchName,
+                status = stFilter,
+                total = exportRows.Count,
+                rows = exportRows
+            });
         }
     }
 }

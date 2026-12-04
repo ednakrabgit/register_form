@@ -35,6 +35,7 @@ import OicValueMappingCrud from './pages/admin/OicValueMappingCrud';
 import ReportsDashboard from './pages/admin/ReportsDashboard';
 import ReportRemarks from './pages/admin/ReportRemarks';
 import ExportDataReport from './pages/admin/ExportDataReport';
+import BranchPerformanceReport from './pages/admin/BranchPerformanceReport';
 import UserProfile from './pages/admin/UserProfile';
 import TrainingImport from './pages/admin/TrainingImport';
 import AttendanceSheet from './pages/admin/AttendanceSheet';
@@ -91,6 +92,7 @@ export default function App() {
             <Route path="reports" element={<ReportsDashboard />} />
             <Route path="reports/remarks" element={<ReportRemarks />} />
             <Route path="reports/export" element={<ExportDataReport />} />
+            <Route path="reports/branch-performance" element={<BranchPerformanceReport />} />
             
             {/* Master Data Routes */}
             <Route path="master-data" element={<MasterDataDashboard />} />

@@ -3,6 +3,7 @@ import { useState, useEffect, useRef, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import LicenseExpiryAlertWidget from '../../components/LicenseExpiryAlertWidget';
+import { exportBranchRoster } from '../../utils/branchExportHelper';
 import { 
   Users, Calendar, TrendingUp, CheckCircle, Clock, 
   Briefcase, UserCheck, RefreshCw, BarChart3, PieChart, 
@@ -10,7 +11,7 @@ import {
   Filter, RotateCcw, ChevronLeft, ChevronRight, Award, GraduationCap,
   CheckCircle2, XCircle, AlertTriangle, Search, FileCheck2, Sparkles,
   BookOpen, CalendarDays, ExternalLink, HelpCircle, ChevronDown, ChevronUp,
-  Layers, ListFilter, CheckSquare, Building2
+  Layers, ListFilter, CheckSquare, Building2, Download, Loader2
 } from 'lucide-react';
 
 
@@ -24,6 +25,8 @@ export default function Dashboard() {
   const { token, user } = useAuth();
   const [stats, setStats] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [branchExporting, setBranchExporting] = useState(false);
+  const [branchExportMsg, setBranchExportMsg] = useState('');
   const [lastUpdated, setLastUpdated] = useState(new Date());
   const [hoveredBar, setHoveredBar] = useState(null);
 
@@ -358,6 +361,26 @@ export default function Dashboard() {
     }
   };
 
+  const handleOneClickBranchExport = async (format = 'xlsx') => {
+    if (branchExporting) return;
+    setBranchExporting(true);
+    setBranchExportMsg('');
+    try {
+      const res = await exportBranchRoster({ token, format });
+      if (res.total === 0) {
+        setBranchExportMsg('ยังไม่มีข้อมูลผู้สมัครในสาขาที่กำหนดสิทธิ์');
+      } else {
+        setBranchExportMsg(`ดาวน์โหลด ${res.filename} (${res.total.toLocaleString()} รายการ) สำเร็จ`);
+      }
+    } catch (err) {
+      if (!err.isCancelled) {
+        setBranchExportMsg(err.message || 'ส่งออกไม่สำเร็จ');
+      }
+    } finally {
+      setBranchExporting(false);
+    }
+  };
+
   return (
     <div className="max-w-7xl mx-auto space-y-6 pb-12">
       {/* Header Bar */}
@@ -393,9 +416,9 @@ export default function Dashboard() {
         </div>
       </div>
 
-      {/* Branch Manager Scope Banner */}
+      {/* Branch Manager Scope Banner + 1-Click Export */}
       {stats?.branchScope?.isBranchScoped && (
-        <div className="px-4 py-3 rounded-xl bg-teal-50 border border-teal-200 text-teal-900 text-sm flex flex-wrap items-center justify-between gap-2 shadow-2xs">
+        <div className="px-4 py-3.5 rounded-xl bg-teal-50 border border-teal-200 text-teal-900 text-sm flex flex-col lg:flex-row lg:items-center justify-between gap-3 shadow-2xs">
           <div className="flex items-center gap-2.5">
             <Building2 className="w-5 h-5 text-teal-600 shrink-0" />
             <span>
@@ -405,13 +428,45 @@ export default function Dashboard() {
                   ? stats.branchScope.allowedBranches.map(b => b.branchName).join(', ')
                   : 'ยังไม่ได้กำหนดสาขา'}
               </strong>{' '}
-              เท่านั้น (โหมดดูข้อมูล / Read-Only)
+              เท่านั้น
+              {branchExportMsg && (
+                <span className="ml-2 inline-block px-2 py-0.5 rounded bg-white text-teal-800 border border-teal-300 text-xs font-semibold">
+                  {branchExportMsg}
+                </span>
+              )}
             </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              disabled={branchExporting}
+              onClick={() => void handleOneClickBranchExport('xlsx')}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold shadow-2xs transition cursor-pointer disabled:opacity-50"
+            >
+              {branchExporting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <FileSpreadsheet className="w-3.5 h-3.5" />}
+              1-Click Export รายชื่อสาขา (.xlsx)
+            </button>
+            <button
+              type="button"
+              disabled={branchExporting}
+              onClick={() => void handleOneClickBranchExport('csv')}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white hover:bg-teal-100 text-teal-800 border border-teal-300 rounded-lg text-xs font-bold transition cursor-pointer disabled:opacity-50"
+            >
+              <Download className="w-3.5 h-3.5" />
+              CSV
+            </button>
+            <Link
+              to="/admin/reports/branch-performance"
+              className="inline-flex items-center gap-1 px-3 py-1.5 bg-teal-700 hover:bg-teal-800 text-white rounded-lg text-xs font-bold transition"
+            >
+              <BarChart3 className="w-3.5 h-3.5" />
+              สรุปสาขา
+            </Link>
           </div>
         </div>
       )}
 
-      {/* System Shortcuts & Tools (Full width row with 4 cols) */}
+      {/* System Shortcuts & Tools (Full width row with 5 cols) */}
       <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-5">
         <div className="flex items-center justify-between mb-3.5">
           <h3 className="font-bold text-slate-800 text-base sm:text-lg flex items-center gap-2">
@@ -421,7 +476,7 @@ export default function Dashboard() {
           <span className="text-xs text-slate-400 hidden sm:inline">ระบบจัดการ Viriyah Registration Portal</span>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
           <Link
             to="/admin/trainees"
             className="flex items-center justify-between p-3.5 rounded-xl border border-slate-200 hover:border-primary hover:bg-blue-50/40 hover:shadow-xs transition group"
@@ -436,6 +491,22 @@ export default function Dashboard() {
               </div>
             </div>
             <ArrowRight className="w-4 h-4 text-slate-400 group-hover:text-primary group-hover:translate-x-0.5 transition shrink-0" />
+          </Link>
+
+          <Link
+            to="/admin/reports/branch-performance"
+            className="flex items-center justify-between p-3.5 rounded-xl border border-indigo-200 bg-indigo-50/30 hover:border-indigo-500 hover:bg-indigo-50/70 hover:shadow-xs transition group"
+          >
+            <div className="flex items-center gap-3">
+              <div className="p-2.5 bg-indigo-100 text-indigo-700 rounded-lg group-hover:bg-indigo-600 group-hover:text-white transition">
+                <BarChart3 className="w-5 h-5" />
+              </div>
+              <div>
+                <div className="text-sm font-bold text-slate-800 group-hover:text-indigo-700 transition">เปรียบเทียบสาขา/ภาค</div>
+                <div className="text-xs text-slate-500">6 ภาค 42 สาขา & 1-Click Export</div>
+              </div>
+            </div>
+            <ArrowRight className="w-4 h-4 text-slate-400 group-hover:text-indigo-600 group-hover:translate-x-0.5 transition shrink-0" />
           </Link>
 
           <Link
