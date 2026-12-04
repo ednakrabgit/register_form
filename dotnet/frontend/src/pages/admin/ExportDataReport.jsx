@@ -1,11 +1,11 @@
 import { API_BASE_URL, API_ORIGIN } from '../../config/api';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import * as XLSX from 'xlsx';
 import JSZip from 'jszip';
 import { saveAs } from 'file-saver';
 
-
+const EXPORT_TIMEOUT_MS = 45000; // 45 seconds timeout threshold
 
 export default function ExportDataReport() {
   const [searchTerm, setSearchTerm] = useState('');
@@ -23,10 +23,23 @@ export default function ExportDataReport() {
   const [exportType, setExportType] = useState('all');
   const [loading, setLoading] = useState(false);
   const [exportingFormat, setExportingFormat] = useState(null);
+  const [exportStage, setExportStage] = useState('');
+  const [exportElapsedSec, setExportElapsedSec] = useState(0);
   const [exportStatus, setExportStatus] = useState(null);
   const [expandedYears, setExpandedYears] = useState({});
   const [expandedCourses, setExpandedCourses] = useState({});
   const [courseTypeFilter, setCourseTypeFilter] = useState('ทั้งหมด');
+
+  const abortControllerRef = useRef(null);
+  const abortReasonRef = useRef(null); // 'timeout' | 'user' | null
+  const timerIntervalRef = useRef(null);
+
+  useEffect(() => {
+    return () => {
+      if (timerIntervalRef.current) clearInterval(timerIntervalRef.current);
+      if (abortControllerRef.current) abortControllerRef.current.abort();
+    };
+  }, []);
 
   const extractBuddhistYear = (courseDate, dateDisplay) => {
     if (courseDate) {
@@ -394,11 +407,35 @@ export default function ExportDataReport() {
     }
   };
 
+  const handleCancelExport = () => {
+    if (abortControllerRef.current) {
+      abortReasonRef.current = 'user';
+      abortControllerRef.current.abort();
+    }
+  };
+
   const handleExport = async (format) => {
     setLoading(true);
     setExportingFormat(format);
+    setExportStage(`ขั้นตอน 1/2: กำลังดึงข้อมูลจากเซิร์ฟเวอร์สำหรับไฟล์ ${format.toUpperCase()}...`);
+    setExportElapsedSec(0);
     setExportStatus(null);
+
     const t0 = performance.now();
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+    abortReasonRef.current = null;
+
+    if (timerIntervalRef.current) clearInterval(timerIntervalRef.current);
+    timerIntervalRef.current = setInterval(() => {
+      setExportElapsedSec(((performance.now() - t0) / 1000));
+    }, 100);
+
+    const timeoutId = setTimeout(() => {
+      abortReasonRef.current = 'timeout';
+      controller.abort();
+    }, EXPORT_TIMEOUT_MS);
+
     try {
       const payload = {
         searchTerm: searchTerm || null,
@@ -421,22 +458,29 @@ export default function ExportDataReport() {
           'Content-Type': 'application/json',
           ...(authToken ? { 'Authorization': `Bearer ${authToken}` } : {})
         },
-        body: JSON.stringify(payload)
+        body: JSON.stringify(payload),
+        signal: controller.signal
       });
+
+      if (res.status === 408 || res.status === 504) {
+        const timeoutErr = new Error('หมดเวลาการเชื่อมต่อกับเซิร์ฟเวอร์ (Gateway Timeout)');
+        timeoutErr.isTimeout = true;
+        throw timeoutErr;
+      }
 
       if (!res.ok) {
         const errText = await res.text().catch(() => '');
         throw new Error(`เซิร์ฟเวอร์ตอบกลับ HTTP ${res.status}${errText ? `: ${errText.slice(0, 120)}` : ''}`);
       }
 
+      setExportStage('ขั้นตอน 1/2: กำลังรับข้อมูลจากเซิร์ฟเวอร์...');
       const rawData = await res.json();
+      clearTimeout(timeoutId);
+
       if (!Array.isArray(rawData) || rawData.length === 0) {
         setExportStatus({ type: 'warning', message: 'ไม่พบข้อมูลตามเงื่อนไขที่ระบุ' });
         return;
       }
-
-      // Yield 1 tick so browser renders loading spinner before synchronous spreadsheet encoding
-      await new Promise((resolve) => setTimeout(resolve, 0));
 
       const dataByCourse = {};
       rawData.forEach(row => {
@@ -446,6 +490,15 @@ export default function ExportDataReport() {
       });
 
       const keys = Object.keys(dataByCourse);
+      setExportStage(
+        keys.length > 1
+          ? `ขั้นตอน 2/2: ได้รับข้อมูล ${rawData.length.toLocaleString()} รายการ — กำลังสร้างไฟล์ ${format.toUpperCase()} (${keys.length} หลักสูตร) และบีบอัด .zip...`
+          : `ขั้นตอน 2/2: ได้รับข้อมูล ${rawData.length.toLocaleString()} รายการ — กำลังสร้างไฟล์ ${format.toUpperCase()}...`
+      );
+
+      // Yield so browser renders updated stage text & spinner before spreadsheet encoding
+      await new Promise((resolve) => setTimeout(resolve, 30));
+
       const extension = format === 'csv' ? '.csv' : (format === 'xls' ? '.xls' : '.xlsx');
 
       const pad = (n) => n.toString().padStart(2, '0');
@@ -512,14 +565,37 @@ export default function ExportDataReport() {
         message: `ส่งออกไฟล์ ${format.toUpperCase()} เรียบร้อยแล้ว (${rawData.length.toLocaleString()} รายการ${keys.length > 1 ? ` แยก ${keys.length} ไฟล์ใน .zip` : ''} • ใช้เวลา ${elapsedSec} วินาที)`
       });
     } catch (err) {
+      clearTimeout(timeoutId);
       console.error('Export failed:', err);
-      setExportStatus({
-        type: 'error',
-        message: `เกิดข้อผิดพลาดในการ Export Data: ${err?.message || 'กรุณาลองใหม่อีกครั้ง'}`
-      });
+      const isAbort = err?.name === 'AbortError';
+      if (isAbort && abortReasonRef.current === 'user') {
+        setExportStatus({
+          type: 'warning',
+          message: 'ยกเลิกการส่งออกข้อมูลแล้ว'
+        });
+      } else if ((isAbort && abortReasonRef.current === 'timeout') || err?.isTimeout) {
+        const timeoutSecs = Math.round(EXPORT_TIMEOUT_MS / 1000);
+        setExportStatus({
+          type: 'timeout',
+          message: `หมดเวลาการเชื่อมต่อ (Timeout เกิน ${timeoutSecs} วินาที) — เซิร์ฟเวอร์ใช้เวลาประมวลผลนานเกินกำหนด กรุณาลองเลือกกรองรอบหลักสูตรให้น้อยลง หรือลองกดส่งออกใหม่อีกครั้ง`
+        });
+      } else {
+        setExportStatus({
+          type: 'error',
+          message: `เกิดข้อผิดพลาดในการ Export Data: ${err?.message || 'ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้ กรุณาลองใหม่อีกครั้ง'}`
+        });
+      }
     } finally {
+      clearTimeout(timeoutId);
+      if (timerIntervalRef.current) {
+        clearInterval(timerIntervalRef.current);
+        timerIntervalRef.current = null;
+      }
+      abortControllerRef.current = null;
+      abortReasonRef.current = null;
       setLoading(false);
       setExportingFormat(null);
+      setExportStage('');
     }
   };
 
@@ -809,22 +885,75 @@ export default function ExportDataReport() {
           </label>
         </div>
 
+        {/* Live Working Status Banner */}
+        {loading && (
+          <div className="mb-4 px-4 py-3.5 rounded-xl bg-blue-50 border border-blue-300 text-blue-900 shadow-sm space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-3 text-sm font-semibold">
+                <span className="relative flex h-3 w-3 shrink-0">
+                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-blue-400 opacity-75"></span>
+                  <span className="relative inline-flex rounded-full h-3 w-3 bg-blue-600"></span>
+                </span>
+                <i className="fas fa-circle-notch fa-spin text-blue-600 text-base"></i>
+                <span>{exportStage || `กำลังเตรียมส่งออกไฟล์ ${exportingFormat?.toUpperCase() || ''}...`}</span>
+              </div>
+              <div className="flex items-center gap-3">
+                <span className="text-xs font-mono font-bold px-2.5 py-1 rounded-full bg-white border border-blue-200 text-blue-700">
+                  <i className="far fa-clock mr-1"></i>
+                  {exportElapsedSec.toFixed(1)} วินาที
+                </span>
+                <button
+                  type="button"
+                  onClick={handleCancelExport}
+                  className="px-2.5 py-1 rounded-lg bg-white border border-red-300 text-red-600 hover:bg-red-50 text-xs font-semibold cursor-pointer"
+                >
+                  <i className="fas fa-stop-circle mr-1"></i> ยกเลิก
+                </button>
+              </div>
+            </div>
+            <div className="w-full h-1.5 bg-blue-200 rounded-full overflow-hidden">
+              <div
+                className="h-full bg-blue-600 rounded-full transition-all duration-200"
+                style={{ width: `${Math.min(95, Math.max(12, (exportElapsedSec / (EXPORT_TIMEOUT_MS / 1000)) * 100))}%` }}
+              />
+            </div>
+            <div className="text-[11px] text-blue-700 flex items-center justify-between">
+              <span>ระบบกำลังทำงานอยู่ กรุณาอย่าปิดหน้าต่างนี้จนกว่าการดาวน์โหลดจะเสร็จสิ้น</span>
+              <span>Timeout สูงสุด {Math.round(EXPORT_TIMEOUT_MS / 1000)} วินาที</span>
+            </div>
+          </div>
+        )}
+
         {exportStatus && (
-          <div className={`mb-4 px-4 py-3 rounded-lg text-sm font-medium border flex items-center gap-2 ${
+          <div className={`mb-4 px-4 py-3 rounded-lg text-sm font-medium border flex items-start justify-between gap-2 ${
             exportStatus.type === 'success'
               ? 'bg-emerald-50 border-emerald-300 text-emerald-800'
               : exportStatus.type === 'warning'
               ? 'bg-amber-50 border-amber-300 text-amber-800'
+              : exportStatus.type === 'timeout'
+              ? 'bg-orange-50 border-orange-400 text-orange-900'
               : 'bg-red-50 border-red-300 text-red-800'
           }`}>
-            <i className={`fas ${
-              exportStatus.type === 'success'
-                ? 'fa-check-circle text-emerald-600'
-                : exportStatus.type === 'warning'
-                ? 'fa-exclamation-triangle text-amber-600'
-                : 'fa-times-circle text-red-600'
-            }`}></i>
-            <span>{exportStatus.message}</span>
+            <div className="flex items-start gap-2.5">
+              <i className={`fas mt-0.5 text-base ${
+                exportStatus.type === 'success'
+                  ? 'fa-check-circle text-emerald-600'
+                  : exportStatus.type === 'warning'
+                  ? 'fa-exclamation-triangle text-amber-600'
+                  : exportStatus.type === 'timeout'
+                  ? 'fa-clock text-orange-600'
+                  : 'fa-times-circle text-red-600'
+              }`}></i>
+              <span>{exportStatus.message}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setExportStatus(null)}
+              className="text-current opacity-60 hover:opacity-100 ml-2 shrink-0 cursor-pointer"
+              title="ปิดข้อความแจ้งเตือน"
+            >
+              <i className="fas fa-times"></i>
+            </button>
           </div>
         )}
 
@@ -836,7 +965,7 @@ export default function ExportDataReport() {
             className={`flex items-center px-6 py-2 rounded text-white font-medium transition-colors ${loading ? 'bg-gray-400 cursor-not-allowed' : 'bg-yellow-500 hover:bg-yellow-600 cursor-pointer'}`}
           >
             <i className={`fas ${exportingFormat === 'csv' ? 'fa-spinner fa-spin' : 'fa-file-csv'} mr-2`}></i>
-            {exportingFormat === 'csv' ? 'กำลังส่งออก CSV...' : 'Export to CSV'}
+            {exportingFormat === 'csv' ? `กำลังส่งออก CSV (${exportElapsedSec.toFixed(1)}s)...` : 'Export to CSV'}
           </button>
 
           <button
@@ -846,7 +975,7 @@ export default function ExportDataReport() {
             className={`flex items-center px-6 py-2 rounded text-white font-medium transition-colors ${loading ? 'bg-gray-400 cursor-not-allowed' : 'bg-blue-600 hover:bg-blue-700 cursor-pointer'}`}
           >
             <i className={`fas ${exportingFormat === 'xls' ? 'fa-spinner fa-spin' : 'fa-file-excel'} mr-2`}></i>
-            {exportingFormat === 'xls' ? 'กำลังส่งออก .xls...' : 'Export to Excel (.xls)'}
+            {exportingFormat === 'xls' ? `กำลังส่งออก .xls (${exportElapsedSec.toFixed(1)}s)...` : 'Export to Excel (.xls)'}
           </button>
 
           <button
@@ -856,7 +985,7 @@ export default function ExportDataReport() {
             className={`flex items-center px-6 py-2 rounded text-white font-medium transition-colors ${loading ? 'bg-gray-400 cursor-not-allowed' : 'bg-green-600 hover:bg-green-700 cursor-pointer'}`}
           >
             <i className={`fas ${exportingFormat === 'xlsx' ? 'fa-spinner fa-spin' : 'fa-file-excel'} mr-2`}></i>
-            {exportingFormat === 'xlsx' ? 'กำลังส่งออก .xlsx...' : 'Export to Excel (.xlsx)'}
+            {exportingFormat === 'xlsx' ? `กำลังส่งออก .xlsx (${exportElapsedSec.toFixed(1)}s)...` : 'Export to Excel (.xlsx)'}
           </button>
         </div>
       </div>

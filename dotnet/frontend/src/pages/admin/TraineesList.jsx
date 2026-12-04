@@ -1,5 +1,5 @@
 import { API_BASE_URL, API_ORIGIN } from '../../config/api';
-import { useState, useEffect, Fragment } from 'react';
+import { useState, useEffect, useRef, Fragment } from 'react';
 import { Link } from 'react-router-dom';
 import * as XLSX from 'xlsx';
 import { saveAs } from 'file-saver';
@@ -7,6 +7,8 @@ import TraineeEditModal from './TraineeEditModal';
 import ImagePreviewModal from '../../components/ImagePreviewModal';
 import { ALLOWED_IMAGE_ACCEPT, formatFileSize, prepareImageForUpload } from '../../utils/imageUploadHelper';
 import { useAuth } from '../../context/AuthContext';
+
+const EXPORT_TIMEOUT_MS = 45000;
 
 export default function TraineesList() {
   const { canEditMenu, user } = useAuth();
@@ -25,9 +27,21 @@ export default function TraineesList() {
   const [previewDoc, setPreviewDoc] = useState(null);
   const [isUploading, setIsUploading] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
+  const [exportElapsedSec, setExportElapsedSec] = useState(0);
+  const [exportStatusBanner, setExportStatusBanner] = useState(null);
+  const exportAbortRef = useRef(null);
+  const exportAbortReasonRef = useRef(null);
+  const exportTimerRef = useRef(null);
   const [expandedRows, setExpandedRows] = useState({});
   const [editingTraineeId, setEditingTraineeId] = useState(null);
   const [viewingTraineeId, setViewingTraineeId] = useState(null);
+
+  useEffect(() => {
+    return () => {
+      if (exportTimerRef.current) clearInterval(exportTimerRef.current);
+      if (exportAbortRef.current) exportAbortRef.current.abort();
+    };
+  }, []);
   
   const [masterMap, setMasterMap] = useState({});
 
@@ -231,8 +245,32 @@ export default function TraineesList() {
     return val;
   };
 
+  const handleCancelExportExcel = () => {
+    if (exportAbortRef.current) {
+      exportAbortReasonRef.current = 'user';
+      exportAbortRef.current.abort();
+    }
+  };
+
   const handleExportExcel = async () => {
     setIsExporting(true);
+    setExportElapsedSec(0);
+    setExportStatusBanner(null);
+    const t0 = performance.now();
+    const controller = new AbortController();
+    exportAbortRef.current = controller;
+    exportAbortReasonRef.current = null;
+
+    if (exportTimerRef.current) clearInterval(exportTimerRef.current);
+    exportTimerRef.current = setInterval(() => {
+      setExportElapsedSec((performance.now() - t0) / 1000);
+    }, 100);
+
+    const timeoutId = setTimeout(() => {
+      exportAbortReasonRef.current = 'timeout';
+      controller.abort();
+    }, EXPORT_TIMEOUT_MS);
+
     try {
       let queryTerm = searchTerm?.trim() || null;
       if (user?.role === 'Applicant') {
@@ -251,18 +289,28 @@ export default function TraineesList() {
           'Content-Type': 'application/json',
           ...(token ? { 'Authorization': `Bearer ${token}` } : {})
         },
-        body: JSON.stringify(payload)
+        body: JSON.stringify(payload),
+        signal: controller.signal
       });
+
+      if (res.status === 408 || res.status === 504) {
+        const timeoutErr = new Error('หมดเวลาการเชื่อมต่อกับเซิร์ฟเวอร์ (Gateway Timeout)');
+        timeoutErr.isTimeout = true;
+        throw timeoutErr;
+      }
 
       if (!res.ok) {
         throw new Error(`ไม่สามารถดึงข้อมูลได้ (HTTP ${res.status})`);
       }
 
       const rawData = await res.json();
+      clearTimeout(timeoutId);
       if (!rawData || rawData.length === 0) {
-        alert('ไม่พบข้อมูลตามเงื่อนไขที่ระบุสำหรับการ Export');
+        setExportStatusBanner({ type: 'warning', message: 'ไม่พบข้อมูลตามเงื่อนไขที่ระบุสำหรับการ Export' });
         return;
       }
+
+      await new Promise((resolve) => setTimeout(resolve, 20));
 
       const rows = rawData.map((r, idx) => ({
         'ลำดับ': r.id || (idx + 1),
@@ -336,11 +384,37 @@ export default function TraineesList() {
         type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;charset=UTF-8' 
       });
       saveAs(blob, fileName);
+      const elapsedSec = ((performance.now() - t0) / 1000).toFixed(2);
+      setExportStatusBanner({
+        type: 'success',
+        message: `ส่งออกไฟล์ Excel เรียบร้อยแล้ว (${rows.length.toLocaleString()} รายการ • ใช้เวลา ${elapsedSec} วินาที)`
+      });
 
     } catch (err) {
+      clearTimeout(timeoutId);
       console.error('Export Excel failed:', err);
-      alert('เกิดข้อผิดพลาดในการ Export ข้อมูล: ' + (err.message || 'กรุณาลองใหม่อีกครั้ง'));
+      const isAbort = err?.name === 'AbortError';
+      if (isAbort && exportAbortReasonRef.current === 'user') {
+        setExportStatusBanner({ type: 'warning', message: 'ยกเลิกการส่งออกข้อมูลแล้ว' });
+      } else if ((isAbort && exportAbortReasonRef.current === 'timeout') || err?.isTimeout) {
+        setExportStatusBanner({
+          type: 'timeout',
+          message: `หมดเวลาการเชื่อมต่อ (Timeout เกิน ${Math.round(EXPORT_TIMEOUT_MS / 1000)} วินาที) — เซิร์ฟเวอร์ใช้เวลาประมวลผลนานเกินกำหนด กรุณาลองค้นหากรองข้อมูลให้น้อยลง หรือลองใหม่อีกครั้ง`
+        });
+      } else {
+        setExportStatusBanner({
+          type: 'error',
+          message: 'เกิดข้อผิดพลาดในการ Export ข้อมูล: ' + (err.message || 'กรุณาลองใหม่อีกครั้ง')
+        });
+      }
     } finally {
+      clearTimeout(timeoutId);
+      if (exportTimerRef.current) {
+        clearInterval(exportTimerRef.current);
+        exportTimerRef.current = null;
+      }
+      exportAbortRef.current = null;
+      exportAbortReasonRef.current = null;
       setIsExporting(false);
     }
   };
@@ -395,7 +469,7 @@ export default function TraineesList() {
           >
             {isExporting ? (
               <>
-                <i className="fas fa-spinner fa-spin mr-2"></i> กำลัง Export...
+                <i className="fas fa-spinner fa-spin mr-2"></i> กำลัง Export ({exportElapsedSec.toFixed(1)}s)...
               </>
             ) : (
               <>
@@ -413,6 +487,63 @@ export default function TraineesList() {
           </Link>
         </div>
       </div>
+
+      {isExporting && (
+        <div className="mb-4 px-4 py-3 rounded-xl bg-blue-50 border border-blue-300 text-blue-900 text-sm flex flex-wrap items-center justify-between gap-2 shadow-sm">
+          <div className="flex items-center gap-2.5 font-semibold">
+            <span className="relative flex h-2.5 w-2.5 shrink-0">
+              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-blue-400 opacity-75"></span>
+              <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-blue-600"></span>
+            </span>
+            <i className="fas fa-circle-notch fa-spin text-blue-600"></i>
+            <span>กำลังดึงข้อมูลและสร้างไฟล์ Excel (.xlsx) อยู่ กรุณารอสักครู่...</span>
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="text-xs font-mono font-bold px-2.5 py-1 rounded-full bg-white border border-blue-200 text-blue-700">
+              <i className="far fa-clock mr-1"></i>{exportElapsedSec.toFixed(1)} วินาที
+            </span>
+            <button
+              type="button"
+              onClick={handleCancelExportExcel}
+              className="px-2.5 py-1 rounded-lg bg-white border border-red-300 text-red-600 hover:bg-red-50 text-xs font-semibold cursor-pointer"
+            >
+              <i className="fas fa-stop-circle mr-1"></i> ยกเลิก
+            </button>
+          </div>
+        </div>
+      )}
+
+      {exportStatusBanner && (
+        <div className={`mb-4 px-4 py-3 rounded-lg text-sm font-medium border flex items-start justify-between gap-2 ${
+          exportStatusBanner.type === 'success'
+            ? 'bg-emerald-50 border-emerald-300 text-emerald-800'
+            : exportStatusBanner.type === 'warning'
+            ? 'bg-amber-50 border-amber-300 text-amber-800'
+            : exportStatusBanner.type === 'timeout'
+            ? 'bg-orange-50 border-orange-400 text-orange-900'
+            : 'bg-red-50 border-red-300 text-red-800'
+        }`}>
+          <div className="flex items-start gap-2.5">
+            <i className={`fas mt-0.5 ${
+              exportStatusBanner.type === 'success'
+                ? 'fa-check-circle text-emerald-600'
+                : exportStatusBanner.type === 'warning'
+                ? 'fa-exclamation-triangle text-amber-600'
+                : exportStatusBanner.type === 'timeout'
+                ? 'fa-clock text-orange-600'
+                : 'fa-times-circle text-red-600'
+            }`}></i>
+            <span>{exportStatusBanner.message}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setExportStatusBanner(null)}
+            className="text-current opacity-60 hover:opacity-100 ml-2 shrink-0 cursor-pointer"
+          >
+            <i className="fas fa-times"></i>
+          </button>
+        </div>
+      )}
 
       <div className="flex justify-between items-center mb-4">
         <div className="text-sm text-gray-600">
