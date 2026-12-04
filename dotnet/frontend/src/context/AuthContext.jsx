@@ -117,8 +117,16 @@ export function AuthProvider({ children }) {
 
     const targetKey = String(menuKey || '').toLowerCase();
 
+    // Parent Dashboard gate: if 'dashboard' itself is denied, all dashboard sub-boards are also denied
+    if (targetKey.startsWith('dashboard_') && !hasPermission('dashboard', 'view')) {
+      return false;
+    }
+
     if (!user.permissions || !Array.isArray(user.permissions) || user.permissions.length === 0) {
       // Fallback defaults for standard roles if permissions not loaded
+      if (targetKey.startsWith('dashboard_')) {
+        return hasPermission('dashboard', action);
+      }
       if (userRole.startsWith('admin')) return !['registration_form', 'my_registrations'].includes(targetKey);
       if (userRole === 'viewer' || userRole === 'branch.manager') {
         if (targetKey === 'profile') return true;
@@ -132,6 +140,9 @@ export function AuthProvider({ children }) {
       String(p.menuKey || p.MenuKey || '').toLowerCase() === targetKey
     );
     if (!perm) {
+      if (targetKey.startsWith('dashboard_')) {
+        return hasPermission('dashboard', action);
+      }
       if (userRole.startsWith('admin') || userRole === 'superadmin') return !['registration_form', 'my_registrations'].includes(targetKey);
       if (userRole === 'applicant' && targetKey === 'trainees') return true;
       return false;
@@ -145,6 +156,23 @@ export function AuthProvider({ children }) {
     return action === 'edit' 
       ? !!(perm.canEdit ?? perm.CanEdit) 
       : !!(perm.canView ?? perm.CanView);
+  };
+
+  const refreshPermissions = async () => {
+    const savedToken = localStorage.getItem('authToken');
+    if (!savedToken) return;
+    try {
+      const res = await fetch(`${API_BASE_URL}/auth/me`, {
+        headers: { 'Authorization': `Bearer ${savedToken}` }
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setUser(data);
+        localStorage.setItem('authUser', JSON.stringify(data));
+      }
+    } catch {
+      // Ignore refresh error
+    }
   };
 
   const canViewMenu = (menuKey) => hasPermission(menuKey, 'view');
@@ -168,7 +196,8 @@ export function AuthProvider({ children }) {
       logout,
       hasPermission,
       canViewMenu,
-      canEditMenu
+      canEditMenu,
+      refreshPermissions
     }}>
       {children}
     </AuthContext.Provider>

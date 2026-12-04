@@ -22,7 +22,20 @@ const formatDateForInput = (d) => {
 };
 
 export default function Dashboard() {
-  const { token, user } = useAuth();
+  const { token, user, canViewMenu } = useAuth();
+  const canViewBranchBanner = canViewMenu ? canViewMenu('dashboard_branch_banner') : true;
+  const canViewShortcuts = canViewMenu ? canViewMenu('dashboard_shortcuts') : true;
+  const canViewLicenseExpiry = canViewMenu ? canViewMenu('dashboard_license_expiry') : true;
+  const canViewTraineeInspector = canViewMenu ? canViewMenu('dashboard_trainee_inspector') : true;
+  const canViewKpiCards = canViewMenu ? canViewMenu('dashboard_kpi_cards') : true;
+  const canViewTrendChart = canViewMenu ? canViewMenu('dashboard_trend_chart') : true;
+  const canViewCourseDist = canViewMenu ? canViewMenu('dashboard_course_distribution') : true;
+  const canViewCourseAnalytics = canViewMenu ? canViewMenu('dashboard_course_analytics') : true;
+  const canViewRecentRegs = canViewMenu ? canViewMenu('dashboard_recent_registrations') : true;
+  const hasAnyDashboardBoard =
+    canViewBranchBanner || canViewShortcuts || canViewLicenseExpiry ||
+    canViewTraineeInspector || canViewKpiCards || canViewTrendChart ||
+    canViewCourseDist || canViewCourseAnalytics || canViewRecentRegs;
   const [stats, setStats] = useState(null);
   const [loading, setLoading] = useState(true);
   const [branchExporting, setBranchExporting] = useState(false);
@@ -417,7 +430,7 @@ export default function Dashboard() {
       </div>
 
       {/* Branch Manager Scope Banner + 1-Click Export */}
-      {stats?.branchScope?.isBranchScoped && (
+      {canViewBranchBanner && stats?.branchScope?.isBranchScoped && (
         <div className="px-4 py-3.5 rounded-xl bg-teal-50 border border-teal-200 text-teal-900 text-sm flex flex-col lg:flex-row lg:items-center justify-between gap-3 shadow-2xs">
           <div className="flex items-center gap-2.5">
             <Building2 className="w-5 h-5 text-teal-600 shrink-0" />
@@ -467,6 +480,7 @@ export default function Dashboard() {
       )}
 
       {/* System Shortcuts & Tools (Full width row with 5 cols) */}
+      {canViewShortcuts && (
       <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-5">
         <div className="flex items-center justify-between mb-3.5">
           <h3 className="font-bold text-slate-800 text-base sm:text-lg flex items-center gap-2">
@@ -558,11 +572,13 @@ export default function Dashboard() {
           </Link>
         </div>
       </div>
+      )}
 
       {/* แจ้งเตือนตัวแทนใบอนุญาตใกล้หมดอายุ (License Expiry Alert 30/60/90 วัน) */}
-      <LicenseExpiryAlertWidget token={token} user={user} />
+      {canViewLicenseExpiry && <LicenseExpiryAlertWidget token={token} user={user} />}
 
       {/* รายละเอียดรายบุคคล (Trainee Inspector) */}
+      {canViewTraineeInspector && (
       <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-6 space-y-5">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 border-b border-slate-100 pb-4">
           <div className="flex items-center gap-2.5">
@@ -907,9 +923,10 @@ export default function Dashboard() {
           </div>
         )}
       </div>
-
+      )}
 
       {/* KPI Cards Grid */}
+      {canViewKpiCards && (
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
         <div className="bg-gradient-to-br from-blue-600 to-indigo-700 text-white rounded-xl p-5 shadow-sm relative overflow-hidden">
           <div className="absolute -right-3 -bottom-3 w-24 h-24 bg-white/10 rounded-full blur-xl pointer-events-none"></div>
@@ -995,11 +1012,14 @@ export default function Dashboard() {
           </div>
         </div>
       </div>
+      )}
 
       {/* Main Charts & Analytics Row */}
+      {(canViewTrendChart || canViewCourseDist) && (
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        {/* Left Column: Horizontal Scrollable Registration Trend (7 Cols) */}
-        <div className="lg:col-span-7 bg-white rounded-xl shadow-sm border border-slate-200 p-6 flex flex-col justify-between">
+        {/* Left Column: Horizontal Scrollable Registration Trend (7 Cols or full 12) */}
+        {canViewTrendChart && (
+        <div className={`${canViewCourseDist ? 'lg:col-span-7' : 'lg:col-span-12'} bg-white rounded-xl shadow-sm border border-slate-200 p-6 flex flex-col justify-between`}>
           <div>
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-3">
               <div className="flex items-center gap-2">
@@ -1173,9 +1193,11 @@ export default function Dashboard() {
             </div>
           </div>
         </div>
+        )}
 
-        {/* Right Column: Course Distribution (5 Cols) */}
-        <div className="lg:col-span-5 bg-white rounded-xl shadow-sm border border-slate-200 p-6 flex flex-col justify-between">
+        {/* Right Column: Course Distribution (5 Cols or full 12) */}
+        {canViewCourseDist && (
+        <div className={`${canViewTrendChart ? 'lg:col-span-5' : 'lg:col-span-12'} bg-white rounded-xl shadow-sm border border-slate-200 p-6 flex flex-col justify-between`}>
           <div>
             <div className="flex items-center justify-between mb-2">
               <div className="flex items-center gap-2">
@@ -1297,9 +1319,12 @@ export default function Dashboard() {
             </span>
           </div>
         </div>
+        )}
       </div>
+      )}
 
       {/* UNIFIED COURSE & ROUND TRAINING ANALYTICS: แยกตาม ปี/เดือน หรือ Group ตามหลักสูตร */}
+      {canViewCourseAnalytics && (
       <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-6 space-y-5">
         {/* Header with Title and Mode Switcher */}
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-slate-100 pb-4">
@@ -1932,8 +1957,10 @@ export default function Dashboard() {
           </div>
         )}
       </div>
+      )}
 
       {/* Recent Registrations Table (Full Width) */}
+      {canViewRecentRegs && (
       <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-6">
         <div className="flex items-center justify-between mb-4">
           <div className="flex items-center gap-2">
@@ -2009,6 +2036,15 @@ export default function Dashboard() {
           </table>
         </div>
       </div>
+      )}
+
+      {!hasAnyDashboardBoard && (
+        <div className="bg-amber-50 border border-amber-200 rounded-xl p-8 text-center text-amber-800 text-sm">
+          <AlertTriangle className="w-8 h-8 text-amber-500 mx-auto mb-2" />
+          <div className="font-bold">ยังไม่ได้เปิดสิทธิ์การแสดงผลกล่องบอร์ดย่อยในหน้า Dashboard สำหรับบทบาทของคุณ</div>
+          <div className="text-xs text-amber-700 mt-1">ผู้ดูแลระบบสามารถกำหนดสิทธิ์การเข้าถึงบอร์ดย่อยได้ที่เมนู จัดการผู้ใช้งาน &amp; กำหนดสิทธิ์</div>
+        </div>
+      )}
     </div>
   );
 }

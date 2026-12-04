@@ -171,7 +171,15 @@ namespace backend.Controllers
             var menu = await _context.Menus.FindAsync(id);
             if (menu == null) return NotFound(new { message = "ไม่พบเมนูนี้ในระบบ" });
 
-            var coreKeys = new[] { "dashboard", "profile", "trainees", "training_import", "reports", "users", "config", "master_data", "audit_logs", "system_logs", "registration_form", "my_registrations" };
+            var coreKeys = new[]
+            {
+                "dashboard", "profile", "trainees", "training_import", "attendance", "document_queue", "data_tools",
+                "reports", "users", "config", "master_data", "audit_logs", "system_logs",
+                "registration_form", "my_registrations",
+                "dashboard_branch_banner", "dashboard_shortcuts", "dashboard_license_expiry",
+                "dashboard_trainee_inspector", "dashboard_kpi_cards", "dashboard_trend_chart",
+                "dashboard_course_distribution", "dashboard_course_analytics", "dashboard_recent_registrations"
+            };
             if (coreKeys.Contains(menu.MenuKey.ToLower()))
             {
                 return BadRequest(new { message = "ไม่อนุญาตให้ลบเมนูหลักของระบบ (Core System Menu)" });

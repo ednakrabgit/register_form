@@ -613,7 +613,17 @@ try
                 ("audit_logs", "ประวัติการแก้ไข (Audit Logs)", "Admin", "fas fa-history", "/admin/audit-logs", 12),
                 ("system_logs", "บันทึกระบบ (System Logs)", "Admin", "fas fa-terminal", "/admin/system-logs", 13),
                 ("registration_form", "แบบฟอร์มลงทะเบียน", "Applicant", "fas fa-edit", "/", 14),
-                ("my_registrations", "ประวัติการสมัครของผู้เข้าอบรม", "Applicant", "fas fa-id-card", "/my-registrations", 15)
+                ("my_registrations", "ประวัติการสมัครของผู้เข้าอบรม", "Applicant", "fas fa-id-card", "/my-registrations", 15),
+                // Granular Dashboard Sub-Boards (Category = DashboardBoard so they do not clutter the Sidebar)
+                ("dashboard_branch_banner", "บอร์ดย่อย: แบนเนอร์สิทธิ์สาขา & 1-Click Export", "DashboardBoard", "fas fa-building", "/admin#board-branch", 101),
+                ("dashboard_shortcuts", "บอร์ดย่อย: ทางลัดเมนูหลัก (Shortcuts)", "DashboardBoard", "fas fa-th-large", "/admin#board-shortcuts", 102),
+                ("dashboard_license_expiry", "บอร์ดย่อย: แจ้งเตือนใบอนุญาตใกล้หมดอายุ (30/60/90 วัน)", "DashboardBoard", "fas fa-exclamation-triangle", "/admin#board-license-expiry", 103),
+                ("dashboard_trainee_inspector", "บอร์ดย่อย: ค้นหาและตรวจสอบรายละเอียดรายบุคคล", "DashboardBoard", "fas fa-user-check", "/admin#board-inspector", 104),
+                ("dashboard_kpi_cards", "บอร์ดย่อย: การ์ดตัวเลขสรุป KPI (4 ช่อง)", "DashboardBoard", "fas fa-tachometer-alt", "/admin#board-kpi", 105),
+                ("dashboard_trend_chart", "บอร์ดย่อย: กราฟแนวโน้มการสมัครรายวัน", "DashboardBoard", "fas fa-chart-bar", "/admin#board-trend", 106),
+                ("dashboard_course_distribution", "บอร์ดย่อย: กราฟสัดส่วนแยกตามวิชา / หลักสูตร", "DashboardBoard", "fas fa-chart-pie", "/admin#board-course-dist", 107),
+                ("dashboard_course_analytics", "บอร์ดย่อย: สถิติวิเคราะห์รายวิชา & การเปิดรอบอบรม", "DashboardBoard", "fas fa-layer-group", "/admin#board-course-analytics", 108),
+                ("dashboard_recent_registrations", "บอร์ดย่อย: ตารางผู้สมัครล่าสุด (Recent Registrations)", "DashboardBoard", "fas fa-users", "/admin#board-recent", 109)
             };
 
             foreach (var m in defaultMenus)
@@ -646,6 +656,7 @@ try
             var menus = context.Menus.ToList();
             foreach (var role in roles)
             {
+                var dashPerm = context.RolePermissions.FirstOrDefault(p => p.RoleId == role.Id && p.MenuKey == "dashboard");
                 foreach (var menu in menus)
                 {
                     var hasPerm = context.RolePermissions.Any(p => p.RoleId == role.Id && p.MenuKey == menu.MenuKey);
@@ -660,17 +671,19 @@ try
                         }
                         else if (role.RoleCode.Equals("Admin", StringComparison.OrdinalIgnoreCase))
                         {
-                            canView = menu.Category == "Admin" || menu.MenuKey == "profile";
-                            canEdit = menu.Category == "Admin" || menu.MenuKey == "profile";
+                            canView = menu.Category == "Admin" || menu.Category == "DashboardBoard" || menu.MenuKey == "profile";
+                            canEdit = menu.Category == "Admin" || menu.Category == "DashboardBoard" || menu.MenuKey == "profile";
                         }
                         else if (role.RoleCode.Equals("Viewer", StringComparison.OrdinalIgnoreCase))
                         {
-                            canView = new[] { "dashboard", "trainees", "reports", "profile", "attendance", "document_queue" }.Contains(menu.MenuKey);
+                            canView = (menu.Category == "DashboardBoard" && (dashPerm?.CanView ?? true))
+                                || new[] { "dashboard", "trainees", "reports", "profile", "attendance", "document_queue" }.Contains(menu.MenuKey);
                             canEdit = menu.MenuKey == "profile";
                         }
                         else if (role.RoleCode.Equals("branch.manager", StringComparison.OrdinalIgnoreCase))
                         {
-                            canView = new[] { "dashboard", "trainees", "reports", "profile", "attendance", "document_queue" }.Contains(menu.MenuKey);
+                            canView = (menu.Category == "DashboardBoard" && (dashPerm?.CanView ?? true))
+                                || new[] { "dashboard", "trainees", "reports", "profile", "attendance", "document_queue" }.Contains(menu.MenuKey);
                             canEdit = menu.MenuKey == "profile" || menu.MenuKey == "attendance";
                         }
                         else if (role.RoleCode.Equals("Applicant", StringComparison.OrdinalIgnoreCase))
@@ -680,8 +693,8 @@ try
                         }
                         else
                         {
-                            canView = menu.Category == "Admin";
-                            canEdit = menu.Category == "Admin";
+                            canView = menu.Category == "Admin" || (menu.Category == "DashboardBoard" && (dashPerm?.CanView ?? true));
+                            canEdit = menu.Category == "Admin" || (menu.Category == "DashboardBoard" && (dashPerm?.CanEdit ?? false));
                         }
 
                         context.RolePermissions.Add(new backend.Models.RolePermission

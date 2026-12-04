@@ -95,7 +95,7 @@ export default function AdminLayout() {
           ) : (() => {
             const isSuperAdmin = String(user?.role || '').toLowerCase() === 'superadmin';
             const visibleMenus = menus
-              .filter(menu => (isSuperAdmin || menu.category === 'Admin') && canViewMenu(menu.menuKey))
+              .filter(menu => menu.category !== 'DashboardBoard' && (isSuperAdmin || menu.category === 'Admin') && canViewMenu(menu.menuKey))
               .sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0));
 
             return visibleMenus.map(menu => {

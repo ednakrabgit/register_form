@@ -8,7 +8,7 @@ import {
 import { useAuth } from '../../context/AuthContext';
 
 export default function UserManagement() {
-  const { user: authUser, token, canViewMenu, canEditMenu } = useAuth();
+  const { user: authUser, token, canViewMenu, canEditMenu, refreshPermissions } = useAuth();
   const isSuperadmin = authUser?.role === 'Superadmin';
   const canViewUsers = isSuperadmin || canViewMenu('users');
   const canEditUsers = isSuperadmin || canEditMenu('users');
@@ -86,6 +86,7 @@ export default function UserManagement() {
     description: ''
   });
   const [rolePermissions, setRolePermissions] = useState([]);
+  const [showDashboardBoardsInPerm, setShowDashboardBoardsInPerm] = useState(true);
 
   // Manage Menus State
   const [isMenuModalOpen, setIsMenuModalOpen] = useState(false);
@@ -423,12 +424,44 @@ export default function UserManagement() {
   };
 
   const handlePermissionToggle = (menuKey, field) => {
+    setRolePermissions(prev => {
+      const target = prev.find(p => p.menuKey === menuKey);
+      if (!target) return prev;
+      const nextVal = !target[field];
+      const isParentDash = menuKey === 'dashboard';
+      const isChildBoard = target.category === 'DashboardBoard' || menuKey.startsWith('dashboard_');
+
+      return prev.map(p => {
+        if (p.menuKey === menuKey) {
+          const updated = { ...p, [field]: nextVal };
+          if (field === 'canView' && !updated.canView) updated.canEdit = false;
+          if (field === 'canEdit' && updated.canEdit) updated.canView = true;
+          return updated;
+        }
+        // Turning off main Dashboard turns off all sub-boards
+        if (isParentDash && field === 'canView' && !nextVal && (p.category === 'DashboardBoard' || p.menuKey.startsWith('dashboard_'))) {
+          return { ...p, canView: false, canEdit: false };
+        }
+        // Enabling any sub-board automatically enables main Dashboard view
+        if (isChildBoard && nextVal && p.menuKey === 'dashboard') {
+          return { ...p, canView: true };
+        }
+        return p;
+      });
+    });
+  };
+
+  const handleToggleAllDashboardBoards = (canViewVal) => {
     setRolePermissions(prev => prev.map(p => {
-      if (p.menuKey === menuKey) {
-        const updated = { ...p, [field]: !p[field] };
-        if (field === 'canView' && !updated.canView) updated.canEdit = false;
-        if (field === 'canEdit' && updated.canEdit) updated.canView = true;
-        return updated;
+      if (p.category === 'DashboardBoard' || p.menuKey.startsWith('dashboard_')) {
+        return {
+          ...p,
+          canView: canViewVal,
+          canEdit: canViewVal ? p.canEdit : false
+        };
+      }
+      if (canViewVal && p.menuKey === 'dashboard') {
+        return { ...p, canView: true };
       }
       return p;
     }));
@@ -467,6 +500,7 @@ export default function UserManagement() {
       showAlert("success", `บันทึกตารางสิทธิ์สำหรับ ${currentRole.roleName} สำเร็จ`);
       setIsPermModalOpen(false);
       void fetchRoles();
+      if (refreshPermissions) void refreshPermissions();
     } catch (err) {
       showAlert("error", err.message);
     }
@@ -1276,51 +1310,105 @@ export default function UserManagement() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {rolePermissions.map((perm) => (
-                    <tr key={perm.menuKey} className="hover:bg-slate-50/80 transition-colors">
-                      <td className="py-3 px-4">
-                        <div className="font-semibold text-slate-800 flex items-center gap-2">
-                          <i className={`${perm.icon || 'fas fa-circle'} text-primary w-4 text-center text-xs`}></i>
-                          {perm.menuName}
-                        </div>
-                        <div className="font-mono text-[11px] text-slate-400 ml-6">
-                          Key: {perm.menuKey} | Path: {perm.path}
-                        </div>
-                      </td>
+                  {(() => {
+                    const isSubBoard = (p) => p.category === 'DashboardBoard' || String(p.menuKey || '').startsWith('dashboard_');
+                    const dashMenu = rolePermissions.find(p => p.menuKey === 'dashboard');
+                    const subBoards = rolePermissions.filter(isSubBoard);
+                    const otherMenus = rolePermissions.filter(p => p.menuKey !== 'dashboard' && !isSubBoard(p));
+                    const orderedRows = [
+                      ...(dashMenu ? [dashMenu] : []),
+                      ...(showDashboardBoardsInPerm ? subBoards : []),
+                      ...otherMenus
+                    ];
+                    const visibleBoardCount = subBoards.filter(b => b.canView).length;
 
-                      <td className="py-3 px-4 text-center">
-                        <span className={`text-[11px] px-2 py-0.5 rounded-full font-bold ${
-                          perm.category === 'Admin' ? 'bg-purple-100 text-purple-700' : 'bg-blue-100 text-blue-700'
-                        }`}>
-                          {perm.category}
-                        </span>
-                      </td>
+                    const renderRow = (perm) => {
+                      const child = isSubBoard(perm);
+                      const isDash = perm.menuKey === 'dashboard';
+                      return (
+                        <tr
+                          key={perm.menuKey}
+                          className={`transition-colors ${
+                            child ? 'bg-sky-50/35 hover:bg-sky-50/70' : 'hover:bg-slate-50/80'
+                          }`}
+                        >
+                          <td className={`py-3 ${child ? 'pl-9 pr-4' : 'px-4'}`}>
+                            <div className={`font-semibold flex flex-wrap items-center gap-2 ${child ? 'text-slate-700 text-[13px]' : 'text-slate-800'}`}>
+                              {child && <span className="text-sky-500 font-mono text-xs select-none">└─</span>}
+                              <i className={`${perm.icon || 'fas fa-circle'} ${child ? 'text-sky-600' : 'text-primary'} w-4 text-center text-xs`}></i>
+                              <span>{perm.menuName}</span>
+                              {isDash && subBoards.length > 0 && (
+                                <div className="inline-flex items-center gap-1.5 ml-1">
+                                  <button
+                                    type="button"
+                                    onClick={() => setShowDashboardBoardsInPerm(v => !v)}
+                                    className="px-2 py-0.5 rounded-full bg-sky-100 text-sky-800 border border-sky-200 text-[11px] font-bold hover:bg-sky-200 cursor-pointer"
+                                  >
+                                    {showDashboardBoardsInPerm ? 'ซ่อน' : 'แสดง'}บอร์ดย่อย ({visibleBoardCount}/{subBoards.length})
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleToggleAllDashboardBoards(true)}
+                                    className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-semibold hover:bg-emerald-100 cursor-pointer"
+                                  >
+                                    เปิดทุกบอร์ด
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleToggleAllDashboardBoards(false)}
+                                    className="px-2 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200 text-[11px] font-semibold hover:bg-rose-100 cursor-pointer"
+                                  >
+                                    ปิดทุกบอร์ด
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                            <div className={`font-mono text-[11px] text-slate-400 ${child ? 'ml-11' : 'ml-6'}`}>
+                              Key: {perm.menuKey} | Path: {perm.path}
+                            </div>
+                          </td>
 
-                      <td className="py-3 px-4 text-center bg-green-50/20">
-                        <label className="inline-flex items-center cursor-pointer justify-center" aria-label={`สิทธิ์ดูข้อมูล ${perm.menuName}`}>
-                          <span className="sr-only">สิทธิ์ดูข้อมูล {perm.menuName}</span>
-                          <input
-                            type="checkbox"
-                            checked={perm.canView}
-                            onChange={() => handlePermissionToggle(perm.menuKey, 'canView')}
-                            className="h-4 w-4 rounded border-slate-300 text-green-600 focus:ring-green-500"
-                          />
-                        </label>
-                      </td>
+                          <td className="py-3 px-4 text-center">
+                            <span className={`text-[11px] px-2 py-0.5 rounded-full font-bold ${
+                              perm.category === 'DashboardBoard'
+                                ? 'bg-sky-100 text-sky-800'
+                                : perm.category === 'Admin'
+                                  ? 'bg-purple-100 text-purple-700'
+                                  : 'bg-blue-100 text-blue-700'
+                            }`}>
+                              {perm.category === 'DashboardBoard' ? 'บอร์ดย่อย Dashboard' : perm.category}
+                            </span>
+                          </td>
 
-                      <td className="py-3 px-4 text-center bg-amber-50/20">
-                        <label className="inline-flex items-center cursor-pointer justify-center" aria-label={`สิทธิ์แก้ไข ${perm.menuName}`}>
-                          <span className="sr-only">สิทธิ์แก้ไข {perm.menuName}</span>
-                          <input
-                            type="checkbox"
-                            checked={perm.canEdit}
-                            onChange={() => handlePermissionToggle(perm.menuKey, 'canEdit')}
-                            className="h-4 w-4 rounded border-slate-300 text-amber-600 focus:ring-amber-500"
-                          />
-                        </label>
-                      </td>
-                    </tr>
-                  ))}
+                          <td className="py-3 px-4 text-center bg-green-50/20">
+                            <label className="inline-flex items-center cursor-pointer justify-center" aria-label={`สิทธิ์ดูข้อมูล ${perm.menuName}`}>
+                              <span className="sr-only">สิทธิ์ดูข้อมูล {perm.menuName}</span>
+                              <input
+                                type="checkbox"
+                                checked={perm.canView}
+                                onChange={() => handlePermissionToggle(perm.menuKey, 'canView')}
+                                className="h-4 w-4 rounded border-slate-300 text-green-600 focus:ring-green-500"
+                              />
+                            </label>
+                          </td>
+
+                          <td className="py-3 px-4 text-center bg-amber-50/20">
+                            <label className="inline-flex items-center cursor-pointer justify-center" aria-label={`สิทธิ์แก้ไข ${perm.menuName}`}>
+                              <span className="sr-only">สิทธิ์แก้ไข {perm.menuName}</span>
+                              <input
+                                type="checkbox"
+                                checked={perm.canEdit}
+                                onChange={() => handlePermissionToggle(perm.menuKey, 'canEdit')}
+                                className="h-4 w-4 rounded border-slate-300 text-amber-600 focus:ring-amber-500"
+                              />
+                            </label>
+                          </td>
+                        </tr>
+                      );
+                    };
+
+                    return orderedRows.map(renderRow);
+                  })()}
                 </tbody>
               </table>
             </div>
@@ -1868,6 +1956,7 @@ export default function UserManagement() {
                   >
                     <option value="Admin">Admin (เมนูระบบหลังบ้าน)</option>
                     <option value="Applicant">Applicant (เมนูผู้สมัคร)</option>
+                    <option value="DashboardBoard">DashboardBoard (บอร์ดย่อยในหน้า Dashboard)</option>
                   </select>
                 </div>
                 <div>
