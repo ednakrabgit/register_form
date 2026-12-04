@@ -110,6 +110,104 @@ namespace backend.Controllers
             return digits.Length == 13 ? digits : string.Empty;
         }
 
+        private static string NormalizeCompact(string? text)
+        {
+            if (string.IsNullOrWhiteSpace(text)) return string.Empty;
+            return Regex.Replace(text, @"\s+", "").ToLowerInvariant();
+        }
+
+        private static readonly Regex RenewOtherTokenRegex = new(@"\[([^\]]*25\d{2}[^\]]*)\]\s*:?\s*(.*)$", RegexOptions.Compiled);
+
+        /// <summary>
+        /// Maps each mst_renew_other.id -> HashSet&lt;NationId&gt; of all trainees who registered for that exact (date, subject) round,
+        /// combining register.renew_other (primary source storing exact "[Date] : Subject" tokens) and new personcourse rows.
+        /// </summary>
+        private async Task<Dictionary<int, HashSet<string>>> BuildRenewOtherRegistrantsMapAsync(
+            List<MstRenewOther> renewOthers,
+            Dictionary<int, MstRenewDate> dates,
+            Dictionary<int, string> subjects,
+            HashSet<string>? allowedNationIds = null)
+        {
+            var result = renewOthers.ToDictionary(ro => ro.Id, _ => new HashSet<string>(StringComparer.Ordinal));
+
+            // Index mst_renew_other by exact normalized date display for O(1) lookup per token
+            var roByDateDisplay = new Dictionary<string, List<(int RoId, string CompactSubject)>>(StringComparer.OrdinalIgnoreCase);
+            foreach (var ro in renewOthers)
+            {
+                if (!dates.TryGetValue(ro.DateId, out var dObj) || string.IsNullOrWhiteSpace(dObj.CourseDateDisplay)) continue;
+                var dKey = NormalizeCompact(dObj.CourseDateDisplay);
+                var sKey = subjects.TryGetValue(ro.SubjectId, out var sName) ? NormalizeCompact(sName) : "";
+                if (!roByDateDisplay.TryGetValue(dKey, out var list))
+                {
+                    list = new List<(int, string)>();
+                    roByDateDisplay[dKey] = list;
+                }
+                list.Add((ro.Id, sKey));
+            }
+
+            // 1. Parse register.renew_other (contains exact "[Pillar X] [8 ตุลาคม 2569] : SubjectName" entries)
+            var regRows = await _context.Registers
+                .AsNoTracking()
+                .Where(r => r.NationalId != null && r.RenewOther != null && r.RenewOther != "")
+                .Select(r => new { r.NationalId, r.RenewOther })
+                .ToListAsync();
+
+            foreach (var r in regRows)
+            {
+                var nid = r.NationalId!.Trim();
+                if (allowedNationIds != null && !allowedNationIds.Contains(nid)) continue;
+
+                var parts = r.RenewOther!.Split(new[] { ';', '\n', '\r' }, StringSplitOptions.RemoveEmptyEntries);
+                foreach (var rawPart in parts)
+                {
+                    var part = rawPart.Trim();
+                    if (string.IsNullOrEmpty(part)) continue;
+
+                    var m = RenewOtherTokenRegex.Match(part);
+                    if (!m.Success) continue;
+
+                    var tokenDate = NormalizeCompact(m.Groups[1].Value);
+                    var tokenSubj = NormalizeCompact(m.Groups[2].Value);
+                    if (string.IsNullOrEmpty(tokenDate) || string.IsNullOrEmpty(tokenSubj)) continue;
+
+                    if (roByDateDisplay.TryGetValue(tokenDate, out var candidates))
+                    {
+                        foreach (var (roId, compactSubj) in candidates)
+                        {
+                            if (!string.IsNullOrEmpty(compactSubj) &&
+                                (tokenSubj.Contains(compactSubj) || compactSubj.Contains(tokenSubj)))
+                            {
+                                result[roId].Add(nid);
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 2. Also union any personcourse rows that explicitly match (RenewOtherId == ro.Id && CourseDateId == ro.DateId)
+            //    or RenewOtherId > 17 (guaranteed mst_renew_other.id, not legacy 1..17 subject_id)
+            var roIdToDateId = renewOthers.ToDictionary(ro => ro.Id, ro => ro.DateId);
+            var pcRoRows = await _context.PersonCourses
+                .AsNoTracking()
+                .Where(pc => pc.NationId != null && pc.RenewOtherId.HasValue && (pc.RenewOtherId.Value > 17 || pc.CourseDateId.HasValue))
+                .Select(pc => new { pc.NationId, pc.RenewOtherId, pc.CourseDateId })
+                .ToListAsync();
+
+            foreach (var pc in pcRoRows)
+            {
+                var nid = pc.NationId!.Trim();
+                if (allowedNationIds != null && !allowedNationIds.Contains(nid)) continue;
+                int roId = pc.RenewOtherId!.Value;
+                if (!roIdToDateId.TryGetValue(roId, out var expectedDateId)) continue;
+                if (roId > 17 || (pc.CourseDateId.HasValue && pc.CourseDateId.Value == expectedDateId))
+                {
+                    result[roId].Add(nid);
+                }
+            }
+
+            return result;
+        }
+
         /// <summary>
         /// ดึงรายการรอบหลักสูตรทั้งหมด และรายการสาขา (จำกัดสิทธิ์ตาม branch.manager)
         /// </summary>
@@ -127,9 +225,10 @@ namespace backend.Controllers
             }
 
             var basics = await _context.RenewBasics.AsNoTracking().OrderBy(b => b.Id).ToListAsync();
+            var basicById = basics.ToDictionary(b => b.Id);
             var dates = await _context.RenewDates.AsNoTracking().ToDictionaryAsync(d => d.Id);
             var subjects = await _context.RenewCourses.AsNoTracking().ToDictionaryAsync(c => c.Id, c => c.Name);
-            var renewOthers = await _context.RenewOthers.AsNoTracking().OrderBy(ro => ro.DateId).ThenBy(ro => ro.Id).ToListAsync();
+            var renewOthers = await _context.RenewOthers.AsNoTracking().ToListAsync();
             var allBranches = await _context.AgentBranches.AsNoTracking().OrderBy(b => b.Name).ToListAsync();
 
             var personCourses = await _context.PersonCourses
@@ -153,33 +252,42 @@ namespace backend.Controllers
 
             var sessions = new List<object>();
 
-            // A. Basic & Renew 1-3 courses (mst_renew_basic with date_id)
+            // A. Basic & Renew 1-3 courses: include ALL distinct (CourseId, CourseDateId) pairs that actually have registrants,
+            //    plus default mst_renew_basic definitions so every active round is selectable!
             var basicCountMap = personCourses
-                .Where(pc => pc.CourseId.HasValue && (!pc.RenewOtherId.HasValue || pc.RenewOtherId.Value == 0))
-                .GroupBy(pc => (pc.CourseId!.Value, pc.CourseDateId ?? 0))
+                .Where(pc => pc.CourseId.HasValue && pc.CourseId.Value != 9 && pc.CourseId.Value != 10 && (!pc.RenewOtherId.HasValue || pc.RenewOtherId.Value == 0))
+                .GroupBy(pc => (CourseId: pc.CourseId!.Value, DateId: pc.CourseDateId ?? 0))
                 .ToDictionary(g => g.Key, g => g.Select(x => x.NationId!.Trim()).Distinct().Count());
 
+            var basicPairs = new HashSet<(int CourseId, int DateId)>(basicCountMap.Keys.Where(k => k.DateId > 0));
             foreach (var b in basics)
             {
                 if (b.CourseName.Contains("4 เป็นต้นไป")) continue;
                 var dId = b.DateId ?? 0;
+                if (dId > 0) basicPairs.Add((b.Id, dId));
+            }
+
+            var orderedBasicPairs = basicPairs
+                .OrderBy(p => p.CourseId)
+                .ThenBy(p => dates.TryGetValue(p.DateId, out var d) ? d.CourseDate : DateTime.MaxValue)
+                .ToList();
+
+            foreach (var (cid, dId) in orderedBasicPairs)
+            {
+                basicById.TryGetValue(cid, out var bObj);
+                if (bObj != null && bObj.CourseName.Contains("4 เป็นต้นไป")) continue;
                 dates.TryGetValue(dId, out var dObj);
-                var key = BuildSessionKey(b.Id, dId > 0 ? dId : null, null);
-                int regCnt = basicCountMap.GetValueOrDefault((b.Id, dId), 0);
-                if (regCnt == 0 && dId > 0)
-                {
-                    // Fallback count by courseId alone if personcourse didn't set CourseDateId
-                    regCnt = personCourses.Where(pc => pc.CourseId == b.Id).Select(pc => pc.NationId!.Trim()).Distinct().Count();
-                }
+                var key = BuildSessionKey(cid, dId > 0 ? dId : null, null);
+                int regCnt = basicCountMap.GetValueOrDefault((cid, dId), 0);
 
                 sessions.Add(new
                 {
                     sessionKey = key,
                     type = "basic",
-                    courseId = (int?)b.Id,
+                    courseId = (int?)cid,
                     dateId = dId > 0 ? (int?)dId : null,
                     renewOtherId = (int?)null,
-                    courseName = b.CourseName,
+                    courseName = bObj?.CourseName ?? $"หลักสูตร #{cid}",
                     subjectName = "",
                     dateDisplay = dObj?.CourseDateDisplay ?? "-",
                     courseDate = dObj?.CourseDate.ToString("yyyy-MM-dd") ?? "",
@@ -188,18 +296,21 @@ namespace backend.Controllers
                 });
             }
 
-            // B. Renew 4+ sessions (mst_renew_other)
-            var roCountMap = personCourses
-                .Where(pc => pc.RenewOtherId.HasValue && pc.RenewOtherId.Value > 0)
-                .GroupBy(pc => pc.RenewOtherId!.Value)
-                .ToDictionary(g => g.Key, g => g.Select(x => x.NationId!.Trim()).Distinct().Count());
+            // B. Renew 4+ sessions (mst_renew_other): match exact registrants from register.renew_other + personcourse
+            var roRegistrantsMap = await BuildRenewOtherRegistrantsMapAsync(renewOthers, dates, subjects, allowedNationIds);
 
-            foreach (var ro in renewOthers)
+            var orderedRenewOthers = renewOthers
+                .OrderBy(ro => dates.TryGetValue(ro.DateId, out var d) ? d.CourseDate : DateTime.MaxValue)
+                .ThenBy(ro => ro.PillarId)
+                .ThenBy(ro => ro.Id)
+                .ToList();
+
+            foreach (var ro in orderedRenewOthers)
             {
                 dates.TryGetValue(ro.DateId, out var dObj);
                 var subName = subjects.TryGetValue(ro.SubjectId, out var sn) ? sn : $"วิชา #{ro.SubjectId}";
                 var key = BuildSessionKey(null, ro.DateId, ro.Id);
-                int regCnt = roCountMap.GetValueOrDefault(ro.Id, 0);
+                int regCnt = roRegistrantsMap.TryGetValue(ro.Id, out var set) ? set.Count : 0;
 
                 sessions.Add(new
                 {
@@ -301,13 +412,18 @@ namespace backend.Controllers
             HashSet<string> candidateNids;
             if (renewOtherId.HasValue && renewOtherId.Value > 0)
             {
-                candidateNids = (await _context.PersonCourses
-                    .AsNoTracking()
-                    .Where(pc => pc.RenewOtherId == renewOtherId.Value && pc.NationId != null)
-                    .Select(pc => pc.NationId!)
-                    .Distinct()
-                    .ToListAsync())
-                    .ToHashSet(StringComparer.Ordinal);
+                var ro = await _context.RenewOthers.AsNoTracking().FirstOrDefaultAsync(x => x.Id == renewOtherId.Value);
+                if (ro != null)
+                {
+                    var dDict = await _context.RenewDates.AsNoTracking().Where(d => d.Id == ro.DateId).ToDictionaryAsync(d => d.Id);
+                    var sDict = await _context.RenewCourses.AsNoTracking().Where(c => c.Id == ro.SubjectId).ToDictionaryAsync(c => c.Id, c => c.Name);
+                    var map = await BuildRenewOtherRegistrantsMapAsync(new List<MstRenewOther> { ro }, dDict, sDict, null);
+                    candidateNids = map.TryGetValue(ro.Id, out var set) ? set : new HashSet<string>(StringComparer.Ordinal);
+                }
+                else
+                {
+                    candidateNids = new HashSet<string>(StringComparer.Ordinal);
+                }
             }
             else if (courseId.HasValue && courseId.Value > 0)
             {
@@ -316,10 +432,8 @@ namespace backend.Controllers
                     .Where(pc => pc.CourseId == courseId.Value && pc.NationId != null);
                 if (dateId.HasValue && dateId.Value > 0)
                 {
-                    var withDate = await q.Where(pc => pc.CourseDateId == dateId.Value).Select(pc => pc.NationId!).Distinct().ToListAsync();
-                    candidateNids = withDate.Count > 0
-                        ? withDate.ToHashSet(StringComparer.Ordinal)
-                        : (await q.Select(pc => pc.NationId!).Distinct().ToListAsync()).ToHashSet(StringComparer.Ordinal);
+                    candidateNids = (await q.Where(pc => pc.CourseDateId == dateId.Value).Select(pc => pc.NationId!).Distinct().ToListAsync())
+                        .ToHashSet(StringComparer.Ordinal);
                 }
                 else
                 {
