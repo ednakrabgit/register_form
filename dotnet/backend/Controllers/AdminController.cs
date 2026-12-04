@@ -1864,6 +1864,317 @@ namespace backend.Controllers
                     return false;
             }
         }
+
+        /// <summary>
+        /// แจ้งเตือนตัวแทน/นายหน้าที่ใบอนุญาตใกล้หมดอายุ (30 / 60 / 90 วัน หรือหมดอายุแล้ว)
+        /// รองรับการจำกัดสิทธิ์ตามสาขาของ branch.manager อัตโนมัติ
+        /// </summary>
+        [HttpGet("license-expiry-alerts")]
+        public async Task<IActionResult> GetLicenseExpiryAlerts(
+            [FromServices] AppDbContext context,
+            [FromQuery] string window = "90",          // "30" | "60" | "90" | "expired"
+            [FromQuery] string filter = "not_passed",  // "not_passed" | "incomplete_50h" | "all"
+            [FromQuery] int? branchId = null,
+            [FromQuery] string? search = null)
+        {
+            var caller = backend.Common.BranchScopeHelper.GetCallerContext(HttpContext, context);
+            if (string.Equals(caller.Role, "Applicant", StringComparison.OrdinalIgnoreCase))
+            {
+                return StatusCode(403, new { message = "ไม่มีสิทธิ์เข้าถึงรายงานใบอนุญาตใกล้หมดอายุ" });
+            }
+
+            HashSet<string>? allowedNationIds = null;
+            if (caller.IsBranchScoped)
+            {
+                allowedNationIds = await backend.Common.BranchScopeHelper.GetAllowedNationIdsAsync(context, caller.AllowedBranchIds);
+            }
+
+            // Use Bangkok date for consistent Thai calendar day countdown
+            DateTime today;
+            try
+            {
+                var tz = TimeZoneInfo.FindSystemTimeZoneById("Asia/Bangkok");
+                today = TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, tz).Date;
+            }
+            catch
+            {
+                today = DateTime.UtcNow.AddHours(7).Date;
+            }
+
+            var licenses = await context.PersonLicenses
+                .AsNoTracking()
+                .Where(l => l.NationId != null && l.LicenseExpiryDate != null)
+                .Select(l => new { l.NationId, l.LicenseNo, l.LicenseExpiryDate, l.CourseType })
+                .ToListAsync();
+
+            // Keep latest/best expiry per NationId (normalized for Buddhist year typos > 2400)
+            var licByNation = new Dictionary<string, (string LicenseNo, DateTime ExpiryDate, string CourseType)>(StringComparer.Ordinal);
+            foreach (var l in licenses)
+            {
+                var nid = l.NationId!.Trim();
+                if (allowedNationIds != null && !allowedNationIds.Contains(nid)) continue;
+                var rawDt = l.LicenseExpiryDate!.Value.Date;
+                DateTime normDt = rawDt;
+                if (rawDt.Year > 2400)
+                {
+                    try { normDt = new DateTime(rawDt.Year - 543, rawDt.Month, Math.Min(rawDt.Day, DateTime.DaysInMonth(rawDt.Year - 543, rawDt.Month))); }
+                    catch { continue; }
+                }
+                if (normDt.Year < 2000 || normDt.Year > 2060) continue;
+
+                if (!licByNation.TryGetValue(nid, out var prev) || normDt > prev.ExpiryDate)
+                {
+                    licByNation[nid] = (l.LicenseNo?.Trim() ?? "", normDt, l.CourseType?.Trim() ?? "");
+                }
+            }
+
+            // Narrow to persons expiring within <= 90 days OR expired within last 365 days
+            var relevantNids = new Dictionary<string, int>(StringComparer.Ordinal);
+            foreach (var kv in licByNation)
+            {
+                var diff = (kv.Value.ExpiryDate - today).Days;
+                if (diff >= -365 && diff <= 90)
+                {
+                    relevantNids[kv.Key] = diff;
+                }
+            }
+
+            var relevantIdList = relevantNids.Keys.ToList();
+
+            var personsDict = relevantIdList.Count > 0
+                ? await context.Persons
+                    .AsNoTracking()
+                    .Where(p => p.NationId != null && relevantIdList.Contains(p.NationId))
+                    .ToDictionaryAsync(p => p.NationId!)
+                : new Dictionary<string, Person>();
+
+            var affList = relevantIdList.Count > 0
+                ? await context.PersonAffiliations
+                    .AsNoTracking()
+                    .Where(a => a.NationId != null && relevantIdList.Contains(a.NationId))
+                    .Select(a => new { a.NationId, a.BranchId, a.ViriyahAgentCode })
+                    .ToListAsync()
+                : new();
+
+            var affByNation = affList
+                .GroupBy(a => a.NationId!)
+                .ToDictionary(g => g.Key, g => g.First());
+
+            var branchesDict = await context.AgentBranches
+                .AsNoTracking()
+                .ToDictionaryAsync(b => b.Id, b => b.Name);
+
+            var stampsList = relevantIdList.Count > 0
+                ? await context.TrainingResults
+                    .AsNoTracking()
+                    .Where(t => t.NationId != null && relevantIdList.Contains(t.NationId))
+                    .Select(t => new { t.NationId, t.TrainingStatus, t.StampDate })
+                    .ToListAsync()
+                : new();
+
+            var passedStampsByNation = stampsList
+                .Where(t => backend.Services.TrainingImportService.IsTrainingPassed(t.TrainingStatus))
+                .GroupBy(t => t.NationId!)
+                .ToDictionary(g => g.Key, g => new { Count = g.Count(), LastStamp = g.Max(x => x.StampDate) });
+
+            var t5yList = relevantIdList.Count > 0
+                ? await context.PersonTrainings5y
+                    .AsNoTracking()
+                    .Where(t => t.NationId != null && relevantIdList.Contains(t.NationId) && t.CourseId != null)
+                    .Select(t => new { t.NationId, CourseId = t.CourseId!.Value })
+                    .ToListAsync()
+                : new();
+
+            var t5yCountByNation = t5yList
+                .GroupBy(t => t.NationId!)
+                .ToDictionary(g => g.Key, g => g.Select(x => x.CourseId).Distinct().Count());
+
+            var thaiMonths = new[] { "", "ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค." };
+            string FormatThaiShort(DateTime dt) => $"{dt.Day} {thaiMonths[dt.Month]} {dt.Year + 543}";
+
+            // Summary counters across the caller's branch scope (before window/filter/search narrowing)
+            int exp30 = 0, exp30NotPassed = 0;
+            int exp60 = 0, exp60NotPassed = 0;
+            int exp90 = 0, exp90NotPassed = 0;
+            int expired365 = 0, expired365NotPassed = 0;
+            var branchOptionsMap = new Dictionary<int, (string Name, int Count)>();
+
+            var allRecords = new List<(
+                string NationId,
+                string FullName,
+                string Phone,
+                string Email,
+                string LicenseNo,
+                string LicenseType,
+                int? BranchId,
+                string BranchName,
+                string AgentCode,
+                DateTime ExpiryDate,
+                string ExpiryThai,
+                int DaysRemaining,
+                string Urgency,
+                int PassedStampsCount,
+                int Passed5ySubjects,
+                double Hours5y,
+                bool HasPassedTraining,
+                DateTime? LastStampDate
+            )>();
+
+            foreach (var kv in relevantNids)
+            {
+                var nid = kv.Key;
+                var diff = kv.Value;
+                if (!personsDict.TryGetValue(nid, out var person)) continue;
+                var lic = licByNation[nid];
+
+                affByNation.TryGetValue(nid, out var aff);
+                int? bId = aff?.BranchId;
+                string bName = bId.HasValue && branchesDict.TryGetValue(bId.Value, out var bn) ? bn : "ไม่ระบุสาขา";
+
+                // Optional branch filter for non-branch-scoped users (for branch.manager, already restricted)
+                if (!caller.IsBranchScoped && branchId.HasValue && bId != branchId.Value)
+                {
+                    // Still collect branch dropdown options before skipping
+                    if (bId.HasValue)
+                    {
+                        branchOptionsMap[bId.Value] = branchOptionsMap.TryGetValue(bId.Value, out var bo)
+                            ? (bo.Name, bo.Count + 1)
+                            : (bName, 1);
+                    }
+                    continue;
+                }
+
+                if (bId.HasValue)
+                {
+                    branchOptionsMap[bId.Value] = branchOptionsMap.TryGetValue(bId.Value, out var bo)
+                        ? (bo.Name, bo.Count + 1)
+                        : (bName, 1);
+                }
+
+                passedStampsByNation.TryGetValue(nid, out var stInfo);
+                int passedStamps = stInfo?.Count ?? 0;
+                int subjects5y = t5yCountByNation.GetValueOrDefault(nid, 0);
+                double hours5y = Math.Round(subjects5y * backend.Services.TrainingHoursHelper.DefaultHoursPerSubject, 1);
+                bool hasPassed = passedStamps > 0;
+
+                if (diff < 0)
+                {
+                    expired365++;
+                    if (!hasPassed) expired365NotPassed++;
+                }
+                else
+                {
+                    if (diff <= 30) { exp30++; if (!hasPassed) exp30NotPassed++; }
+                    if (diff <= 60) { exp60++; if (!hasPassed) exp60NotPassed++; }
+                    if (diff <= 90) { exp90++; if (!hasPassed) exp90NotPassed++; }
+                }
+
+                string urgency = diff < 0 ? "expired"
+                    : (diff <= 30 ? "critical_30"
+                    : (diff <= 60 ? "warning_60" : "notice_90"));
+
+                var fullName = $"{person.TitleTh}{person.FirstNameTh} {person.LastNameTh}".Trim();
+                allRecords.Add((
+                    nid,
+                    fullName,
+                    person.PhoneOtp?.Trim() ?? "",
+                    person.EmailAlt?.Trim() ?? "",
+                    lic.LicenseNo,
+                    lic.CourseType,
+                    bId,
+                    bName,
+                    aff?.ViriyahAgentCode?.Trim() ?? "",
+                    lic.ExpiryDate,
+                    FormatThaiShort(lic.ExpiryDate),
+                    diff,
+                    urgency,
+                    passedStamps,
+                    subjects5y,
+                    hours5y,
+                    hasPassed,
+                    stInfo?.LastStamp
+                ));
+            }
+
+            // Apply requested window filter
+            var win = (window ?? "90").Trim().ToLowerInvariant();
+            IEnumerable<dynamic> filtered = allRecords
+                .Where(r => win switch
+                {
+                    "30" => r.DaysRemaining >= 0 && r.DaysRemaining <= 30,
+                    "60" => r.DaysRemaining >= 0 && r.DaysRemaining <= 60,
+                    "expired" => r.DaysRemaining < 0,
+                    _ => r.DaysRemaining >= 0 && r.DaysRemaining <= 90
+                })
+                .Where(r =>
+                {
+                    var f = (filter ?? "not_passed").Trim().ToLowerInvariant();
+                    if (f == "not_passed") return !r.HasPassedTraining;
+                    if (f == "incomplete_50h") return r.Hours5y < backend.Services.TrainingHoursHelper.TargetHours5y;
+                    return true;
+                })
+                .Where(r =>
+                {
+                    if (string.IsNullOrWhiteSpace(search)) return true;
+                    var kw = search.Trim().ToLowerInvariant();
+                    return r.NationId.Contains(kw) ||
+                           r.FullName.ToLowerInvariant().Contains(kw) ||
+                           r.LicenseNo.ToLowerInvariant().Contains(kw) ||
+                           r.Phone.Contains(kw) ||
+                           r.BranchName.ToLowerInvariant().Contains(kw) ||
+                           r.AgentCode.ToLowerInvariant().Contains(kw);
+                })
+                .OrderBy(r => r.DaysRemaining)
+                .ThenBy(r => r.FullName)
+                .Select(r => new
+                {
+                    nationId = r.NationId,
+                    fullName = r.FullName,
+                    phone = r.Phone,
+                    email = r.Email,
+                    licenseNo = r.LicenseNo,
+                    licenseType = r.LicenseType,
+                    branchId = r.BranchId,
+                    branchName = r.BranchName,
+                    agentCode = r.AgentCode,
+                    licenseExpiryDate = r.ExpiryDate.ToString("yyyy-MM-dd"),
+                    licenseExpiryThai = r.ExpiryThai,
+                    daysRemaining = r.DaysRemaining,
+                    urgency = r.Urgency,
+                    passedStampsCount = r.PassedStampsCount,
+                    passed5ySubjects = r.Passed5ySubjects,
+                    hours5y = r.Hours5y,
+                    targetHours = backend.Services.TrainingHoursHelper.TargetHours5y,
+                    hasPassedTraining = r.HasPassedTraining,
+                    lastStampDate = r.LastStampDate
+                })
+                .ToList();
+
+            var branchOptions = branchOptionsMap
+                .Select(kv => new { branchId = kv.Key, branchName = kv.Value.Name, count = kv.Value.Count })
+                .OrderBy(b => b.branchName)
+                .ToList();
+
+            return Ok(new
+            {
+                asOfDate = today.ToString("yyyy-MM-dd"),
+                isBranchScoped = caller.IsBranchScoped,
+                summary = new
+                {
+                    expiring30 = exp30,
+                    expiring30NotPassed = exp30NotPassed,
+                    expiring60 = exp60,
+                    expiring60NotPassed = exp60NotPassed,
+                    expiring90 = exp90,
+                    expiring90NotPassed = exp90NotPassed,
+                    expiredWithin365 = expired365,
+                    expiredWithin365NotPassed = expired365NotPassed
+                },
+                branches = branchOptions,
+                total = filtered.Count(),
+                items = filtered
+            });
+        }
     }
 
     public class TraineeRemarkDto

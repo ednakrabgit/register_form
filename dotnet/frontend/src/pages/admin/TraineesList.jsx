@@ -1,6 +1,6 @@
 import { API_BASE_URL, API_ORIGIN } from '../../config/api';
 import { useState, useEffect, useRef, Fragment } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import * as XLSX from 'xlsx';
 import { saveAs } from 'file-saver';
 import TraineeEditModal from './TraineeEditModal';
@@ -13,9 +13,10 @@ const EXPORT_TIMEOUT_MS = 45000;
 export default function TraineesList() {
   const { canEditMenu, user } = useAuth();
   const canEditTrainees = canEditMenu('trainees');
+  const [searchParams] = useSearchParams();
   const [trainees, setTrainees] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [searchTerm, setSearchTerm] = useState('');
+  const [searchTerm, setSearchTerm] = useState(() => searchParams.get('search') || '');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [total, setTotal] = useState(0);

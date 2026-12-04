@@ -2,6 +2,7 @@ import { API_BASE_URL, API_ORIGIN } from '../../config/api';
 import { useState, useEffect, useRef, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
+import LicenseExpiryAlertWidget from '../../components/LicenseExpiryAlertWidget';
 import { 
   Users, Calendar, TrendingUp, CheckCircle, Clock, 
   Briefcase, UserCheck, RefreshCw, BarChart3, PieChart, 
@@ -486,6 +487,9 @@ export default function Dashboard() {
           </Link>
         </div>
       </div>
+
+      {/* แจ้งเตือนตัวแทนใบอนุญาตใกล้หมดอายุ (License Expiry Alert 30/60/90 วัน) */}
+      <LicenseExpiryAlertWidget token={token} user={user} />
 
       {/* รายละเอียดรายบุคคล (Trainee Inspector) */}
       <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-6 space-y-5">

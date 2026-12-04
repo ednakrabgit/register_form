@@ -3,6 +3,7 @@ import { useState, useEffect } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { Link, useNavigate } from 'react-router-dom';
 import { User, Calendar, BookOpen, Clock, CheckCircle2, FileText, Upload, PlusCircle, ArrowLeft, RefreshCw } from 'lucide-react';
+import TrainingHours5ySummary from '../../components/TrainingHours5ySummary';
 
 export default function MyRegistrations() {
   const { user } = useAuth();
@@ -85,6 +86,12 @@ export default function MyRegistrations() {
           </div>
         ) : personData ? (
           <div className="space-y-4">
+            {/* แถบสรุปชั่วโมงสะสม 5 ปี แยกตาม 4 Pillars */}
+            <TrainingHours5ySummary
+              summary={personData.trainingHoursSummary}
+              nationId={user?.nationId}
+            />
+
             <div className="border border-slate-200 rounded-xl p-5 hover:border-primary/50 transition-colors shadow-sm bg-slate-50/50">
               <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-2 mb-3">
                 <div className="flex items-center gap-2">

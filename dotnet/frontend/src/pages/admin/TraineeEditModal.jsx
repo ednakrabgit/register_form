@@ -3,6 +3,7 @@ import { useState, useEffect } from 'react';
 import Select from 'react-select';
 import ThaiDatePicker from '../../components/ThaiDatePicker';
 import ImagePreviewModal from '../../components/ImagePreviewModal';
+import TrainingHours5ySummary from '../../components/TrainingHours5ySummary';
 import { ALLOWED_IMAGE_ACCEPT, formatFileSize, prepareImageForUpload } from '../../utils/imageUploadHelper';
 import { useAuth } from '../../context/AuthContext';
 
@@ -11,6 +12,7 @@ const isTrainingStatusPassed = (status) => {
   if (!status) return false;
   const s = status.trim().toLowerCase();
   if (s.startsWith('ไม่ผ่าน') || s.startsWith('ไม่สำเร็จ') || s === 'failed' || s === 'fail') return false;
+  if (s.includes('ยืนยันวิชาแล้ว') || s.includes('ยืนยันครบ')) return true;
   if (s.includes('1/2') || s.includes('0 วิชา')) return false;
   return s.includes('ครบทุกวิชา') || s === 'ผ่าน' || s.startsWith('อนุมัติ') || s === 'passed' || s === 'pass' || s === 'approved' || s === 'สำเร็จ';
 };
@@ -1782,8 +1784,12 @@ export default function TraineeEditModal({ nationId, isReadOnly = false, onClose
 
           {/* TAB 4: COURSES & SUBJECTS */}
           {activeTab === 'course' && (
-            <fieldset disabled={effectiveReadOnly} className={fieldsetDisabledClass}>
-              <div className="space-y-4 animate-in fade-in duration-150">
+            <div className="space-y-4 animate-in fade-in duration-150">
+              {/* แถบสรุปชั่วโมงสะสม 5 ปี แยกตาม 4 Pillars (เปิดดูรายละเอียดได้แม้ในโหมด Read-Only) */}
+              <TrainingHours5ySummary nationId={nationId} />
+
+              <fieldset disabled={effectiveReadOnly} className={fieldsetDisabledClass}>
+                <div className="space-y-4">
                 <div className="bg-white p-5 rounded-xl border border-gray-200 shadow-sm space-y-4">
                   <h4 className="font-bold text-gray-700 border-b pb-2 flex items-center gap-2">
                     <i className="fas fa-graduation-cap text-primary"></i> หลักสูตรที่ประสงค์เข้าอบรม
@@ -2110,7 +2116,8 @@ export default function TraineeEditModal({ nationId, isReadOnly = false, onClose
                   )}
                 </div>
               </div>
-            </fieldset>
+              </fieldset>
+            </div>
           )}
 
           {/* TAB 5: OTHER INFO & BUSINESS */}

@@ -1,6 +1,7 @@
 import { API_BASE_URL } from '../../config/api';
 import { useState, useEffect } from 'react';
 import { useLocation } from 'react-router-dom';
+import TrainingHours5ySummary from '../../components/TrainingHours5ySummary';
 
 export default function EnquiryPage() {
   const location = useLocation();
@@ -291,6 +292,13 @@ export default function EnquiryPage() {
                     <span className="w-[44%] font-bold text-slate-700">หลักสูตรที่ท่านต้องอบรมคือ</span>
                     <span className="w-[56%] text-slate-900 text-right font-semibold text-emerald-800">{result.renewLevel || 'ไม่มีข้อมูล'}</span>
                   </div>
+
+                  {/* แถบสรุปชั่วโมงสะสม 5 ปี (4 Pillars) */}
+                  {result.trainingHoursSummary && (
+                    <div className="py-3">
+                      <TrainingHours5ySummary summary={result.trainingHoursSummary} compact />
+                    </div>
+                  )}
 
                   <div className="py-2.5">
                     <div className="font-bold text-slate-700 mb-1">

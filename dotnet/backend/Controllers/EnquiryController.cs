@@ -230,6 +230,10 @@ namespace backend.Controllers
             var reqScheme = Request.Scheme;
             var shareUrl = $"{reqScheme}://{reqHost}/enquiry/?code={secureCode}";
 
+            var trainingHoursSummary = await TrainingHoursHelper.BuildSummaryAsync(_context, cleanId);
+            // Mask NationId inside the public enquiry summary payload
+            trainingHoursSummary.NationId = maskedId;
+
             return Ok(new
             {
                 found = true,
@@ -252,6 +256,7 @@ namespace backend.Controllers
                 pastCourses,
                 wantCourses,
                 wantCoursesList,
+                trainingHoursSummary,
                 stampedResults = stampedResults ?? new()
             });
         }

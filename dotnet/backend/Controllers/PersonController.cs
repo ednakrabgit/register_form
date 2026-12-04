@@ -35,6 +35,17 @@ namespace backend.Controllers
             return Ok(new { message = "ดึงข้อมูลล่าสุดจาก Database สำเร็จ", profile });
         }
 
+        [HttpGet("{nationId}/training-hours")]
+        public async Task<IActionResult> GetTrainingHoursSummary(string nationId)
+        {
+            var cleanNationId = (nationId ?? string.Empty).Replace("-", "").Trim();
+            if (string.IsNullOrEmpty(cleanNationId))
+                return BadRequest(new { message = "กรุณาระบุเลขประจำตัวประชาชน" });
+
+            var summary = await backend.Services.TrainingHoursHelper.BuildSummaryAsync(_context, cleanNationId);
+            return Ok(summary);
+        }
+
         [HttpGet("{nationId}")]
         public async Task<IActionResult> GetPerson(string nationId)
         {
@@ -258,7 +269,8 @@ namespace backend.Controllers
                 
                 salesTerritories = (other?.SalesAreas != null && other.SalesAreas.Any(s => s.TerritoriesId != null)) ? other.SalesAreas.Where(s => s.TerritoriesId != null).Select(s => s.TerritoriesId?.ToString() ?? "").Where(s => !string.IsNullOrEmpty(s)).ToList() : (GetStrList("salesTerritories") ?? new List<string>()),
                 otherInsuranceCompanies = (other?.OtherCompanies != null && other.OtherCompanies.Any(c => c.CompanyId != null)) ? other.OtherCompanies.Where(c => c.CompanyId != null).Select(c => c.CompanyId?.ToString() ?? "").Where(s => !string.IsNullOrEmpty(s)).ToList() : (GetStrList("otherInsuranceCompanies") ?? new List<string>()),
-                insuranceSpecialty = (other?.Specialties != null && other.Specialties.Any(s => s.ExpertiseId != null)) ? other.Specialties.Where(s => s.ExpertiseId != null).Select(s => s.ExpertiseId?.ToString() ?? "").Where(s => !string.IsNullOrEmpty(s)).ToList() : (GetStrList("insuranceSpecialty") ?? new List<string>())
+                insuranceSpecialty = (other?.Specialties != null && other.Specialties.Any(s => s.ExpertiseId != null)) ? other.Specialties.Where(s => s.ExpertiseId != null).Select(s => s.ExpertiseId?.ToString() ?? "").Where(s => !string.IsNullOrEmpty(s)).ToList() : (GetStrList("insuranceSpecialty") ?? new List<string>()),
+                trainingHoursSummary = await backend.Services.TrainingHoursHelper.BuildSummaryAsync(_context, cleanNationId)
             };
 
             return Ok(flatData);
