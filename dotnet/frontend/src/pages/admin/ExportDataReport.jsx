@@ -22,6 +22,8 @@ export default function ExportDataReport() {
 
   const [exportType, setExportType] = useState('all');
   const [loading, setLoading] = useState(false);
+  const [exportingFormat, setExportingFormat] = useState(null);
+  const [exportStatus, setExportStatus] = useState(null);
   const [expandedYears, setExpandedYears] = useState({});
   const [expandedCourses, setExpandedCourses] = useState({});
   const [courseTypeFilter, setCourseTypeFilter] = useState('ทั้งหมด');
@@ -317,6 +319,53 @@ export default function ExportDataReport() {
     return data;
   };
 
+  const sanitizeFileSegment = (value) => {
+    const cleaned = String(value || 'Unknown')
+      .replace(/[\\/:*?"<>|\r\n]+/g, '_')
+      .replace(/\s+/g, ' ')
+      .trim();
+    return cleaned.slice(0, 80) || 'Unknown';
+  };
+
+  const buildCsvString = (rows) => {
+    if (!rows || rows.length === 0) return '';
+    const headers = Object.keys(rows[0]);
+    const escapeCell = (val) => {
+      if (val === null || val === undefined) return '';
+      const str = String(val);
+      if (/[",\r\n]/.test(str)) {
+        return `"${str.replace(/"/g, '""')}"`;
+      }
+      return str;
+    };
+    const lines = new Array(rows.length + 1);
+    lines[0] = headers.map(escapeCell).join(',');
+    for (let i = 0; i < rows.length; i++) {
+      const row = rows[i];
+      const cells = new Array(headers.length);
+      for (let j = 0; j < headers.length; j++) {
+        cells[j] = escapeCell(row[headers[j]]);
+      }
+      lines[i + 1] = cells.join(',');
+    }
+    return lines.join('\r\n');
+  };
+
+  const sanitizeSheetRows = (rows) => {
+    // Prevent Excel/BIFF8 32,767-char cell overflow
+    return rows.map(row => {
+      const out = {};
+      for (const [k, v] of Object.entries(row)) {
+        if (typeof v === 'string' && v.length > 32700) {
+          out[k] = v.slice(0, 32700);
+        } else {
+          out[k] = v ?? '';
+        }
+      }
+      return out;
+    });
+  };
+
   const handleSearchPerson = async () => {
     if (!searchTerm && !idRanges) {
       setSearchResults([]);
@@ -324,19 +373,19 @@ export default function ExportDataReport() {
     }
     setIsSearching(true);
     try {
-      const token = localStorage.getItem('admin_token');
+      const token = localStorage.getItem('authToken') || localStorage.getItem('admin_token');
       const params = { page: 1, pageSize: 50 };
       if (searchTerm) params.search = searchTerm;
       if (idRanges) params.idRanges = idRanges;
 
       const qs = new URLSearchParams(params);
       const response = await fetch(`${API_BASE_URL}/admin/trainees?${qs.toString()}`, {
-        headers: { 'Authorization': `Bearer ${token}` }
+        headers: token ? { 'Authorization': `Bearer ${token}` } : {}
       });
       if (response.ok) {
         const res = await response.json();
         const data = res.data || res;
-        setSearchResults(data);
+        setSearchResults(Array.isArray(data) ? data : []);
       }
     } catch (error) {
       console.error('Failed to fetch trainees', error);
@@ -347,21 +396,25 @@ export default function ExportDataReport() {
 
   const handleExport = async (format) => {
     setLoading(true);
+    setExportingFormat(format);
+    setExportStatus(null);
+    const t0 = performance.now();
     try {
       const payload = {
         searchTerm: searchTerm || null,
         idRanges: idRanges || null,
         selectedNationalIds: selectedPersons.map(p => p.nationalId),
         selectedCourses: Object.entries(selectedCourses).map(([cid, dids]) => ({
-          courseId: Number.parseInt(cid),
+          courseId: Number.parseInt(cid, 10),
           dateIds: dids
         })),
         allColumns: exportType === 'all',
         mainInfoOnly: exportType === 'main',
-        customColumns: exportType === 'custom'
+        customColumns: exportType === 'custom',
+        bulkLms: exportType === 'bulk_lms'
       };
 
-      const authToken = localStorage.getItem('authToken');
+      const authToken = localStorage.getItem('authToken') || localStorage.getItem('admin_token');
       const res = await fetch(`${API_BASE_URL}/reports/export`, {
         method: 'POST',
         headers: {
@@ -371,16 +424,19 @@ export default function ExportDataReport() {
         body: JSON.stringify(payload)
       });
 
-      if (!res.ok) throw new Error('Failed to export data');
+      if (!res.ok) {
+        const errText = await res.text().catch(() => '');
+        throw new Error(`เซิร์ฟเวอร์ตอบกลับ HTTP ${res.status}${errText ? `: ${errText.slice(0, 120)}` : ''}`);
+      }
 
       const rawData = await res.json();
-      const exportData = getFilteredColumns(rawData);
-
-      if (exportData.length === 0) {
-        alert('ไม่พบข้อมูลตามเงื่อนไขที่ระบุ');
-        setLoading(false);
+      if (!Array.isArray(rawData) || rawData.length === 0) {
+        setExportStatus({ type: 'warning', message: 'ไม่พบข้อมูลตามเงื่อนไขที่ระบุ' });
         return;
       }
+
+      // Yield 1 tick so browser renders loading spinner before synchronous spreadsheet encoding
+      await new Promise((resolve) => setTimeout(resolve, 0));
 
       const dataByCourse = {};
       rawData.forEach(row => {
@@ -399,47 +455,71 @@ export default function ExportDataReport() {
 
       if (keys.length === 1) {
         const cType = keys[0];
+        const safeCourse = sanitizeFileSegment(cType);
         const rows = getFilteredColumns(dataByCourse[cType]);
-        const ws = XLSX.utils.json_to_sheet(rows);
-        const fileName = `${filePrefix}${cType}_${dateStr}${extension}`;
+        const fileName = `${filePrefix}${safeCourse}_${dateStr}${extension}`;
 
         if (format === 'csv') {
-          const csv = XLSX.utils.sheet_to_csv(ws);
-          const blob = new Blob([new Uint8Array([0xEF, 0xBB, 0xBF]), csv], { type: "text/csv;charset=utf-8;" });
+          const csv = buildCsvString(rows);
+          const blob = new Blob([new Uint8Array([0xEF, 0xBB, 0xBF]), csv], { type: 'text/csv;charset=utf-8;' });
           saveAs(blob, fileName);
         } else {
+          const ws = XLSX.utils.json_to_sheet(sanitizeSheetRows(rows));
           const wb = XLSX.utils.book_new();
-          XLSX.utils.book_append_sheet(wb, ws, "Data");
-          const excelBuffer = XLSX.write(wb, { bookType: format === 'xls' ? 'biff8' : 'xlsx', type: 'array' });
-          const blob = new Blob([excelBuffer], { type: "application/octet-stream" });
+          XLSX.utils.book_append_sheet(wb, ws, 'Data');
+          const isXls = format === 'xls';
+          const excelBuffer = XLSX.write(wb, {
+            bookType: isXls ? 'biff8' : 'xlsx',
+            type: 'array',
+            compression: !isXls
+          });
+          const mimeType = isXls
+            ? 'application/vnd.ms-excel'
+            : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+          const blob = new Blob([excelBuffer], { type: mimeType });
           saveAs(blob, fileName);
         }
       } else {
         const zip = new JSZip();
         keys.forEach(cType => {
+          const safeCourse = sanitizeFileSegment(cType);
           const rows = getFilteredColumns(dataByCourse[cType]);
-          const ws = XLSX.utils.json_to_sheet(rows);
 
           if (format === 'csv') {
-            const csv = XLSX.utils.sheet_to_csv(ws);
-            zip.file(`${filePrefix}${cType}_${dateStr}${extension}`, "\uFEFF" + csv);
+            const csv = buildCsvString(rows);
+            zip.file(`${filePrefix}${safeCourse}_${dateStr}${extension}`, '\uFEFF' + csv);
           } else {
+            const ws = XLSX.utils.json_to_sheet(sanitizeSheetRows(rows));
             const wb = XLSX.utils.book_new();
-            XLSX.utils.book_append_sheet(wb, ws, "Data");
-            const excelBuffer = XLSX.write(wb, { bookType: format === 'xls' ? 'biff8' : 'xlsx', type: 'array' });
-            zip.file(`${filePrefix}${cType}_${dateStr}${extension}`, excelBuffer);
+            XLSX.utils.book_append_sheet(wb, ws, 'Data');
+            const isXls = format === 'xls';
+            const excelBuffer = XLSX.write(wb, {
+              bookType: isXls ? 'biff8' : 'xlsx',
+              type: 'array',
+              compression: !isXls
+            });
+            zip.file(`${filePrefix}${safeCourse}_${dateStr}${extension}`, excelBuffer);
           }
         });
 
-        const zipContent = await zip.generateAsync({ type: 'blob' });
+        const zipContent = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE', compressionOptions: { level: 3 } });
         saveAs(zipContent, `ExportData_${dateStr}.zip`);
       }
 
+      const elapsedSec = ((performance.now() - t0) / 1000).toFixed(2);
+      setExportStatus({
+        type: 'success',
+        message: `ส่งออกไฟล์ ${format.toUpperCase()} เรียบร้อยแล้ว (${rawData.length.toLocaleString()} รายการ${keys.length > 1 ? ` แยก ${keys.length} ไฟล์ใน .zip` : ''} • ใช้เวลา ${elapsedSec} วินาที)`
+      });
     } catch (err) {
-      console.error(err);
-      alert('เกิดข้อผิดพลาดในการ Export Data');
+      console.error('Export failed:', err);
+      setExportStatus({
+        type: 'error',
+        message: `เกิดข้อผิดพลาดในการ Export Data: ${err?.message || 'กรุณาลองใหม่อีกครั้ง'}`
+      });
     } finally {
       setLoading(false);
+      setExportingFormat(null);
     }
   };
 
@@ -489,25 +569,29 @@ export default function ExportDataReport() {
         {/* Search Results */}
         {searchResults.length > 0 && (
           <div className="mb-4 max-h-40 overflow-y-auto border border-gray-200 bg-white rounded p-2">
-            {searchResults.map(person => (
-              <div key={person.id} className="flex justify-between items-center py-2 border-b last:border-b-0 text-sm">
-                <div>
-                  <span className="font-medium">{person.firstNameTh} {person.lastNameTh}</span>
-                  <span className="text-gray-500 ml-2">บัตรประชาชน: {person.nationId}</span>
+            {searchResults.map((person, idx) => {
+              const nid = person.nationId || person.idCard || '';
+              const fullName = person.name || `${person.firstNameTh || ''} ${person.lastNameTh || ''}`.trim() || '-';
+              return (
+                <div key={nid || person.registrationId || idx} className="flex justify-between items-center py-2 border-b last:border-b-0 text-sm">
+                  <div>
+                    <span className="font-medium">{fullName}</span>
+                    <span className="text-gray-500 ml-2">บัตรประชาชน: {nid}</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (nid && !selectedPersons.find(p => p.nationalId === nid)) {
+                        setSelectedPersons([...selectedPersons, { nationalId: nid, fullName }]);
+                      }
+                    }}
+                    className="px-3 py-1 bg-blue-600 text-white rounded text-xs hover:bg-blue-700 cursor-pointer"
+                  >
+                    + เพิ่ม
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (!selectedPersons.find(p => p.nationalId === person.nationId)) {
-                      setSelectedPersons([...selectedPersons, { nationalId: person.nationId, firstNameTh: person.firstNameTh, lastNameTh: person.lastNameTh }]);
-                    }
-                  }}
-                  className="px-3 py-1 bg-blue-600 text-white rounded text-xs hover:bg-blue-700"
-                >
-                  + เพิ่ม
-                </button>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
 
@@ -519,13 +603,13 @@ export default function ExportDataReport() {
               {selectedPersons.map(person => (
                 <div key={person.nationalId} className="flex justify-between items-center py-2 border-b border-blue-200 last:border-b-0 text-sm">
                   <div>
-                    <span className="font-medium">{person.firstNameTh} {person.lastNameTh}</span>
+                    <span className="font-medium">{person.fullName || `${person.firstNameTh || ''} ${person.lastNameTh || ''}`.trim()}</span>
                     <span className="text-gray-500 ml-2">บัตรประชาชน: {person.nationalId}</span>
                   </div>
                   <button
                     type="button"
                     onClick={() => setSelectedPersons(selectedPersons.filter(p => p.nationalId !== person.nationalId))}
-                    className="px-3 py-1 bg-red-500 text-white rounded text-xs hover:bg-red-600"
+                    className="px-3 py-1 bg-red-500 text-white rounded text-xs hover:bg-red-600 cursor-pointer"
                   >
                     - ลบ
                   </button>
@@ -725,32 +809,54 @@ export default function ExportDataReport() {
           </label>
         </div>
 
+        {exportStatus && (
+          <div className={`mb-4 px-4 py-3 rounded-lg text-sm font-medium border flex items-center gap-2 ${
+            exportStatus.type === 'success'
+              ? 'bg-emerald-50 border-emerald-300 text-emerald-800'
+              : exportStatus.type === 'warning'
+              ? 'bg-amber-50 border-amber-300 text-amber-800'
+              : 'bg-red-50 border-red-300 text-red-800'
+          }`}>
+            <i className={`fas ${
+              exportStatus.type === 'success'
+                ? 'fa-check-circle text-emerald-600'
+                : exportStatus.type === 'warning'
+                ? 'fa-exclamation-triangle text-amber-600'
+                : 'fa-times-circle text-red-600'
+            }`}></i>
+            <span>{exportStatus.message}</span>
+          </div>
+        )}
+
         <div className="flex flex-wrap gap-4">
           <button
             type="button"
             disabled={loading}
             onClick={() => handleExport('csv')}
-            className={`flex items-center px-6 py-2 rounded text-white font-medium ${loading ? 'bg-gray-400' : 'bg-yellow-500 hover:bg-yellow-600'}`}
+            className={`flex items-center px-6 py-2 rounded text-white font-medium transition-colors ${loading ? 'bg-gray-400 cursor-not-allowed' : 'bg-yellow-500 hover:bg-yellow-600 cursor-pointer'}`}
           >
-            <i className="fas fa-file-csv mr-2"></i> Export to CSV
+            <i className={`fas ${exportingFormat === 'csv' ? 'fa-spinner fa-spin' : 'fa-file-csv'} mr-2`}></i>
+            {exportingFormat === 'csv' ? 'กำลังส่งออก CSV...' : 'Export to CSV'}
           </button>
 
           <button
             type="button"
             disabled={loading}
             onClick={() => handleExport('xls')}
-            className={`flex items-center px-6 py-2 rounded text-white font-medium ${loading ? 'bg-gray-400' : 'bg-blue-600 hover:bg-blue-700'}`}
+            className={`flex items-center px-6 py-2 rounded text-white font-medium transition-colors ${loading ? 'bg-gray-400 cursor-not-allowed' : 'bg-blue-600 hover:bg-blue-700 cursor-pointer'}`}
           >
-            <i className="fas fa-file-excel mr-2"></i> Export to Excel (.xls)
+            <i className={`fas ${exportingFormat === 'xls' ? 'fa-spinner fa-spin' : 'fa-file-excel'} mr-2`}></i>
+            {exportingFormat === 'xls' ? 'กำลังส่งออก .xls...' : 'Export to Excel (.xls)'}
           </button>
 
           <button
             type="button"
             disabled={loading}
             onClick={() => handleExport('xlsx')}
-            className={`flex items-center px-6 py-2 rounded text-white font-medium ${loading ? 'bg-gray-400' : 'bg-green-600 hover:bg-green-700'}`}
+            className={`flex items-center px-6 py-2 rounded text-white font-medium transition-colors ${loading ? 'bg-gray-400 cursor-not-allowed' : 'bg-green-600 hover:bg-green-700 cursor-pointer'}`}
           >
-            <i className="fas fa-file-excel mr-2"></i> Export to Excel (.xlsx)
+            <i className={`fas ${exportingFormat === 'xlsx' ? 'fa-spinner fa-spin' : 'fa-file-excel'} mr-2`}></i>
+            {exportingFormat === 'xlsx' ? 'กำลังส่งออก .xlsx...' : 'Export to Excel (.xlsx)'}
           </button>
         </div>
       </div>

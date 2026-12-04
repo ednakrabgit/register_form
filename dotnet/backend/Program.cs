@@ -102,6 +102,12 @@ builder.Services.AddCors(options =>
     });
 });
 
+// Enable Gzip/Brotli HTTP response compression (dramatically speeds up large JSON exports)
+builder.Services.AddResponseCompression(options =>
+{
+    options.EnableForHttps = true;
+});
+
 var app = builder.Build();
 
 // Auto-migrate and seed database
@@ -120,6 +126,19 @@ try
         {
             context.Database.ExecuteSqlRaw("PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000;");
             try { context.Database.ExecuteSqlRaw("ALTER TABLE person ADD COLUMN Remark TEXT;"); } catch {}
+            // Performance indexes for fast course/export queries
+            string[] sqliteIndexes = new[]
+            {
+                "CREATE INDEX IF NOT EXISTS IX_personcourse_CourseId_DateId ON personcourse (CourseId, CourseDateId);",
+                "CREATE INDEX IF NOT EXISTS IX_personcourse_CourseId_RenewOtherId ON personcourse (CourseId, RenewOtherId);",
+                "CREATE INDEX IF NOT EXISTS IX_personothersalesarea_OtherId ON personothersalesarea (OtherId);",
+                "CREATE INDEX IF NOT EXISTS IX_personothercompanies_OtherId ON personothercompanies (OtherId);",
+                "CREATE INDEX IF NOT EXISTS IX_personotherspecialty_OtherId ON personotherspecialty (OtherId);"
+            };
+            foreach (var idxSql in sqliteIndexes)
+            {
+                try { context.Database.ExecuteSqlRaw(idxSql); } catch {}
+            }
         }
         else if (context.Database.IsSqlServer())
         {
@@ -637,6 +656,7 @@ if (enableSwagger)
 // app.UseHttpsRedirection();
 
 app.UseCors("AllowFrontend");
+app.UseResponseCompression();
 
 var localDataPath = Path.Combine(app.Environment.ContentRootPath, "LocalData");
 if (!Directory.Exists(localDataPath)) Directory.CreateDirectory(localDataPath);
