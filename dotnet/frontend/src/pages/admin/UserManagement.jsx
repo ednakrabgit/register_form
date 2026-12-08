@@ -593,9 +593,16 @@ export default function UserManagement() {
     });
   };
 
+  const callerAllowedBranchIds = Array.isArray(authUser?.allowedBranchIds) ? authUser.allowedBranchIds : [];
+  const isCallerBranchScoped = String(authUser?.role || '').toLowerCase() === 'branch.manager'
+    || (callerAllowedBranchIds.length > 0 && String(authUser?.role || '').toLowerCase() !== 'superadmin');
+
   const groupedBranches = (() => {
     const q = branchSearch.trim().toLowerCase();
-    const filtered = branches.filter(b =>
+    const pool = isCallerBranchScoped
+      ? branches.filter(b => callerAllowedBranchIds.includes(b.branchId))
+      : branches;
+    const filtered = pool.filter(b =>
       !q ||
       (b.branchName || '').toLowerCase().includes(q) ||
       (b.regionName || '').toLowerCase().includes(q)
@@ -1452,17 +1459,22 @@ export default function UserManagement() {
                 </div>
               </div>
 
-              {/* Branch Scope Picker for branch.manager */}
-              {String(userFormData.role || '').toLowerCase() === 'branch.manager' && (
+              {/* Branch Scope Picker for branch.manager and branch-scoped staff roles */}
+              {userFormData.role && String(userFormData.role).toLowerCase() !== 'superadmin' && String(userFormData.role).toLowerCase() !== 'applicant' && (
                 <div className="p-4 rounded-xl bg-teal-50/70 border border-teal-200 space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
                       <span className="text-xs font-bold text-teal-900 flex items-center gap-1.5">
                         <Building2 className="w-4 h-4 text-teal-700" />
-                        กำหนดสาขาที่มีสิทธิ์เข้าดู (Allowed Branches) <span className="text-red-500">*</span>
+                        กำหนดสาขาที่มีสิทธิ์เข้าดู / จัดการ (Allowed Branches)
+                        {String(userFormData.role || '').toLowerCase() === 'branch.manager' ? (
+                          <span className="text-red-500">*</span>
+                        ) : (
+                          <span className="text-[11px] font-normal text-teal-700">(ไม่บังคับ — หากกำหนดจะจำกัดสิทธิ์เฉพาะสาขาที่เลือก)</span>
+                        )}
                       </span>
                       <p className="text-[11px] text-teal-700 mt-0.5">
-                        ผู้ใช้งานนี้จะดูข้อมูล Dashboard, รายชื่อผู้สมัคร และรายงานได้เฉพาะสาขาที่เลือกเท่านั้น
+                        ผู้ใช้งานนี้จะดูและแก้ไขข้อมูลได้เฉพาะสาขาที่เลือกเท่านั้น
                       </p>
                     </div>
                     <div className="flex items-center gap-2 text-xs">

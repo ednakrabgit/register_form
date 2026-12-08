@@ -109,9 +109,18 @@ namespace backend.Controllers
             return Ok(result);
         }
 
+        private async Task<bool> CanEditMasterDataAsync()
+        {
+            var caller = backend.Common.BranchScopeHelper.GetCallerContext(HttpContext, _context);
+            if (caller.IsBranchScoped) return false;
+            return await backend.Common.BranchScopeHelper.HasMenuPermissionAsync(_context, caller, "master_data", requireEdit: true);
+        }
+
         [HttpPost]
         public async Task<IActionResult> Create([FromBody] MstRenewBasic model)
         {
+            if (!await CanEditMasterDataAsync())
+                return StatusCode(403, new { message = "ไม่มีสิทธิ์เพิ่มหลักสูตร (Master Data)" });
             if (model.MaxSeats < 0) model.MaxSeats = 0;
             _context.RenewBasics.Add(model);
             await _context.SaveChangesAsync();
@@ -121,6 +130,8 @@ namespace backend.Controllers
         [HttpPut("{id}")]
         public async Task<IActionResult> Update(int id, [FromBody] MstRenewBasic model)
         {
+            if (!await CanEditMasterDataAsync())
+                return StatusCode(403, new { message = "ไม่มีสิทธิ์แก้ไขหลักสูตร (Master Data)" });
             var existing = await _context.RenewBasics.FindAsync(id);
             if (existing == null) return NotFound();
             existing.CourseName = model.CourseName;
@@ -141,6 +152,8 @@ namespace backend.Controllers
         [HttpDelete("{id}")]
         public async Task<IActionResult> Delete(int id)
         {
+            if (!await CanEditMasterDataAsync())
+                return StatusCode(403, new { message = "ไม่มีสิทธิ์ลบหลักสูตร (Master Data)" });
             var existing = await _context.RenewBasics.FindAsync(id);
             if (existing == null) return NotFound();
 

@@ -531,6 +531,10 @@ namespace backend.Controllers
         [HttpPost("{type}")]
         public async Task<IActionResult> CreateGenericMasterData(string type, [FromBody] MasterDataDto dto)
         {
+            var caller = backend.Common.BranchScopeHelper.GetCallerContext(HttpContext, _context);
+            if (caller.IsBranchScoped || !await backend.Common.BranchScopeHelper.HasMenuPermissionAsync(_context, caller, "master_data", requireEdit: true))
+                return StatusCode(403, new { message = "ไม่มีสิทธิ์เพิ่มข้อมูลหลัก (Master Data)" });
+
             switch (type.ToLower())
             {
                 case "blood":
@@ -621,6 +625,10 @@ namespace backend.Controllers
         [HttpPut("{type}/{id}")]
         public async Task<IActionResult> UpdateGenericMasterData(string type, int id, [FromBody] MasterDataDto dto)
         {
+            var caller = backend.Common.BranchScopeHelper.GetCallerContext(HttpContext, _context);
+            if (caller.IsBranchScoped || !await backend.Common.BranchScopeHelper.HasMenuPermissionAsync(_context, caller, "master_data", requireEdit: true))
+                return StatusCode(403, new { message = "ไม่มีสิทธิ์แก้ไขข้อมูลหลัก (Master Data)" });
+
             switch (type.ToLower())
             {
                 case "blood":
@@ -711,6 +719,10 @@ namespace backend.Controllers
         [HttpDelete("{type}/{id}")]
         public async Task<IActionResult> DeleteGenericMasterData(string type, int id)
         {
+            var caller = backend.Common.BranchScopeHelper.GetCallerContext(HttpContext, _context);
+            if (caller.IsBranchScoped || !await backend.Common.BranchScopeHelper.HasMenuPermissionAsync(_context, caller, "master_data", requireEdit: true))
+                return StatusCode(403, new { message = "ไม่มีสิทธิ์ลบข้อมูลหลัก (Master Data)" });
+
             // Instead of hard delete, we set status = inactive and is_active_frontend = false
             switch (type.ToLower())
             {

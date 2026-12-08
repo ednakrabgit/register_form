@@ -134,9 +134,13 @@ export default function RenewBasicCrud() {
         endActiveDatetime: formData.endActiveDatetime ? new Date(formData.endActiveDatetime).toISOString() : null
       };
         
+      const token = localStorage.getItem('authToken') || localStorage.getItem('admin_token');
       const res = await fetch(url, {
         method: method,
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {})
+        },
         body: JSON.stringify(payload)
       });
       
@@ -152,7 +156,11 @@ export default function RenewBasicCrud() {
   const handleDelete = async (id) => {
     if (!confirm('คุณต้องการลบข้อมูลนี้ใช่หรือไม่?')) return;
     try {
-      const res = await fetch(`${API_BASE}/RenewBasic/${id}`, { method: 'DELETE' });
+      const token = localStorage.getItem('authToken') || localStorage.getItem('admin_token');
+      const res = await fetch(`${API_BASE}/RenewBasic/${id}`, {
+        method: 'DELETE',
+        headers: token ? { Authorization: `Bearer ${token}` } : {}
+      });
       if (!res.ok) throw new Error('Failed to delete');
       void fetchData();
     } catch (err) {
@@ -228,9 +236,13 @@ export default function RenewBasicCrud() {
         displayOrder: Number.parseInt(curriculumForm.displayOrder) || 1
       };
 
+      const token = localStorage.getItem('authToken') || localStorage.getItem('admin_token');
       const res = await fetch(url, {
         method: method,
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {})
+        },
         body: JSON.stringify(payload)
       });
 
@@ -247,8 +259,10 @@ export default function RenewBasicCrud() {
   const handleDeleteCurriculum = async (curriculumId) => {
     if (!window.confirm('คุณต้องการลบแพ็กเกจหลักสูตรนี้และวิชาย่อยทั้งหมดใช่หรือไม่?')) return;
     try {
+      const token = localStorage.getItem('authToken') || localStorage.getItem('admin_token');
       const res = await fetch(`${API_BASE}/CourseCurriculum/${curriculumId}`, {
-        method: 'DELETE'
+        method: 'DELETE',
+        headers: token ? { Authorization: `Bearer ${token}` } : {}
       });
       if (!res.ok) throw new Error('Delete curriculum failed');
       await fetchCurriculums(selectedCourseForDetails.id);
@@ -298,9 +312,13 @@ export default function RenewBasicCrud() {
         displayOrder: Number.parseInt(subDetailForm.displayOrder) || 1
       };
 
+      const token = localStorage.getItem('authToken') || localStorage.getItem('admin_token');
       const res = await fetch(url, {
         method: method,
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {})
+        },
         body: JSON.stringify(payload)
       });
 
@@ -318,8 +336,10 @@ export default function RenewBasicCrud() {
   const handleDeleteSubDetail = async (subId) => {
     if (!window.confirm('คุณต้องการลบวิชาย่อยนี้ใช่หรือไม่?')) return;
     try {
+      const token = localStorage.getItem('authToken') || localStorage.getItem('admin_token');
       const res = await fetch(`${API_BASE}/CourseCurriculum/sub-detail/${subId}`, {
-        method: 'DELETE'
+        method: 'DELETE',
+        headers: token ? { Authorization: `Bearer ${token}` } : {}
       });
       if (!res.ok) throw new Error('Delete sub-course failed');
       await fetchCurriculums(selectedCourseForDetails.id);

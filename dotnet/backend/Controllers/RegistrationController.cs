@@ -1,4 +1,7 @@
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using backend.Common;
+using backend.Data;
 using backend.Models;
 using backend.Repositories;
 using backend.Services;
@@ -25,10 +28,18 @@ namespace backend.Controllers
         /// <param name="id">ID ของผู้ลงทะเบียน</param>
         /// <returns>ข้อมูลผู้ลงทะเบียน</returns>
         [HttpGet("{id}")]
-        public async Task<IActionResult> Get(int id)
+        public async Task<IActionResult> Get(int id, [FromServices] AppDbContext context)
         {
             var register = await _repository.GetByIdAsync(id);
             if (register == null) return NotFound();
+
+            var caller = BranchScopeHelper.GetCallerContext(HttpContext, context);
+            if (caller.IsBranchScoped &&
+                !await BranchScopeHelper.IsPersonInAllowedBranchesAsync(context, register.NationalId, caller.AllowedBranchIds))
+            {
+                return StatusCode(403, new { message = "ไม่มีสิทธิ์ดูข้อมูลการลงทะเบียนนอกสาขาที่ได้รับมอบหมาย" });
+            }
+
             return Ok(register);
         }
 
@@ -121,9 +132,38 @@ namespace backend.Controllers
         /// <param name="register">ข้อมูลที่ต้องการแก้ไข</param>
         /// <returns>NoContent เมื่อสำเร็จ</returns>
         [HttpPut("{id}")]
-        public async Task<IActionResult> Update(int id, [FromBody] Register register)
+        public async Task<IActionResult> Update(int id, [FromBody] Register register, [FromServices] AppDbContext context)
         {
             if (id != register.Id) return BadRequest();
+
+            var caller = BranchScopeHelper.GetCallerContext(HttpContext, context);
+            if (!string.IsNullOrWhiteSpace(caller.Role))
+            {
+                var existing = await context.Registers.AsNoTracking().FirstOrDefaultAsync(r => r.Id == id);
+                var targetNid = (existing?.NationalId ?? register.NationalId ?? "").Replace("-", "").Trim();
+
+                if (string.Equals(caller.Role, "Applicant", StringComparison.OrdinalIgnoreCase))
+                {
+                    var callerNid = caller.NationId?.Replace("-", "").Trim();
+                    if (!string.IsNullOrEmpty(callerNid) && !string.Equals(callerNid, targetNid, StringComparison.OrdinalIgnoreCase))
+                    {
+                        return StatusCode(403, new { message = "ผู้สมัครสามารถแก้ไขได้เฉพาะข้อมูลของตนเองเท่านั้น" });
+                    }
+                }
+                else
+                {
+                    if (!await BranchScopeHelper.HasMenuPermissionAsync(context, caller, "trainees", requireEdit: true))
+                    {
+                        return StatusCode(403, new { message = "ท่านไม่มีสิทธิ์แก้ไขข้อมูลการลงทะเบียน" });
+                    }
+                    if (caller.IsBranchScoped &&
+                        !await BranchScopeHelper.IsPersonInAllowedBranchesAsync(context, targetNid, caller.AllowedBranchIds))
+                    {
+                        return StatusCode(403, new { message = "ท่านไม่มีสิทธิ์แก้ไขข้อมูลการลงทะเบียนนอกสาขาที่ได้รับมอบหมาย" });
+                    }
+                }
+            }
+
             await _repository.UpdateAsync(register);
             return NoContent();
         }

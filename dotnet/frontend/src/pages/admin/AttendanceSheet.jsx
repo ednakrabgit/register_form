@@ -5,6 +5,7 @@ import { API_BASE_URL } from '../../config/api';
 import { recordExportAudit } from '../../utils/exportTrackingApi';
 import BranchContactCard, { formatBranchAddress } from '../../components/BranchContactCard';
 import RegistrationConfirmationModal from '../../components/RegistrationConfirmationModal';
+import { useAuth } from '../../context/AuthContext';
 
 function getAuthHeaders(includeJson = false) {
   const token = localStorage.getItem('authToken') || localStorage.getItem('admin_token');
@@ -30,6 +31,8 @@ function getSessionBuddhistYear(session) {
 }
 
 export default function AttendanceSheet() {
+  const { canEditMenu } = useAuth();
+  const canEditAttendance = canEditMenu ? canEditMenu('attendance') : true;
   const [searchParams] = useSearchParams();
   const initialCheckinCode = searchParams.get('checkin') || '';
 
@@ -116,7 +119,7 @@ export default function AttendanceSheet() {
       setSessions(loadedSessions);
       setBranches(loadedBranches);
       setIsBranchScoped(Boolean(json.isBranchScoped));
-      setCanCheckIn(json.canCheckIn !== false);
+      setCanCheckIn((json.canCheckIn !== false) && canEditAttendance);
 
       if (json.isBranchScoped && loadedBranches.length === 1) {
         setSelectedBranchId(String(loadedBranches[0].branchId));

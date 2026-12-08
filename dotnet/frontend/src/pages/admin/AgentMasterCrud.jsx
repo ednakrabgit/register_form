@@ -156,9 +156,13 @@ export default function AgentMasterCrud({ type: propType }) {
         endActiveDatetime: formData.endActiveDatetime || null
       };
 
+      const token = localStorage.getItem('authToken') || localStorage.getItem('admin_token');
       const res = await fetch(url, {
         method: editItem ? 'PUT' : 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {})
+        },
         body: JSON.stringify(payload)
       });
 
@@ -175,7 +179,11 @@ export default function AgentMasterCrud({ type: propType }) {
     if (!confirm('คุณต้องการลบข้อมูลนี้ใช่หรือไม่?')) return;
     try {
       const endpoint = type === 'agent-regions' ? 'regions' : 'branches';
-      const res = await fetch(`${API_BASE}/AgentMaster/${endpoint}/${id}`, { method: 'DELETE' });
+      const token = localStorage.getItem('authToken') || localStorage.getItem('admin_token');
+      const res = await fetch(`${API_BASE}/AgentMaster/${endpoint}/${id}`, {
+        method: 'DELETE',
+        headers: token ? { Authorization: `Bearer ${token}` } : {}
+      });
       if (!res.ok) {
         const text = await res.text();
         throw new Error(text || 'Failed to delete');

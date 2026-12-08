@@ -1,4 +1,6 @@
 using Microsoft.AspNetCore.Mvc;
+using backend.Common;
+using backend.Data;
 using System.IO;
 
 namespace backend.Controllers
@@ -9,9 +11,21 @@ namespace backend.Controllers
     {
         private readonly string _logDirectory = Path.Combine(Directory.GetCurrentDirectory(), "logs");
 
-        [HttpGet("files")]
-        public IActionResult GetLogFiles()
+        private async Task<bool> CanAccessSystemLogsAsync(AppDbContext context)
         {
+            var caller = BranchScopeHelper.GetCallerContext(HttpContext, context);
+            if (caller.IsBranchScoped) return false;
+            return await BranchScopeHelper.HasMenuPermissionAsync(context, caller, "system_logs", requireEdit: false);
+        }
+
+        [HttpGet("files")]
+        public async Task<IActionResult> GetLogFiles([FromServices] AppDbContext context)
+        {
+            if (!await CanAccessSystemLogsAsync(context))
+            {
+                return StatusCode(403, new { message = "ไม่มีสิทธิ์เข้าถึงบันทึกระบบ (System Logs)" });
+            }
+
             if (!Directory.Exists(_logDirectory))
             {
                 return Ok(new List<string>());
@@ -26,8 +40,13 @@ namespace backend.Controllers
         }
 
         [HttpGet("files/{filename}")]
-        public IActionResult GetLogContent(string filename)
+        public async Task<IActionResult> GetLogContent(string filename, [FromServices] AppDbContext context)
         {
+            if (!await CanAccessSystemLogsAsync(context))
+            {
+                return StatusCode(403, new { message = "ไม่มีสิทธิ์เข้าถึงบันทึกระบบ (System Logs)" });
+            }
+
             // Simple security check to prevent directory traversal
             if (filename.Contains("..") || filename.Contains("/") || filename.Contains("\\"))
             {

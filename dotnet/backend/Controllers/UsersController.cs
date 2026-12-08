@@ -58,8 +58,8 @@ namespace backend.Controllers
         [HttpGet]
         public async Task<IActionResult> GetUsers([FromQuery] string? search, [FromQuery] string? role, [FromQuery] bool? isActive)
         {
-            var callerRole = backend.Common.RoleHierarchy.GetCallerRole(HttpContext);
-            if (backend.Common.RoleHierarchy.IsViewerOnlyRole(callerRole))
+            var caller = backend.Common.BranchScopeHelper.GetCallerContext(HttpContext, _context);
+            if (!await backend.Common.BranchScopeHelper.HasMenuPermissionAsync(_context, caller, "users", requireEdit: false))
             {
                 return StatusCode(403, new { message = "ไม่มีสิทธิ์เข้าถึงข้อมูลจัดการผู้ใช้งาน" });
             }
@@ -95,6 +95,19 @@ namespace backend.Controllers
             var rawUsers = await query
                 .OrderByDescending(u => u.CreatedAt)
                 .ToListAsync();
+
+            if (caller.IsBranchScoped)
+            {
+                var scopedUsers = new List<User>();
+                foreach (var u in rawUsers)
+                {
+                    if (await backend.Common.BranchScopeHelper.IsUserInAllowedBranchesAsync(_context, u, caller.AllowedBranchIds, caller.UserId))
+                    {
+                        scopedUsers.Add(u);
+                    }
+                }
+                rawUsers = scopedUsers;
+            }
 
             var users = rawUsers.Select(u =>
             {
@@ -132,14 +145,20 @@ namespace backend.Controllers
         [HttpGet("{id}")]
         public async Task<IActionResult> GetUser(int id)
         {
-            var callerRole = backend.Common.RoleHierarchy.GetCallerRole(HttpContext);
-            if (backend.Common.RoleHierarchy.IsViewerOnlyRole(callerRole))
+            var caller = backend.Common.BranchScopeHelper.GetCallerContext(HttpContext, _context);
+            if (!await backend.Common.BranchScopeHelper.HasMenuPermissionAsync(_context, caller, "users", requireEdit: false))
             {
                 return StatusCode(403, new { message = "ไม่มีสิทธิ์เข้าถึงข้อมูลจัดการผู้ใช้งาน" });
             }
 
             var user = await _context.Users.FindAsync(id);
             if (user == null) return NotFound(new { message = "ไม่พบผู้ใช้งาน" });
+
+            if (caller.IsBranchScoped &&
+                !await backend.Common.BranchScopeHelper.IsUserInAllowedBranchesAsync(_context, user, caller.AllowedBranchIds, caller.UserId))
+            {
+                return StatusCode(403, new { message = "ไม่มีสิทธิ์เข้าถึงข้อมูลผู้ใช้งานนอกสาขาที่ได้รับมอบหมาย" });
+            }
 
             var branchIds = backend.Common.BranchScopeHelper.ParseBranchIds(user.AllowedBranchIds);
             var allowedBranches = await backend.Common.BranchScopeHelper.GetBranchDetailsAsync(_context, branchIds);
@@ -169,7 +188,13 @@ namespace backend.Controllers
         [HttpPost]
         public async Task<IActionResult> CreateUser([FromBody] CreateUserDto dto)
         {
-            var callerRole = backend.Common.RoleHierarchy.GetCallerRole(HttpContext);
+            var caller = backend.Common.BranchScopeHelper.GetCallerContext(HttpContext, _context);
+            var callerRole = caller.Role;
+
+            if (!await backend.Common.BranchScopeHelper.HasMenuPermissionAsync(_context, caller, "users", requireEdit: true))
+            {
+                return StatusCode(403, new { message = "ไม่มีสิทธิ์สร้างผู้ใช้งาน" });
+            }
 
             if (!backend.Common.RoleHierarchy.CanManageRole(callerRole, dto.Role))
             {
@@ -260,6 +285,23 @@ namespace backend.Controllers
                 : $"{dto.TitleTh}{dto.FirstName} {dto.LastName}".Trim();
 
             string? serializedBranches = backend.Common.BranchScopeHelper.SerializeBranchIds(dto.AllowedBranchIds);
+            if (caller.IsBranchScoped)
+            {
+                if (dto.AllowedBranchIds != null && dto.AllowedBranchIds.Any(b => b > 0 && !caller.AllowedBranchIds.Contains(b)))
+                {
+                    return StatusCode(403, new { message = "ไม่สามารถกำหนดสิทธิ์สาขานอกเหนือสาขาที่ท่านได้รับมอบหมายได้" });
+                }
+                if (!string.IsNullOrWhiteSpace(cleanNationId) &&
+                    await _context.PersonAffiliations.AsNoTracking().AnyAsync(a => a.NationId == cleanNationId) &&
+                    !await backend.Common.BranchScopeHelper.IsPersonInAllowedBranchesAsync(_context, cleanNationId, caller.AllowedBranchIds))
+                {
+                    return StatusCode(403, new { message = "ไม่สามารถสร้างบัญชีให้บุคคลที่สังกัดนอกสาขาที่ท่านได้รับมอบหมายได้" });
+                }
+                if (string.IsNullOrEmpty(serializedBranches) && !string.Equals(dto.Role, "Applicant", StringComparison.OrdinalIgnoreCase))
+                {
+                    serializedBranches = backend.Common.BranchScopeHelper.SerializeBranchIds(caller.AllowedBranchIds);
+                }
+            }
             if (backend.Common.RoleHierarchy.IsBranchScopedRole(dto.Role) && string.IsNullOrEmpty(serializedBranches))
             {
                 return BadRequest(new { message = "กรุณากำหนดสาขาที่อนุญาตอย่างน้อย 1 สาขาสำหรับบทบาท branch.manager" });
@@ -331,7 +373,13 @@ namespace backend.Controllers
         [HttpPut("{id}")]
         public async Task<IActionResult> UpdateUser(int id, [FromBody] UpdateUserDto dto)
         {
-            var callerRole = backend.Common.RoleHierarchy.GetCallerRole(HttpContext);
+            var caller = backend.Common.BranchScopeHelper.GetCallerContext(HttpContext, _context);
+            var callerRole = caller.Role;
+
+            if (!await backend.Common.BranchScopeHelper.HasMenuPermissionAsync(_context, caller, "users", requireEdit: true))
+            {
+                return StatusCode(403, new { message = "ไม่มีสิทธิ์แก้ไขข้อมูลผู้ใช้งาน" });
+            }
 
             var user = await _context.Users.FindAsync(id);
             if (user == null) return NotFound(new { message = "ไม่พบผู้ใช้งาน" });
@@ -344,6 +392,12 @@ namespace backend.Controllers
             if (!backend.Common.RoleHierarchy.CanManageRole(callerRole, dto.Role))
             {
                 return StatusCode(403, new { message = $"บัญชีระดับ '{callerRole}' ไม่สามารถปรับระดับสิทธิ์ผู้ใช้งานเป็น '{dto.Role}' ได้" });
+            }
+
+            if (caller.IsBranchScoped &&
+                !await backend.Common.BranchScopeHelper.IsUserInAllowedBranchesAsync(_context, user, caller.AllowedBranchIds, caller.UserId))
+            {
+                return StatusCode(403, new { message = "ไม่มีสิทธิ์แก้ไขข้อมูลผู้ใช้งานนอกสาขาที่ได้รับมอบหมาย" });
             }
 
             var cleanEmail = dto.Email?.Trim().ToLower();
@@ -378,6 +432,17 @@ namespace backend.Controllers
                 : $"{dto.TitleTh}{dto.FirstName} {dto.LastName}".Trim();
 
             string? serializedBranches = backend.Common.BranchScopeHelper.SerializeBranchIds(dto.AllowedBranchIds);
+            if (caller.IsBranchScoped)
+            {
+                if (dto.AllowedBranchIds != null && dto.AllowedBranchIds.Any(b => b > 0 && !caller.AllowedBranchIds.Contains(b)))
+                {
+                    return StatusCode(403, new { message = "ไม่สามารถกำหนดสิทธิ์สาขานอกเหนือสาขาที่ท่านได้รับมอบหมายได้" });
+                }
+                if (string.IsNullOrEmpty(serializedBranches) && !string.Equals(dto.Role, "Applicant", StringComparison.OrdinalIgnoreCase))
+                {
+                    serializedBranches = backend.Common.BranchScopeHelper.SerializeBranchIds(caller.AllowedBranchIds);
+                }
+            }
             if (backend.Common.RoleHierarchy.IsBranchScopedRole(dto.Role) && string.IsNullOrEmpty(serializedBranches))
             {
                 return BadRequest(new { message = "กรุณากำหนดสาขาที่อนุญาตอย่างน้อย 1 สาขาสำหรับบทบาท branch.manager" });
@@ -428,7 +493,13 @@ namespace backend.Controllers
         [HttpPut("{id}/password")]
         public async Task<IActionResult> ChangePassword(int id, [FromBody] ChangePasswordDto dto)
         {
-            var callerRole = backend.Common.RoleHierarchy.GetCallerRole(HttpContext);
+            var caller = backend.Common.BranchScopeHelper.GetCallerContext(HttpContext, _context);
+            var callerRole = caller.Role;
+
+            if (!await backend.Common.BranchScopeHelper.HasMenuPermissionAsync(_context, caller, "users", requireEdit: true))
+            {
+                return StatusCode(403, new { message = "ไม่มีสิทธิ์เปลี่ยนรหัสผ่านผู้ใช้งาน" });
+            }
 
             var user = await _context.Users.FindAsync(id);
             if (user == null) return NotFound(new { message = "ไม่พบผู้ใช้งาน" });
@@ -436,6 +507,12 @@ namespace backend.Controllers
             if (!backend.Common.RoleHierarchy.CanManageRole(callerRole, user.Role))
             {
                 return StatusCode(403, new { message = $"การเปลี่ยนรหัสผ่านต้องทำโดย Role ที่มีระดับสิทธิ์สูงกว่าเท่านั้น บัญชีระดับ '{callerRole}' ไม่สามารถเปลี่ยนรหัสผ่านของผู้ใช้งานระดับ '{user.Role}' ได้" });
+            }
+
+            if (caller.IsBranchScoped &&
+                !await backend.Common.BranchScopeHelper.IsUserInAllowedBranchesAsync(_context, user, caller.AllowedBranchIds, caller.UserId))
+            {
+                return StatusCode(403, new { message = "ไม่มีสิทธิ์เปลี่ยนรหัสผ่านผู้ใช้งานนอกสาขาที่ได้รับมอบหมาย" });
             }
 
             if (string.IsNullOrWhiteSpace(dto.NewPassword) || dto.NewPassword.Length < 4)
@@ -456,7 +533,13 @@ namespace backend.Controllers
         [HttpPatch("{id}/toggle-status")]
         public async Task<IActionResult> ToggleStatus(int id)
         {
-            var callerRole = backend.Common.RoleHierarchy.GetCallerRole(HttpContext);
+            var caller = backend.Common.BranchScopeHelper.GetCallerContext(HttpContext, _context);
+            var callerRole = caller.Role;
+
+            if (!await backend.Common.BranchScopeHelper.HasMenuPermissionAsync(_context, caller, "users", requireEdit: true))
+            {
+                return StatusCode(403, new { message = "ไม่มีสิทธิ์เปลี่ยนสถานะผู้ใช้งาน" });
+            }
 
             var user = await _context.Users.FindAsync(id);
             if (user == null) return NotFound(new { message = "ไม่พบผู้ใช้งาน" });
@@ -464,6 +547,12 @@ namespace backend.Controllers
             if (!backend.Common.RoleHierarchy.CanManageRole(callerRole, user.Role))
             {
                 return StatusCode(403, new { message = $"การระงับหรือเปิดใช้งานบัญชีต้องทำโดย Role ที่มีระดับสิทธิ์สูงกว่าเท่านั้น บัญชีระดับ '{callerRole}' ไม่สามารถจัดการบัญชีระดับ '{user.Role}' ได้" });
+            }
+
+            if (caller.IsBranchScoped &&
+                !await backend.Common.BranchScopeHelper.IsUserInAllowedBranchesAsync(_context, user, caller.AllowedBranchIds, caller.UserId))
+            {
+                return StatusCode(403, new { message = "ไม่มีสิทธิ์เปลี่ยนสถานะผู้ใช้งานนอกสาขาที่ได้รับมอบหมาย" });
             }
 
             user.IsActive = !user.IsActive;
@@ -479,7 +568,13 @@ namespace backend.Controllers
         [HttpDelete("{id}")]
         public async Task<IActionResult> DeleteUser(int id)
         {
-            var callerRole = backend.Common.RoleHierarchy.GetCallerRole(HttpContext);
+            var caller = backend.Common.BranchScopeHelper.GetCallerContext(HttpContext, _context);
+            var callerRole = caller.Role;
+
+            if (!await backend.Common.BranchScopeHelper.HasMenuPermissionAsync(_context, caller, "users", requireEdit: true))
+            {
+                return StatusCode(403, new { message = "ไม่มีสิทธิ์ลบผู้ใช้งาน" });
+            }
 
             var user = await _context.Users.FindAsync(id);
             if (user == null) return NotFound(new { message = "ไม่พบผู้ใช้งาน" });
@@ -487,6 +582,12 @@ namespace backend.Controllers
             if (!backend.Common.RoleHierarchy.CanManageRole(callerRole, user.Role))
             {
                 return StatusCode(403, new { message = $"การลบผู้ใช้งานต้องทำโดย Role ที่มีระดับสิทธิ์สูงกว่าเท่านั้น บัญชีระดับ '{callerRole}' ไม่สามารถลบผู้ใช้งานระดับ '{user.Role}' ได้" });
+            }
+
+            if (caller.IsBranchScoped &&
+                !await backend.Common.BranchScopeHelper.IsUserInAllowedBranchesAsync(_context, user, caller.AllowedBranchIds, caller.UserId))
+            {
+                return StatusCode(403, new { message = "ไม่มีสิทธิ์ลบผู้ใช้งานนอกสาขาที่ได้รับมอบหมาย" });
             }
 
             if (user.Role == "Superadmin" || user.Username.ToLower() == "superadmin" || user.Username.ToLower() == "admin")

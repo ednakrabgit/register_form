@@ -1304,10 +1304,11 @@ namespace backend.Controllers
         public async Task<IActionResult> UpdateTraineeFull(string nationId, [FromBody] Person updatedPerson, [FromServices] AppDbContext context)
         {
             var caller = backend.Common.BranchScopeHelper.GetCallerContext(HttpContext, context);
+            bool isApplicantCaller = string.Equals(caller.Role, "Applicant", StringComparison.OrdinalIgnoreCase);
 
-            if (backend.Common.RoleHierarchy.IsViewerOnlyRole(caller.Role))
+            if (!isApplicantCaller && !await backend.Common.BranchScopeHelper.HasMenuPermissionAsync(context, caller, "trainees", requireEdit: true))
             {
-                return StatusCode(403, new { message = "ผู้ใช้งานในบทบาท Viewer / branch.manager ไม่มีสิทธิ์แก้ไขข้อมูล" });
+                return StatusCode(403, new { message = "ท่านไม่มีสิทธิ์แก้ไขข้อมูลผู้สมัคร/ผู้อบรม" });
             }
 
             if (caller.IsBranchScoped)
@@ -1316,6 +1317,12 @@ namespace backend.Controllers
                 if (!inBranch)
                 {
                     return StatusCode(403, new { message = "ท่านไม่มีสิทธิ์แก้ไขข้อมูลผู้สมัครนอกสาขาที่ได้รับมอบหมาย" });
+                }
+
+                if (updatedPerson.Affiliations != null &&
+                    updatedPerson.Affiliations.Any(a => a.BranchId.HasValue && !caller.AllowedBranchIds.Contains(a.BranchId.Value)))
+                {
+                    return StatusCode(403, new { message = "ไม่สามารถย้ายผู้สมัครไปสาขานอกเหนือสิทธิ์ที่ได้รับมอบหมายได้" });
                 }
             }
 
@@ -1375,7 +1382,9 @@ namespace backend.Controllers
             context.Entry(p).CurrentValues.SetValues(updatedPerson);
 
             var roleLower = (caller.Role ?? "").ToLower();
-            bool canManageRemark = roleLower == "superadmin" || roleLower.StartsWith("admin");
+            bool canManageRemark = roleLower == "superadmin"
+                || roleLower.StartsWith("admin")
+                || await backend.Common.BranchScopeHelper.HasMenuPermissionAsync(context, caller, "trainees", requireEdit: true);
             if (!canManageRemark)
             {
                 p.Remark = oldSnapshotDict.TryGetValue("Remark", out var oldR) ? oldR?.ToString() : p.Remark;
@@ -1411,12 +1420,19 @@ namespace backend.Controllers
                 }
             }
             
-            // Affiliations
+            // Affiliations (preserve allowed BranchId when a branch-scoped user leaves BranchId null)
+            var preservedBranchId = caller.IsBranchScoped
+                ? p.Affiliations.FirstOrDefault(a => a.BranchId.HasValue && caller.AllowedBranchIds.Contains(a.BranchId.Value))?.BranchId
+                : null;
             context.PersonAffiliations.RemoveRange(p.Affiliations);
             if (updatedPerson.Affiliations != null) {
                 foreach(var a in updatedPerson.Affiliations) {
                     a.Id = 0;
                     a.NationId = nationId;
+                    if (caller.IsBranchScoped && !a.BranchId.HasValue && preservedBranchId.HasValue)
+                    {
+                        a.BranchId = preservedBranchId;
+                    }
                     p.Affiliations.Add(a);
                 }
             }
@@ -1572,10 +1588,12 @@ namespace backend.Controllers
         {
             var caller = backend.Common.BranchScopeHelper.GetCallerContext(HttpContext, context);
             var roleLower = (caller.Role ?? "").ToLower();
-            bool canManageRemark = roleLower == "superadmin" || roleLower.StartsWith("admin");
+            bool canManageRemark = roleLower == "superadmin"
+                || roleLower.StartsWith("admin")
+                || await backend.Common.BranchScopeHelper.HasMenuPermissionAsync(context, caller, "trainees", requireEdit: true);
             if (!canManageRemark)
             {
-                return StatusCode(403, new { message = "เฉพาะ Super Admin และ เจ้าหน้าที่ฝ่ายฝึกอบรม (Admin) เท่านั้นที่สามารถแก้ไขหมายเหตุได้" });
+                return StatusCode(403, new { message = "ท่านไม่มีสิทธิ์แก้ไขหมายเหตุ" });
             }
             if (caller.IsBranchScoped)
             {
@@ -1647,9 +1665,21 @@ namespace backend.Controllers
         public async Task<IActionResult> DeleteTrainee(int id, [FromServices] AppDbContext context)
         {
             var caller = backend.Common.BranchScopeHelper.GetCallerContext(HttpContext, context);
-            if (backend.Common.RoleHierarchy.IsViewerOnlyRole(caller.Role))
+            if (!await backend.Common.BranchScopeHelper.HasMenuPermissionAsync(context, caller, "trainees", requireEdit: true))
             {
-                return StatusCode(403, new { message = "ผู้ใช้งานในบทบาท Viewer / branch.manager ไม่มีสิทธิ์ลบข้อมูล" });
+                return StatusCode(403, new { message = "ท่านไม่มีสิทธิ์ลบข้อมูลผู้สมัคร/ผู้อบรม" });
+            }
+
+            if (caller.IsBranchScoped)
+            {
+                var reg = await context.Registers.AsNoTracking().FirstOrDefaultAsync(r => r.Id == id);
+                var preg = reg == null ? await context.PersonRegistrations.AsNoTracking().FirstOrDefaultAsync(r => r.Id == id) : null;
+                var targetNid = reg?.NationalId ?? preg?.NationId;
+                if (string.IsNullOrWhiteSpace(targetNid) ||
+                    !await backend.Common.BranchScopeHelper.IsPersonInAllowedBranchesAsync(context, targetNid, caller.AllowedBranchIds))
+                {
+                    return StatusCode(403, new { message = "ท่านไม่มีสิทธิ์ลบข้อมูลผู้สมัครนอกสาขาที่ได้รับมอบหมาย" });
+                }
             }
 
             await _repository.DeleteAsync(id);

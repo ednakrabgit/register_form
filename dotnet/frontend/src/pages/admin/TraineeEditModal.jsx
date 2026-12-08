@@ -91,8 +91,12 @@ export default function TraineeEditModal({ nationId, isReadOnly = false, onClose
     }
   })();
   const effectiveRole = (user?.role || storedUser?.role || '').toLowerCase();
-  const effectiveReadOnly = isReadOnly || effectiveRole === 'viewer' || effectiveRole === 'branch.manager' || !canEditMenu('trainees');
-  const canManageRemark = effectiveRole === 'superadmin' || effectiveRole.startsWith('admin');
+  const effectiveReadOnly = isReadOnly || !canEditMenu('trainees');
+  const canManageRemark = effectiveRole === 'superadmin' || effectiveRole.startsWith('admin') || canEditMenu('trainees');
+  const callerAllowedBranchIds = Array.isArray(user?.allowedBranchIds)
+    ? user.allowedBranchIds
+    : (Array.isArray(storedUser?.allowedBranchIds) ? storedUser.allowedBranchIds : []);
+  const isBranchScopedUser = effectiveRole === 'branch.manager' || (callerAllowedBranchIds.length > 0 && effectiveRole !== 'superadmin' && effectiveRole !== 'applicant');
   const [activeTab, setActiveTab] = useState('personal'); // 'personal' | 'address' | 'license' | 'course' | 'other' | 'documents'
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -227,6 +231,11 @@ export default function TraineeEditModal({ nationId, isReadOnly = false, onClose
           }
         }
 
+        const rawAgentBranches = Array.isArray(agentBranches) ? agentBranches : [];
+        const scopedAgentBranches = isBranchScopedUser
+          ? rawAgentBranches.filter(b => callerAllowedBranchIds.includes(b.id ?? b.branchId))
+          : rawAgentBranches;
+
         setMasterData({ 
           titles: Array.isArray(titles) ? titles : [],
           religions: Array.isArray(religions) ? religions : [],
@@ -234,7 +243,7 @@ export default function TraineeEditModal({ nationId, isReadOnly = false, onClose
           bloods: Array.isArray(bloods) ? bloods : [],
           provinces: Array.isArray(provinces) ? provinces : [],
           courses: Array.isArray(courses) ? courses : [],
-          agentBranches: Array.isArray(agentBranches) ? agentBranches : [],
+          agentBranches: scopedAgentBranches,
           territories: Array.isArray(territories) ? territories : [],
           expertises: Array.isArray(expertises) ? expertises : [],
           companies: Array.isArray(companies) ? companies : [],

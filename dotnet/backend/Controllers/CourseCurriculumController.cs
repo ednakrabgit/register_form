@@ -58,9 +58,18 @@ namespace backend.Controllers
             return Ok(item);
         }
 
+        private async Task<bool> CanEditMasterDataAsync()
+        {
+            var caller = backend.Common.BranchScopeHelper.GetCallerContext(HttpContext, _context);
+            if (caller.IsBranchScoped) return false;
+            return await backend.Common.BranchScopeHelper.HasMenuPermissionAsync(_context, caller, "master_data", requireEdit: true);
+        }
+
         [HttpPost]
         public async Task<IActionResult> Create([FromBody] MstCourseCurriculum model)
         {
+            if (!await CanEditMasterDataAsync())
+                return StatusCode(403, new { message = "ไม่มีสิทธิ์เพิ่มโครงสร้างหลักสูตร คปภ. (Master Data)" });
             if (string.IsNullOrWhiteSpace(model.CourseType) || model.CourseId <= 0)
             {
                 return BadRequest(new { message = "CourseType and CourseId are required" });
@@ -75,6 +84,8 @@ namespace backend.Controllers
         [HttpPut("{id}")]
         public async Task<IActionResult> Update(int id, [FromBody] MstCourseCurriculum model)
         {
+            if (!await CanEditMasterDataAsync())
+                return StatusCode(403, new { message = "ไม่มีสิทธิ์แก้ไขโครงสร้างหลักสูตร คปภ. (Master Data)" });
             if (id != model.Id) return BadRequest();
 
             var existing = await _context.CourseCurriculums
@@ -133,6 +144,8 @@ namespace backend.Controllers
         [HttpDelete("{id}")]
         public async Task<IActionResult> Delete(int id)
         {
+            if (!await CanEditMasterDataAsync())
+                return StatusCode(403, new { message = "ไม่มีสิทธิ์ลบโครงสร้างหลักสูตร คปภ. (Master Data)" });
             var existing = await _context.CourseCurriculums
                 .Include(c => c.SubDetails)
                 .FirstOrDefaultAsync(c => c.Id == id);
@@ -151,6 +164,8 @@ namespace backend.Controllers
         [HttpPost("{curriculumId}/sub-detail")]
         public async Task<IActionResult> AddSubDetail(int curriculumId, [FromBody] MstCourseSubDetail subDetail)
         {
+            if (!await CanEditMasterDataAsync())
+                return StatusCode(403, new { message = "ไม่มีสิทธิ์เพิ่มรายวิชาย่อย (Master Data)" });
             var curriculum = await _context.CourseCurriculums.FindAsync(curriculumId);
             if (curriculum == null) return NotFound(new { message = "Curriculum not found" });
 
@@ -164,6 +179,8 @@ namespace backend.Controllers
         [HttpPut("sub-detail/{id}")]
         public async Task<IActionResult> UpdateSubDetail(int id, [FromBody] MstCourseSubDetail subDetail)
         {
+            if (!await CanEditMasterDataAsync())
+                return StatusCode(403, new { message = "ไม่มีสิทธิ์แก้ไขรายวิชาย่อย (Master Data)" });
             if (id != subDetail.Id) return BadRequest();
 
             var existing = await _context.CourseSubDetails.FindAsync(id);
@@ -182,6 +199,8 @@ namespace backend.Controllers
         [HttpDelete("sub-detail/{id}")]
         public async Task<IActionResult> DeleteSubDetail(int id)
         {
+            if (!await CanEditMasterDataAsync())
+                return StatusCode(403, new { message = "ไม่มีสิทธิ์ลบรายวิชาย่อย (Master Data)" });
             var existing = await _context.CourseSubDetails.FindAsync(id);
             if (existing == null) return NotFound();
 

@@ -66,9 +66,18 @@ namespace backend.Controllers
             }));
         }
 
+        private async Task<bool> CanEditMasterDataAsync()
+        {
+            var caller = backend.Common.BranchScopeHelper.GetCallerContext(HttpContext, _context);
+            if (caller.IsBranchScoped) return false;
+            return await backend.Common.BranchScopeHelper.HasMenuPermissionAsync(_context, caller, "master_data", requireEdit: true);
+        }
+
         [HttpPost("dates")]
         public async Task<IActionResult> CreateRenewDate([FromBody] MstRenewDate dto)
         {
+            if (!await CanEditMasterDataAsync())
+                return StatusCode(403, new { message = "ไม่มีสิทธิ์เพิ่มรอบวันอบรม (Master Data)" });
             if (dto.MaxSeats < 0) dto.MaxSeats = 0;
             _context.RenewDates.Add(dto);
             await _context.SaveChangesAsync();
@@ -78,6 +87,8 @@ namespace backend.Controllers
         [HttpPut("dates/{id}")]
         public async Task<IActionResult> UpdateRenewDate(int id, [FromBody] MstRenewDate dto)
         {
+            if (!await CanEditMasterDataAsync())
+                return StatusCode(403, new { message = "ไม่มีสิทธิ์แก้ไขรอบวันอบรม (Master Data)" });
             var existing = await _context.RenewDates.FindAsync(id);
             if (existing == null) return NotFound();
             
@@ -99,6 +110,8 @@ namespace backend.Controllers
         [HttpDelete("dates/{id}")]
         public async Task<IActionResult> DeleteRenewDate(int id)
         {
+            if (!await CanEditMasterDataAsync())
+                return StatusCode(403, new { message = "ไม่มีสิทธิ์ลบรอบวันอบรม (Master Data)" });
             var existing = await _context.RenewDates.FindAsync(id);
             if (existing != null) {
                 existing.Status = "inactive";
@@ -190,6 +203,8 @@ namespace backend.Controllers
         [HttpPost("mappings")]
         public async Task<IActionResult> CreateRenewMapping([FromBody] MstRenewOther dto)
         {
+            if (!await CanEditMasterDataAsync())
+                return StatusCode(403, new { message = "ไม่มีสิทธิ์เพิ่มรอบวิชาต่ออายุ (Master Data)" });
             if (dto.MaxSeats < 0) dto.MaxSeats = 0;
             _context.RenewOthers.Add(dto);
             await _context.SaveChangesAsync();
@@ -199,6 +214,8 @@ namespace backend.Controllers
         [HttpPut("mappings/{id}")]
         public async Task<IActionResult> UpdateRenewMapping(int id, [FromBody] MstRenewOther dto)
         {
+            if (!await CanEditMasterDataAsync())
+                return StatusCode(403, new { message = "ไม่มีสิทธิ์แก้ไขรอบวิชาต่ออายุ (Master Data)" });
             var existing = await _context.RenewOthers.FindAsync(id);
             if (existing == null) return NotFound();
             
@@ -221,6 +238,8 @@ namespace backend.Controllers
         [HttpDelete("mappings/{id}")]
         public async Task<IActionResult> DeleteRenewMapping(int id)
         {
+            if (!await CanEditMasterDataAsync())
+                return StatusCode(403, new { message = "ไม่มีสิทธิ์ลบรอบวิชาต่ออายุ (Master Data)" });
             var existing = await _context.RenewOthers.FindAsync(id);
             if (existing != null) {
                 existing.Status = "inactive";

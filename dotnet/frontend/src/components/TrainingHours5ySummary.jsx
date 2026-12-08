@@ -53,7 +53,10 @@ export default function TrainingHours5ySummary({
     if (!nid) return;
     setLoading(true);
     try {
-      const res = await fetch(`${API_BASE_URL}/person/${encodeURIComponent(nid)}/training-hours`);
+      const token = localStorage.getItem('authToken') || localStorage.getItem('admin_token');
+      const res = await fetch(`${API_BASE_URL}/person/${encodeURIComponent(nid)}/training-hours`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
       if (res.ok) {
         const data = await res.json();
         setSummary(data);

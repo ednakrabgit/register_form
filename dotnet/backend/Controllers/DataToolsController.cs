@@ -33,11 +33,12 @@ namespace backend.Controllers
             _context = context;
         }
 
-        private bool IsAuthorizedAdmin(out string? callerRole, out string callerUsername)
+        private async Task<(bool Ok, CallerContextInfo Caller, string CallerUsername)> AuthorizeDataToolsAsync(bool requireEdit)
         {
-            callerRole = RoleHierarchy.GetCallerRole(HttpContext);
-            callerUsername = GetCallerUsername(HttpContext) ?? "admin";
-            return !string.IsNullOrWhiteSpace(callerRole) && RoleHierarchy.GetRoleLevel(callerRole) >= 50;
+            var caller = BranchScopeHelper.GetCallerContext(HttpContext, _context);
+            var callerUsername = caller.Username ?? GetCallerUsername(HttpContext) ?? "admin";
+            bool ok = await BranchScopeHelper.HasMenuPermissionAsync(_context, caller, "data_tools", requireEdit);
+            return (ok, caller, callerUsername);
         }
 
         private static string? GetCallerUsername(HttpContext httpContext)
@@ -115,8 +116,9 @@ namespace backend.Controllers
             [FromQuery] int page = 1,
             [FromQuery] int pageSize = 50)
         {
-            if (!IsAuthorizedAdmin(out _, out _))
-                return StatusCode(403, new { message = "เฉพาะ Admin / Superadmin เท่านั้นที่สามารถใช้งานเครื่องมือนี้ได้" });
+            var (authorized, caller, _) = await AuthorizeDataToolsAsync(requireEdit: false);
+            if (!authorized)
+                return StatusCode(403, new { message = "ไม่มีสิทธิ์เข้าถึงเครื่องมือจัดการข้อมูล (Data Tools)" });
 
             if (page < 1) page = 1;
             if (pageSize < 1 || pageSize > 200) pageSize = 50;
@@ -141,6 +143,14 @@ namespace backend.Controllers
                 .ThenBy(t => t.TrainingCourseName)
                 .ThenBy(t => t.Id)
                 .ToListAsync();
+
+            if (caller.IsBranchScoped)
+            {
+                var allowedNationIds = await BranchScopeHelper.GetAllowedNationIdsAsync(_context, caller.AllowedBranchIds);
+                relevantRows = relevantRows
+                    .Where(r => !string.IsNullOrWhiteSpace(r.NationId) && allowedNationIds.Contains(r.NationId.Trim()))
+                    .ToList();
+            }
 
             static string ClassifyRow(TrnTrainingResult r)
             {
@@ -305,11 +315,18 @@ namespace backend.Controllers
         [HttpPost("partial-passes/{id}/resolve")]
         public async Task<IActionResult> ResolvePartialPass(int id, [FromBody] ResolvePartialPassRequest req)
         {
-            if (!IsAuthorizedAdmin(out _, out var callerUsername))
-                return StatusCode(403, new { message = "เฉพาะ Admin / Superadmin เท่านั้นที่สามารถยืนยันผลการอบรมได้" });
+            var (authorized, caller, callerUsername) = await AuthorizeDataToolsAsync(requireEdit: true);
+            if (!authorized)
+                return StatusCode(403, new { message = "ไม่มีสิทธิ์ยืนยันผลการอบรมในเมนู Data Tools" });
 
             var row = await _context.TrainingResults.FirstOrDefaultAsync(t => t.Id == id);
             if (row == null) return NotFound(new { message = "ไม่พบรายการผลการอบรมที่ระบุ" });
+
+            if (caller.IsBranchScoped &&
+                !await BranchScopeHelper.IsPersonInAllowedBranchesAsync(_context, row.NationId, caller.AllowedBranchIds))
+            {
+                return StatusCode(403, new { message = "ไม่มีสิทธิ์แก้ไขผลการอบรมของผู้สมัครนอกสาขาที่ได้รับมอบหมาย" });
+            }
 
             var (ok, errorMsg, inserted5y, updatedRegisters) = await ApplyPartialPassResolutionAsync(row, req, callerUsername);
             if (!ok) return BadRequest(new { message = errorMsg });
@@ -328,8 +345,9 @@ namespace backend.Controllers
         [HttpPost("partial-passes/batch-resolve")]
         public async Task<IActionResult> BatchResolvePartialPasses([FromBody] BatchResolveRequest req)
         {
-            if (!IsAuthorizedAdmin(out _, out var callerUsername))
-                return StatusCode(403, new { message = "เฉพาะ Admin / Superadmin เท่านั้นที่สามารถยืนยันผลการอบรมแบบกลุ่มได้" });
+            var (authorized, caller, callerUsername) = await AuthorizeDataToolsAsync(requireEdit: true);
+            if (!authorized)
+                return StatusCode(403, new { message = "ไม่มีสิทธิ์ยืนยันผลการอบรมแบบกลุ่มในเมนู Data Tools" });
 
             if (req?.Items == null || req.Items.Count == 0)
                 return BadRequest(new { message = "กรุณาเลือกรายการที่ต้องการยืนยันอย่างน้อย 1 รายการ" });
@@ -338,6 +356,15 @@ namespace backend.Controllers
             var rows = await _context.TrainingResults
                 .Where(t => ids.Contains(t.Id))
                 .ToDictionaryAsync(t => t.Id);
+
+            if (caller.IsBranchScoped)
+            {
+                var allowedNationIds = await BranchScopeHelper.GetAllowedNationIdsAsync(_context, caller.AllowedBranchIds);
+                if (rows.Values.Any(r => string.IsNullOrWhiteSpace(r.NationId) || !allowedNationIds.Contains(r.NationId.Trim())))
+                {
+                    return StatusCode(403, new { message = "ไม่สามารถยืนยันผลการอบรมของผู้สมัครนอกสาขาที่ได้รับมอบหมายได้" });
+                }
+            }
 
             int successCount = 0;
             int totalInserted5y = 0;
@@ -537,8 +564,9 @@ namespace backend.Controllers
         [HttpGet("duplicates")]
         public async Task<IActionResult> ScanDuplicates([FromQuery] string type = "all")
         {
-            if (!IsAuthorizedAdmin(out _, out _))
-                return StatusCode(403, new { message = "เฉพาะ Admin / Superadmin เท่านั้นที่สามารถใช้งานเครื่องมือตรวจสอบข้อมูลซ้ำได้" });
+            var (authorized, caller, _) = await AuthorizeDataToolsAsync(requireEdit: false);
+            if (!authorized)
+                return StatusCode(403, new { message = "ไม่มีสิทธิ์เข้าถึงเครื่องมือตรวจสอบข้อมูลซ้ำ" });
 
             var persons = await _context.Persons.AsNoTracking().ToListAsync();
             var users = await _context.Users.AsNoTracking().ToListAsync();
@@ -549,6 +577,16 @@ namespace backend.Controllers
                 .AsNoTracking()
                 .Select(r => new { r.Id, r.NationalId, r.Email, r.EmailAlt })
                 .ToListAsync();
+
+            if (caller.IsBranchScoped)
+            {
+                var allowedNationIds = await BranchScopeHelper.GetAllowedNationIdsAsync(_context, caller.AllowedBranchIds);
+                persons = persons.Where(p => !string.IsNullOrWhiteSpace(p.NationId) && allowedNationIds.Contains(p.NationId.Trim())).ToList();
+                users = users.Where(u => !string.IsNullOrWhiteSpace(u.NationId) && allowedNationIds.Contains(u.NationId.Trim())).ToList();
+                licenses = licenses.Where(l => !string.IsNullOrWhiteSpace(l.NationId) && allowedNationIds.Contains(l.NationId.Trim())).ToList();
+                affiliations = affiliations.Where(a => !string.IsNullOrWhiteSpace(a.NationId) && allowedNationIds.Contains(a.NationId.Trim())).ToList();
+                registers = registers.Where(r => !string.IsNullOrWhiteSpace(r.NationalId) && allowedNationIds.Contains(r.NationalId.Trim())).ToList();
+            }
 
             // Precompute child record counts per NationId via fast grouped queries
             var regCounts = await _context.PersonRegistrations.AsNoTracking()
@@ -827,10 +865,17 @@ namespace backend.Controllers
         [HttpPut("person/{nationId}/quick-fix")]
         public async Task<IActionResult> QuickFixPerson(string nationId, [FromBody] QuickFixPersonRequest req)
         {
-            if (!IsAuthorizedAdmin(out _, out var callerUsername))
-                return StatusCode(403, new { message = "เฉพาะ Admin / Superadmin เท่านั้นที่สามารถแก้ไขข้อมูลได้" });
+            var (authorized, caller, callerUsername) = await AuthorizeDataToolsAsync(requireEdit: true);
+            if (!authorized)
+                return StatusCode(403, new { message = "ไม่มีสิทธิ์แก้ไขข้อมูลในเมนู Data Tools" });
 
             var cleanNid = nationId?.Trim() ?? "";
+            if (caller.IsBranchScoped &&
+                !await BranchScopeHelper.IsPersonInAllowedBranchesAsync(_context, cleanNid, caller.AllowedBranchIds))
+            {
+                return StatusCode(403, new { message = "ไม่มีสิทธิ์แก้ไขข้อมูลผู้สมัครนอกสาขาที่ได้รับมอบหมาย" });
+            }
+
             var person = await _context.Persons.FirstOrDefaultAsync(p => p.NationId == cleanNid);
             if (person == null) return NotFound(new { message = $"ไม่พบข้อมูลผู้สมัครเลขบัตร {cleanNid}" });
 
@@ -950,12 +995,21 @@ namespace backend.Controllers
         [HttpPost("fix-placeholder-licenses")]
         public async Task<IActionResult> FixPlaceholderLicenses()
         {
-            if (!IsAuthorizedAdmin(out _, out var callerUsername))
-                return StatusCode(403, new { message = "เฉพาะ Admin / Superadmin เท่านั้นที่สามารถล้างค่าเลขใบอนุญาตเริ่มต้นได้" });
+            var (authorized, caller, callerUsername) = await AuthorizeDataToolsAsync(requireEdit: true);
+            if (!authorized)
+                return StatusCode(403, new { message = "ไม่มีสิทธิ์ล้างค่าเลขใบอนุญาตเริ่มต้นในเมนู Data Tools" });
 
             var badLicenses = await _context.PersonLicenses
                 .Where(l => l.LicenseNo != null && PlaceholderLicenses.Contains(l.LicenseNo.Trim()))
                 .ToListAsync();
+
+            if (caller.IsBranchScoped)
+            {
+                var allowedNationIds = await BranchScopeHelper.GetAllowedNationIdsAsync(_context, caller.AllowedBranchIds);
+                badLicenses = badLicenses
+                    .Where(l => !string.IsNullOrWhiteSpace(l.NationId) && allowedNationIds.Contains(l.NationId.Trim()))
+                    .ToList();
+            }
 
             var affectedNids = badLicenses
                 .Where(l => !string.IsNullOrWhiteSpace(l.NationId))
@@ -995,8 +1049,9 @@ namespace backend.Controllers
         [HttpPost("merge-persons")]
         public async Task<IActionResult> MergePersons([FromBody] MergePersonsRequest req)
         {
-            if (!IsAuthorizedAdmin(out _, out var callerUsername))
-                return StatusCode(403, new { message = "เฉพาะ Admin / Superadmin เท่านั้นที่สามารถรวมโปรไฟล์ซ้ำซ้อนได้" });
+            var (authorized, caller, callerUsername) = await AuthorizeDataToolsAsync(requireEdit: true);
+            if (!authorized)
+                return StatusCode(403, new { message = "ไม่มีสิทธิ์รวมโปรไฟล์ซ้ำซ้อนในเมนู Data Tools" });
 
             var primaryId = req.PrimaryNationId?.Trim() ?? "";
             var dupId = req.DuplicateNationId?.Trim() ?? "";
@@ -1006,6 +1061,16 @@ namespace backend.Controllers
 
             if (primaryId == dupId)
                 return BadRequest(new { message = "ไม่สามารถรวมโปรไฟล์เลขบัตรเดียวกันได้" });
+
+            if (caller.IsBranchScoped)
+            {
+                var primaryInBranch = await BranchScopeHelper.IsPersonInAllowedBranchesAsync(_context, primaryId, caller.AllowedBranchIds);
+                var dupInBranch = await BranchScopeHelper.IsPersonInAllowedBranchesAsync(_context, dupId, caller.AllowedBranchIds);
+                if (!primaryInBranch || !dupInBranch)
+                {
+                    return StatusCode(403, new { message = "ไม่สามารถรวมโปรไฟล์ของผู้สมัครนอกสาขาที่ได้รับมอบหมายได้" });
+                }
+            }
 
             var primary = await _context.Persons.FirstOrDefaultAsync(p => p.NationId == primaryId);
             var duplicate = await _context.Persons.FirstOrDefaultAsync(p => p.NationId == dupId);

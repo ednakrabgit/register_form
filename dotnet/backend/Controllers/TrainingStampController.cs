@@ -46,9 +46,9 @@ namespace backend.Controllers
         [HttpPost("preview")]
         public async Task<IActionResult> Preview([FromForm] IFormFile file)
         {
-            var callerRole = backend.Common.RoleHierarchy.GetCallerRole(HttpContext);
-            if (backend.Common.RoleHierarchy.IsViewerOnlyRole(callerRole))
-                return StatusCode(403, new { message = "ผู้ใช้งานในบทบาท Viewer / branch.manager ไม่มีสิทธิ์นำเข้าผลการอบรม" });
+            var caller = backend.Common.BranchScopeHelper.GetCallerContext(HttpContext, _context);
+            if (!await backend.Common.BranchScopeHelper.HasMenuPermissionAsync(_context, caller, "training_import", requireEdit: true))
+                return StatusCode(403, new { message = "ไม่มีสิทธิ์นำเข้าผลการอบรม" });
 
             if (file == null || file.Length == 0)
                 return BadRequest(new { message = "กรุณาแนบไฟล์ Excel (.xlsx)" });
@@ -63,6 +63,14 @@ namespace backend.Controllers
                 stream.Position = 0;
 
                 var preview = await _importService.ParseAndPreviewExcelAsync(stream, file.FileName);
+                if (caller.IsBranchScoped)
+                {
+                    var allowedNids = await backend.Common.BranchScopeHelper.GetAllowedNationIdsAsync(_context, caller.AllowedBranchIds);
+                    if (preview.Rows.Any(r => string.IsNullOrWhiteSpace(r.NationalId) || !allowedNids.Contains(r.NationalId.Replace("-", "").Trim())))
+                    {
+                        return StatusCode(403, new { message = "ไฟล์นำเข้ามีรายชื่อผู้อบรมนอกสาขาที่ท่านได้รับมอบหมาย" });
+                    }
+                }
                 return Ok(preview);
             }
             catch (Exception ex)
@@ -77,9 +85,9 @@ namespace backend.Controllers
         [HttpPost("execute")]
         public async Task<IActionResult> Execute([FromForm] IFormFile file, [FromQuery] bool syncVerifiedData = false)
         {
-            var callerRole = backend.Common.RoleHierarchy.GetCallerRole(HttpContext);
-            if (backend.Common.RoleHierarchy.IsViewerOnlyRole(callerRole))
-                return StatusCode(403, new { message = "ผู้ใช้งานในบทบาท Viewer / branch.manager ไม่มีสิทธิ์ Stamp ผลการอบรม" });
+            var caller = backend.Common.BranchScopeHelper.GetCallerContext(HttpContext, _context);
+            if (!await backend.Common.BranchScopeHelper.HasMenuPermissionAsync(_context, caller, "training_import", requireEdit: true))
+                return StatusCode(403, new { message = "ไม่มีสิทธิ์ Stamp ผลการอบรม" });
 
             if (file == null || file.Length == 0)
                 return BadRequest(new { message = "กรุณาแนบไฟล์ Excel (.xlsx)" });
@@ -88,8 +96,19 @@ namespace backend.Controllers
             {
                 using var stream = new MemoryStream();
                 await file.CopyToAsync(stream);
-                stream.Position = 0;
 
+                if (caller.IsBranchScoped)
+                {
+                    stream.Position = 0;
+                    var preview = await _importService.ParseAndPreviewExcelAsync(stream, file.FileName);
+                    var allowedNids = await backend.Common.BranchScopeHelper.GetAllowedNationIdsAsync(_context, caller.AllowedBranchIds);
+                    if (preview.Rows.Any(r => string.IsNullOrWhiteSpace(r.NationalId) || !allowedNids.Contains(r.NationalId.Replace("-", "").Trim())))
+                    {
+                        return StatusCode(403, new { message = "ไฟล์นำเข้ามีรายชื่อผู้อบรมนอกสาขาที่ท่านได้รับมอบหมาย" });
+                    }
+                }
+
+                stream.Position = 0;
                 var result = await _importService.ExecuteStampAsync(stream, file.FileName, syncVerifiedData);
                 return Ok(new
                 {
@@ -110,6 +129,8 @@ namespace backend.Controllers
         public async Task<IActionResult> GetResults([FromQuery] string? nationId, [FromQuery] string? trainingCourseCode, [FromQuery] int page = 1, [FromQuery] int pageSize = 50)
         {
             var caller = backend.Common.BranchScopeHelper.GetCallerContext(HttpContext, _context);
+            if (!await backend.Common.BranchScopeHelper.HasMenuPermissionAsync(_context, caller, "training_import", requireEdit: false))
+                return StatusCode(403, new { message = "ไม่มีสิทธิ์ดูประวัติการนำเข้าผลการอบรม" });
             var query = _context.TrainingResults.AsNoTracking().AsQueryable();
 
             if (caller.IsBranchScoped)
@@ -150,15 +171,21 @@ namespace backend.Controllers
         [HttpPost("sync-verified/{resultId}")]
         public async Task<IActionResult> SyncVerifiedToPerson(int resultId)
         {
-            var callerRole = backend.Common.RoleHierarchy.GetCallerRole(HttpContext);
-            if (backend.Common.RoleHierarchy.IsViewerOnlyRole(callerRole))
-                return StatusCode(403, new { message = "ผู้ใช้งานในบทบาท Viewer / branch.manager ไม่มีสิทธิ์แก้ไขข้อมูล" });
+            var caller = backend.Common.BranchScopeHelper.GetCallerContext(HttpContext, _context);
+            if (!await backend.Common.BranchScopeHelper.HasMenuPermissionAsync(_context, caller, "training_import", requireEdit: true))
+                return StatusCode(403, new { message = "ไม่มีสิทธิ์ซิงค์ข้อมูลผลการอบรม" });
 
             var result = await _context.TrainingResults.FindAsync(resultId);
             if (result == null) return NotFound(new { message = "ไม่พบรายการผลการอบรม" });
 
             if (string.IsNullOrEmpty(result.NationId))
                 return BadRequest(new { message = "รายการนี้ไม่มีเลขบัตรประชาชน" });
+
+            if (caller.IsBranchScoped &&
+                !await backend.Common.BranchScopeHelper.IsPersonInAllowedBranchesAsync(_context, result.NationId, caller.AllowedBranchIds))
+            {
+                return StatusCode(403, new { message = "ไม่มีสิทธิ์ซิงค์ข้อมูลผู้สมัครนอกสาขาที่ได้รับมอบหมาย" });
+            }
 
             var person = await _context.Persons
                 .Include(p => p.Licenses)
@@ -207,9 +234,10 @@ namespace backend.Controllers
         [HttpPost("sync-5y")]
         public async Task<IActionResult> SyncAllPassedStampsTo5y()
         {
-            var callerRole = backend.Common.RoleHierarchy.GetCallerRole(HttpContext);
-            if (backend.Common.RoleHierarchy.IsViewerOnlyRole(callerRole) || string.Equals(callerRole, "Applicant", StringComparison.OrdinalIgnoreCase))
-                return StatusCode(403, new { message = "ไม่มีสิทธิ์ดำเนินการซิงค์ข้อมูล" });
+            var caller = backend.Common.BranchScopeHelper.GetCallerContext(HttpContext, _context);
+            if (!await backend.Common.BranchScopeHelper.HasMenuPermissionAsync(_context, caller, "training_import", requireEdit: true) ||
+                caller.IsBranchScoped)
+                return StatusCode(403, new { message = "ไม่มีสิทธิ์ดำเนินการซิงค์ข้อมูลทั้งหมด" });
 
             var (inserted5y, updatedRegisters, affectedPersons) =
                 await TrainingImportService.SyncAllPassedStampsToPersonTraining5yAsync(_context);

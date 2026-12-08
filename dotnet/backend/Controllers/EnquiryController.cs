@@ -91,6 +91,16 @@ namespace backend.Controllers
                 return BadRequest(new { message = "กรุณากรอกเลขบัตรประชาชน 13 หลัก หรือรหัสอ้างอิงที่ถูกต้อง" });
             }
 
+            var caller = BranchScopeHelper.GetCallerContext(HttpContext, _context);
+            var callerNid = caller.NationId?.Replace("-", "").Trim();
+            if (caller.IsBranchScoped && !string.Equals(callerNid, cleanId, StringComparison.OrdinalIgnoreCase))
+            {
+                if (!await BranchScopeHelper.IsPersonInAllowedBranchesAsync(_context, cleanId, caller.AllowedBranchIds))
+                {
+                    return StatusCode(403, new { message = "ไม่มีสิทธิ์ดูข้อมูลผู้สมัครนอกสาขาที่ได้รับมอบหมาย" });
+                }
+            }
+
             // Optional check for Thai ID format
             if (!IsValidThaiId(cleanId))
             {

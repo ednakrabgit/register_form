@@ -17,9 +17,9 @@ import { useAuth } from '../../context/AuthContext';
 import TraineeEditModal from './TraineeEditModal';
 
 export default function OicBatchExportReconcile() {
-  const { token, user } = useAuth();
+  const { token, user, canEditMenu } = useAuth();
   const roleLower = (user?.role || '').toLowerCase();
-  const canReconcileUpload = roleLower === 'superadmin' || roleLower.startsWith('admin');
+  const canReconcileUpload = canEditMenu ? canEditMenu('oic_batch') : (roleLower === 'superadmin' || roleLower.startsWith('admin'));
 
   const [activeTab, setActiveTab] = useState('export'); // 'export' | 'reconcile'
   const [filtersMeta, setFiltersMeta] = useState({ years: [], courses: [], branches: [], oicColumns: [] });

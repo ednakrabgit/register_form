@@ -117,9 +117,13 @@ export default function RenewMappingCrud() {
         endActiveDatetime: endActiveDatetime || null
       };
 
+      const token = localStorage.getItem('authToken') || localStorage.getItem('admin_token');
       const res = await fetch(`${API_BASE_URL}/RenewData/mappings`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {})
+        },
         body: JSON.stringify(payload)
       });
 
@@ -156,9 +160,13 @@ export default function RenewMappingCrud() {
         endActiveDatetime: editItem.endActiveDatetime || null
       };
 
+      const token = localStorage.getItem('authToken') || localStorage.getItem('admin_token');
       const res = await fetch(`${API_BASE_URL}/RenewData/mappings/${editItem.id}`, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {})
+        },
         body: JSON.stringify(payload)
       });
       if (!res.ok) throw new Error('Update failed');
@@ -172,7 +180,11 @@ export default function RenewMappingCrud() {
   const handleDelete = async (id) => {
     if (!window.confirm('คุณต้องการลบข้อมูลนี้ใช่หรือไม่?')) return;
     try {
-      const res = await fetch(`${API_BASE_URL}/RenewData/mappings/${id}`, { method: 'DELETE' });
+      const token = localStorage.getItem('authToken') || localStorage.getItem('admin_token');
+      const res = await fetch(`${API_BASE_URL}/RenewData/mappings/${id}`, {
+        method: 'DELETE',
+        headers: token ? { Authorization: `Bearer ${token}` } : {}
+      });
       if (!res.ok) throw new Error('Delete failed');
       void fetchData();
     } catch (err) {

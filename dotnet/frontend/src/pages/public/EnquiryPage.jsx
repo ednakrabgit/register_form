@@ -30,7 +30,10 @@ export default function EnquiryPage() {
     setResult(null);
 
     try {
-      const res = await fetch(`${API_BASE_URL}/Enquiry?code=${encodeURIComponent(rawVal)}`);
+      const token = localStorage.getItem('authToken') || localStorage.getItem('admin_token');
+      const res = await fetch(`${API_BASE_URL}/Enquiry?code=${encodeURIComponent(rawVal)}`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
       const data = await res.json();
 
       if (!res.ok) {

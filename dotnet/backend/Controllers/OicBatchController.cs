@@ -362,6 +362,10 @@ namespace backend.Controllers
             {
                 return StatusCode(403, new { message = "ไม่มีสิทธิ์ดูตัวอย่างส่งออก คปภ." });
             }
+            if (caller.IsBranchScoped && branchId.HasValue && !caller.AllowedBranchIds.Contains(branchId.Value))
+            {
+                return StatusCode(403, new { message = "ไม่มีสิทธิ์ดูข้อมูลส่งออก คปภ. ของสาขานอกขอบเขตที่กำหนด" });
+            }
 
             var rows = await BuildExportRowsAsync(caller, year, trainingCourseCode, dateFrom, dateTo, statusFilter, branchId);
             return Ok(new
@@ -387,6 +391,10 @@ namespace backend.Controllers
             if (string.Equals(caller.Role, "Applicant", StringComparison.OrdinalIgnoreCase))
             {
                 return StatusCode(403, new { message = "ไม่มีสิทธิ์ส่งออกไฟล์ คปภ." });
+            }
+            if (caller.IsBranchScoped && branchId.HasValue && !caller.AllowedBranchIds.Contains(branchId.Value))
+            {
+                return StatusCode(403, new { message = "ไม่มีสิทธิ์ส่งออกไฟล์ คปภ. ของสาขานอกขอบเขตที่กำหนด" });
             }
 
             var rows = await BuildExportRowsAsync(caller, year, trainingCourseCode, dateFrom, dateTo, statusFilter, branchId);
@@ -720,8 +728,7 @@ namespace backend.Controllers
             [FromForm] int? year = null)
         {
             var caller = BranchScopeHelper.GetCallerContext(HttpContext, _context);
-            if (string.Equals(caller.Role, "Applicant", StringComparison.OrdinalIgnoreCase) ||
-                RoleHierarchy.IsViewerOnlyRole(caller.Role))
+            if (!await BranchScopeHelper.HasMenuPermissionAsync(_context, caller, "oic_batch", requireEdit: true))
             {
                 return StatusCode(403, new { message = "ผู้ใช้งานในบทบาทนี้ไม่มีสิทธิ์นำเข้าไฟล์เทียบผล คปภ." });
             }
@@ -840,10 +847,28 @@ namespace backend.Controllers
                 else result.Matched.Add(rowDto);
             }
 
-            // 2. Records in OIC file not found in local passed set
+            // 2. Records in OIC file not found in local passed set (exclude other branches' trainees when branch-scoped)
+            HashSet<string>? allAffNids = null;
+            HashSet<string>? allowedBranchNids = null;
+            if (caller.IsBranchScoped)
+            {
+                allAffNids = (await _context.PersonAffiliations.AsNoTracking()
+                    .Where(a => a.NationId != null)
+                    .Select(a => a.NationId!.Trim())
+                    .Distinct()
+                    .ToListAsync())
+                    .ToHashSet(StringComparer.Ordinal);
+                allowedBranchNids = await BranchScopeHelper.GetAllowedNationIdsAsync(_context, caller.AllowedBranchIds);
+            }
+
             foreach (var kv in oicByNation)
             {
                 if (localByNation.ContainsKey(kv.Key)) continue;
+                if (caller.IsBranchScoped && allAffNids != null && allowedBranchNids != null &&
+                    allAffNids.Contains(kv.Key) && !allowedBranchNids.Contains(kv.Key))
+                {
+                    continue;
+                }
                 var oFirst = kv.Value[0];
                 result.MissingInLocal.Add(new ReconcileRowDto
                 {

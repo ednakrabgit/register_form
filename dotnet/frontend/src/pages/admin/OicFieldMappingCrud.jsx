@@ -35,10 +35,18 @@ export default function OicFieldMappingCrud() {
     void fetchData();
   }, []);
 
+  const getAuthHeaders = (includeJson = false) => {
+    const token = localStorage.getItem('authToken') || localStorage.getItem('admin_token');
+    const headers = {};
+    if (token) headers['Authorization'] = `Bearer ${token}`;
+    if (includeJson) headers['Content-Type'] = 'application/json';
+    return headers;
+  };
+
   const fetchData = async () => {
     try {
       setLoading(true);
-      const res = await fetch(`${API_BASE_URL}/admin/oic/field-mappings`);
+      const res = await fetch(`${API_BASE_URL}/admin/oic/field-mappings`, { headers: getAuthHeaders() });
       if (!res.ok) throw new Error('Failed to fetch data');
       const json = await res.json();
       setData(json);
@@ -66,7 +74,7 @@ export default function OicFieldMappingCrud() {
 
       const res = await fetch(url, {
         method: method,
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAuthHeaders(true),
         body: JSON.stringify(payload)
       });
       if (!res.ok) throw new Error('Save failed');
@@ -82,7 +90,8 @@ export default function OicFieldMappingCrud() {
     if (!window.confirm('คุณต้องการลบข้อมูลนี้ถาวรใช่หรือไม่?')) return;
     try {
       const res = await fetch(`${API_BASE_URL}/admin/oic/field-mappings/${id}`, {
-        method: 'DELETE'
+        method: 'DELETE',
+        headers: getAuthHeaders()
       });
       if (!res.ok) throw new Error('Delete failed');
       void fetchData();

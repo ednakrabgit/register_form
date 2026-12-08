@@ -1,6 +1,7 @@
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using backend.Data;
+using backend.Models;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 
@@ -112,11 +113,11 @@ namespace backend.Common
                 }
 
                 var roleLower = info.Role?.Trim().ToLower();
-                bool isUnrestrictedAdmin = roleLower == "superadmin" || roleLower == "admin";
+                bool isUnrestrictedSuperadmin = roleLower == "superadmin";
                 // Enforce branch scope strictly for branch.manager (fail-closed even if empty),
-                // or for any non-admin/non-applicant role that has AllowedBranchIds explicitly assigned.
+                // or for any non-Superadmin, non-applicant role that has AllowedBranchIds explicitly assigned.
                 info.IsBranchScoped = RoleHierarchy.IsBranchScopedRole(info.Role)
-                    || (!isUnrestrictedAdmin && roleLower != "applicant" && info.AllowedBranchIds.Count > 0);
+                    || (!isUnrestrictedSuperadmin && roleLower != "applicant" && info.AllowedBranchIds.Count > 0);
             }
             catch
             {
@@ -238,6 +239,100 @@ namespace backend.Common
                 .ToListAsync();
 
             return data.Cast<object>().ToList();
+        }
+
+        private static readonly HashSet<string> DefaultBranchManagerViewMenus = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "dashboard", "trainees", "reports", "branch_radar", "attendance",
+            "document_queue", "oic_batch", "training_import", "profile", "audit_logs", "data_tools"
+        };
+
+        private static readonly HashSet<string> DefaultBranchManagerEditMenus = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "attendance", "profile"
+        };
+
+        private static readonly HashSet<string> DefaultViewerViewMenus = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "dashboard", "trainees", "reports", "branch_radar", "attendance",
+            "document_queue", "oic_batch", "training_import", "profile", "audit_logs"
+        };
+
+        /// <summary>
+        /// ตรวจสอบสิทธิ์เข้าดู/แก้ไขเมนูแบบ Real-time จาก admin_role_permissions (พร้อม fallback สำหรับ unit test)
+        /// </summary>
+        public static Task<bool> HasMenuPermissionAsync(AppDbContext context, CallerContextInfo caller, string menuKey, bool requireEdit = false)
+            => HasAnyMenuPermissionAsync(context, caller, new[] { menuKey }, requireEdit);
+
+        /// <summary>
+        /// ตรวจสอบว่า Caller มีสิทธิ์เข้าดูหรือแก้ไขอย่างน้อย 1 เมนูในรายการที่ระบุหรือไม่
+        /// </summary>
+        public static async Task<bool> HasAnyMenuPermissionAsync(AppDbContext context, CallerContextInfo caller, IEnumerable<string> menuKeys, bool requireEdit = false)
+        {
+            if (caller == null || string.IsNullOrWhiteSpace(caller.Role)) return false;
+
+            var keys = (menuKeys ?? Array.Empty<string>())
+                .Where(k => !string.IsNullOrWhiteSpace(k))
+                .Select(k => k.Trim().ToLowerInvariant())
+                .Distinct()
+                .ToList();
+            if (keys.Count == 0) return false;
+
+            if (string.Equals(caller.Role.Trim(), "Superadmin", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+
+            var roleLower = caller.Role.Trim().ToLowerInvariant();
+            var dbRole = await context.Roles
+                .AsNoTracking()
+                .FirstOrDefaultAsync(r => r.RoleCode.ToLower() == roleLower);
+
+            if (dbRole != null)
+            {
+                var perms = await context.RolePermissions
+                    .AsNoTracking()
+                    .Where(p => p.RoleId == dbRole.Id && keys.Contains(p.MenuKey.ToLower()))
+                    .ToListAsync();
+                return perms.Any(p => requireEdit ? p.CanEdit : (p.CanView || p.CanEdit));
+            }
+
+            // Fallback when role table is not seeded (e.g., isolated unit tests)
+            if (roleLower == "admin") return true;
+            if (roleLower == "branch.manager")
+            {
+                return requireEdit
+                    ? keys.Any(k => DefaultBranchManagerEditMenus.Contains(k))
+                    : keys.Any(k => DefaultBranchManagerViewMenus.Contains(k));
+            }
+            if (roleLower == "viewer")
+            {
+                return !requireEdit && keys.Any(k => DefaultViewerViewMenus.Contains(k));
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// ตรวจสอบว่า Target User อยู่ภายใต้สาขาที่ Caller มีสิทธิ์หรือไม่
+        /// </summary>
+        public static async Task<bool> IsUserInAllowedBranchesAsync(AppDbContext context, User targetUser, HashSet<int> allowedBranchIds, int? callerUserId = null)
+        {
+            if (targetUser == null) return false;
+            if (callerUserId.HasValue && targetUser.Id == callerUserId.Value) return true;
+            if (allowedBranchIds == null || allowedBranchIds.Count == 0) return false;
+
+            var targetBranches = ParseBranchIds(targetUser.AllowedBranchIds);
+            if (targetBranches.Count > 0)
+            {
+                return targetBranches.All(b => allowedBranchIds.Contains(b));
+            }
+
+            if (!string.IsNullOrWhiteSpace(targetUser.NationId))
+            {
+                return await IsPersonInAllowedBranchesAsync(context, targetUser.NationId, allowedBranchIds);
+            }
+
+            return false;
         }
     }
 }

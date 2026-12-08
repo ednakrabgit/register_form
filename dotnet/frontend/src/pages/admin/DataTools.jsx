@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { API_BASE_URL } from '../../config/api';
+import { useAuth } from '../../context/AuthContext';
 
 function getAuthHeaders(includeJson = false) {
   const token = localStorage.getItem('authToken') || localStorage.getItem('admin_token');
@@ -10,6 +11,8 @@ function getAuthHeaders(includeJson = false) {
 }
 
 export default function DataTools() {
+  const { canEditMenu } = useAuth();
+  const canEditDataTools = canEditMenu ? canEditMenu('data_tools') : true;
   const [activeTab, setActiveTab] = useState('partial'); // 'partial' | 'duplicates'
   const [toast, setToast] = useState(null); // { type: 'success'|'error', text }
 
@@ -506,7 +509,7 @@ export default function DataTools() {
           </div>
 
           {/* Batch Action Banner */}
-          {selectedBatchRows.length > 0 && (
+          {canEditDataTools && selectedBatchRows.length > 0 && (
             <div className="bg-[#003B6F] text-white rounded-xl p-4 shadow-md flex flex-wrap items-center justify-between gap-3 sticky top-2 z-20">
               <div className="flex items-center gap-2 text-sm font-semibold">
                 <i className="fas fa-layer-group text-[#ffc107] text-lg"></i>
@@ -694,7 +697,9 @@ export default function DataTools() {
 
                           {/* Actions */}
                           <td className="px-4 py-3 align-top text-right">
-                            {row.category === 'pending' ? (
+                            {!canEditDataTools ? (
+                              <span className="text-[11px] text-gray-400 italic">ดูข้อมูลเท่านั้น</span>
+                            ) : row.category === 'pending' ? (
                               <div className="flex flex-col gap-1.5 items-end">
                                 <button
                                   onClick={() => handleResolveSingle(row, 'confirm')}
@@ -806,14 +811,16 @@ export default function DataTools() {
                   </div>
                 </div>
               </div>
-              <button
-                onClick={handleCleanPlaceholderLicenses}
-                disabled={cleaningPlaceholders}
-                className="px-4 py-2 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold shrink-0 shadow-sm flex items-center gap-2 disabled:opacity-60"
-              >
-                <i className={`fas ${cleaningPlaceholders ? 'fa-spinner fa-spin' : 'fa-broom'}`}></i>
-                {cleaningPlaceholders ? 'กำลังล้างค่า...' : `ล้างเลขใบอนุญาตค่าเริ่มต้นทั้งหมด (${dupData.summary.placeholderLicenseRecordCount})`}
-              </button>
+              {canEditDataTools && (
+                <button
+                  onClick={handleCleanPlaceholderLicenses}
+                  disabled={cleaningPlaceholders}
+                  className="px-4 py-2 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold shrink-0 shadow-sm flex items-center gap-2 disabled:opacity-60"
+                >
+                  <i className={`fas ${cleaningPlaceholders ? 'fa-spinner fa-spin' : 'fa-broom'}`}></i>
+                  {cleaningPlaceholders ? 'กำลังล้างค่า...' : `ล้างเลขใบอนุญาตค่าเริ่มต้นทั้งหมด (${dupData.summary.placeholderLicenseRecordCount})`}
+                </button>
+              )}
             </div>
           )}
 
@@ -869,7 +876,7 @@ export default function DataTools() {
                         <span className="font-bold text-gray-800 text-sm">{group.label}</span>
                       </div>
 
-                      {distinctNationCount >= 2 && !group.isPlaceholder && (
+                      {canEditDataTools && distinctNationCount >= 2 && !group.isPlaceholder && (
                         <button
                           onClick={() => openMergeModal(group)}
                           className="px-3 py-1.5 rounded-lg bg-[#003B6F] hover:bg-[#00284d] text-white text-xs font-semibold flex items-center gap-1.5"
@@ -932,12 +939,16 @@ export default function DataTools() {
                                 </div>
                               </td>
                               <td className="px-4 py-2.5 text-right">
-                                <button
-                                  onClick={() => openEditModal(m)}
-                                  className="px-2.5 py-1 rounded border border-blue-300 text-blue-700 hover:bg-blue-50 font-semibold"
-                                >
-                                  <i className="fas fa-edit mr-1"></i> แก้ไข
-                                </button>
+                                {canEditDataTools ? (
+                                  <button
+                                    onClick={() => openEditModal(m)}
+                                    className="px-2.5 py-1 rounded border border-blue-300 text-blue-700 hover:bg-blue-50 font-semibold"
+                                  >
+                                    <i className="fas fa-edit mr-1"></i> แก้ไข
+                                  </button>
+                                ) : (
+                                  <span className="text-[11px] text-gray-400">ดูเท่านั้น</span>
+                                )}
                               </td>
                             </tr>
                           ))}

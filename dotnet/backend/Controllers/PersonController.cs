@@ -29,7 +29,17 @@ namespace backend.Controllers
         [HttpPost("refresh-oic/{nationId}")]
         public async Task<IActionResult> RefreshOicProfile(string nationId)
         {
-            var cleanNationId = nationId.Replace("-", "");
+            var cleanNationId = nationId.Replace("-", "").Trim();
+            var caller = BranchScopeHelper.GetCallerContext(HttpContext, _context);
+            var callerNid = caller.NationId?.Replace("-", "").Trim();
+            if (caller.IsBranchScoped && !string.Equals(callerNid, cleanNationId, StringComparison.OrdinalIgnoreCase))
+            {
+                if (!await BranchScopeHelper.IsPersonInAllowedBranchesAsync(_context, cleanNationId, caller.AllowedBranchIds))
+                {
+                    return StatusCode(403, new { message = "ไม่มีสิทธิ์ดูข้อมูลผู้สมัครนอกสาขาที่ได้รับมอบหมาย" });
+                }
+            }
+
             var profile = await _oicApiService.GetProfileFromDbAsync(cleanNationId);
             if (profile == null)
             {
@@ -45,6 +55,16 @@ namespace backend.Controllers
             if (string.IsNullOrEmpty(cleanNationId))
                 return BadRequest(new { message = "กรุณาระบุเลขประจำตัวประชาชน" });
 
+            var caller = BranchScopeHelper.GetCallerContext(HttpContext, _context);
+            var callerNid = caller.NationId?.Replace("-", "").Trim();
+            if (caller.IsBranchScoped && !string.Equals(callerNid, cleanNationId, StringComparison.OrdinalIgnoreCase))
+            {
+                if (!await BranchScopeHelper.IsPersonInAllowedBranchesAsync(_context, cleanNationId, caller.AllowedBranchIds))
+                {
+                    return StatusCode(403, new { message = "ไม่มีสิทธิ์ดูชั่วโมงอบรมของผู้สมัครนอกสาขาที่ได้รับมอบหมาย" });
+                }
+            }
+
             var summary = await TrainingHoursHelper.BuildSummaryAsync(_context, cleanNationId);
             return Ok(summary);
         }
@@ -57,11 +77,11 @@ namespace backend.Controllers
             if (string.IsNullOrEmpty(cleanNationId))
                 return BadRequest(new { message = "กรุณาระบุเลขประจำตัวประชาชน" });
 
-            var callerRole = RoleHierarchy.GetCallerRole(HttpContext);
-            var callerNationId = User.FindFirst("NationId")?.Value?.Replace("-", "").Trim();
-            bool isAdminEditor = !RoleHierarchy.IsViewerOnlyRole(callerRole) && !RoleHierarchy.IsBranchScopedRole(callerRole) &&
-                                 (string.Equals(callerRole, "Superadmin", StringComparison.OrdinalIgnoreCase) ||
-                                  string.Equals(callerRole, "Admin", StringComparison.OrdinalIgnoreCase));
+            var caller = BranchScopeHelper.GetCallerContext(HttpContext, _context);
+            var callerNationId = (User.FindFirst("NationId")?.Value ?? caller.NationId)?.Replace("-", "").Trim();
+            bool hasTraineeEdit = await BranchScopeHelper.HasMenuPermissionAsync(_context, caller, "trainees", requireEdit: true);
+            bool inBranch = !caller.IsBranchScoped || await BranchScopeHelper.IsPersonInAllowedBranchesAsync(_context, cleanNationId, caller.AllowedBranchIds);
+            bool isAdminEditor = hasTraineeEdit && inBranch;
             bool isSelfApplicant = !string.IsNullOrEmpty(callerNationId) &&
                                    string.Equals(callerNationId, cleanNationId, StringComparison.OrdinalIgnoreCase);
 
@@ -143,7 +163,16 @@ namespace backend.Controllers
         public async Task<IActionResult> GetPerson(string nationId)
         {
             // Remove hyphens if any
-            var cleanNationId = nationId.Replace("-", "");
+            var cleanNationId = nationId.Replace("-", "").Trim();
+            var caller = BranchScopeHelper.GetCallerContext(HttpContext, _context);
+            var callerNid = caller.NationId?.Replace("-", "").Trim();
+            if (caller.IsBranchScoped && !string.Equals(callerNid, cleanNationId, StringComparison.OrdinalIgnoreCase))
+            {
+                if (!await BranchScopeHelper.IsPersonInAllowedBranchesAsync(_context, cleanNationId, caller.AllowedBranchIds))
+                {
+                    return StatusCode(403, new { message = "ไม่มีสิทธิ์ดูข้อมูลผู้สมัครนอกสาขาที่ได้รับมอบหมาย" });
+                }
+            }
 
             var person = await _context.Persons
                 .Include(p => p.Registrations)

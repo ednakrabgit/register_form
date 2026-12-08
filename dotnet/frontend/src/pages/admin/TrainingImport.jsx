@@ -5,6 +5,10 @@ import { useAuth } from '../../context/AuthContext';
 
 export default function TrainingImport() {
   const { canViewMenu, canEditMenu, user } = useAuth();
+  const getAuthHeaders = () => {
+    const token = localStorage.getItem('authToken') || localStorage.getItem('admin_token');
+    return token ? { Authorization: `Bearer ${token}` } : {};
+  };
   const [activeTab, setActiveTab] = useState('import'); // 'import' | 'history'
   const [selectedFile, setSelectedFile] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -33,7 +37,9 @@ export default function TrainingImport() {
     try {
       setDownloadingTemplate(true);
       setErrorMessage(null);
-      const res = await fetch(`${API_BASE_URL}/TrainingStamp/template`);
+      const res = await fetch(`${API_BASE_URL}/TrainingStamp/template`, {
+        headers: getAuthHeaders()
+      });
       if (!res.ok) {
         throw new Error('ไม่สามารถดาวน์โหลดไฟล์ต้นแบบได้');
       }
@@ -78,6 +84,7 @@ export default function TrainingImport() {
 
       const res = await fetch(`${API_BASE_URL}/TrainingStamp/preview`, {
         method: 'POST',
+        headers: getAuthHeaders(),
         body: formData
       });
 
@@ -111,6 +118,7 @@ export default function TrainingImport() {
 
       const res = await fetch(`${API_BASE_URL}/TrainingStamp/execute?syncVerifiedData=${syncVerified}`, {
         method: 'POST',
+        headers: getAuthHeaders(),
         body: formData
       });
 
@@ -144,7 +152,7 @@ export default function TrainingImport() {
       if (searchNationId) url += `&nationId=${encodeURIComponent(searchNationId)}`;
       if (searchCourseCode) url += `&trainingCourseCode=${encodeURIComponent(searchCourseCode)}`;
 
-      const res = await fetch(url);
+      const res = await fetch(url, { headers: getAuthHeaders() });
       if (res.ok) {
         const json = await res.json();
         setHistoryList(json.data || []);
@@ -161,7 +169,8 @@ export default function TrainingImport() {
     if (!confirm('ต้องการซิงค์ข้อมูลที่ผ่านการตรวจสอบนี้เข้าสู่ข้อมูลผู้สมัคร (Person Profile) ใช่หรือไม่?')) return;
     try {
       const res = await fetch(`${API_BASE_URL}/TrainingStamp/sync-verified/${resultId}`, {
-        method: 'POST'
+        method: 'POST',
+        headers: getAuthHeaders()
       });
       if (!res.ok) {
         const err = await res.json();

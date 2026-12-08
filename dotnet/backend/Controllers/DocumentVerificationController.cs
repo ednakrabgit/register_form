@@ -322,9 +322,11 @@ namespace backend.Controllers
                 ? allBranches.Where(b => caller.AllowedBranchIds.Contains(b.Id)).ToList()
                 : allBranches;
 
+            bool canVerify = await BranchScopeHelper.HasMenuPermissionAsync(_context, caller, "document_queue", requireEdit: true);
+
             return Ok(new
             {
-                canVerify = !caller.IsBranchScoped && !RoleHierarchy.IsViewerOnlyRole(caller.Role),
+                canVerify,
                 summary = new
                 {
                     pendingDocsCount = pendingCnt,
@@ -343,17 +345,24 @@ namespace backend.Controllers
         public async Task<IActionResult> VerifyDocument(int id, [FromBody] VerifyDocumentRequest request)
         {
             var caller = BranchScopeHelper.GetCallerContext(HttpContext, _context);
-            bool isAllowedAdmin = string.Equals(caller.Role, "Superadmin", StringComparison.OrdinalIgnoreCase)
-                || string.Equals(caller.Role, "Admin", StringComparison.OrdinalIgnoreCase);
-            if (!isAllowedAdmin || RoleHierarchy.IsViewerOnlyRole(caller.Role) || caller.IsBranchScoped)
+            if (!await BranchScopeHelper.HasMenuPermissionAsync(_context, caller, "document_queue", requireEdit: true))
             {
-                return StatusCode(403, new { message = "ไม่มีสิทธิ์อนุมัติหรือปฏิเสธเอกสาร (เฉพาะเจ้าหน้าที่ Admin / Superadmin)" });
+                return StatusCode(403, new { message = "ท่านไม่มีสิทธิ์อนุมัติหรือปฏิเสธเอกสาร" });
             }
 
             var doc = await _context.PersonDocuments.FirstOrDefaultAsync(d => d.Id == id);
             if (doc == null)
             {
                 return NotFound(new { message = "ไม่พบเอกสารที่ต้องการตรวจสอบ" });
+            }
+
+            if (caller.IsBranchScoped)
+            {
+                var inBranch = await BranchScopeHelper.IsPersonInAllowedBranchesAsync(_context, doc.NationId, caller.AllowedBranchIds);
+                if (!inBranch)
+                {
+                    return StatusCode(403, new { message = "ท่านไม่มีสิทธิ์ตรวจสอบหรือแก้ไขเอกสารของผู้สมัครนอกสาขาที่ได้รับมอบหมาย" });
+                }
             }
 
             var normStatus = (request?.Status ?? "").Trim();

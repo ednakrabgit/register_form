@@ -23,9 +23,14 @@ export default function SystemLogs() {
     }
   }, [selectedFile]);
 
+  const getAuthHeaders = () => {
+    const token = localStorage.getItem('authToken') || localStorage.getItem('admin_token');
+    return token ? { Authorization: `Bearer ${token}` } : {};
+  };
+
   const fetchLogFiles = async () => {
     try {
-      const response = await fetch(`${API_BASE_URL}/SystemLog/files`);
+      const response = await fetch(`${API_BASE_URL}/SystemLog/files`, { headers: getAuthHeaders() });
       if (!response.ok) throw new Error('Failed to fetch');
       const data = await response.json();
       setLogFiles(data);
@@ -41,7 +46,7 @@ export default function SystemLogs() {
   const fetchLogContent = async (filename) => {
     try {
       setLoading(true);
-      const response = await fetch(`${API_BASE_URL}/SystemLog/files/${filename}`);
+      const response = await fetch(`${API_BASE_URL}/SystemLog/files/${filename}`, { headers: getAuthHeaders() });
       if (!response.ok) throw new Error('Failed to fetch');
       const data = await response.text();
       setLogContent(data);

@@ -168,6 +168,10 @@ namespace backend.Controllers
         [HttpPut]
         public async Task<IActionResult> UpdateConfigs([FromBody] Dictionary<string, string> updates)
         {
+            var caller = backend.Common.BranchScopeHelper.GetCallerContext(HttpContext, _context);
+            if (caller.IsBranchScoped || !await backend.Common.BranchScopeHelper.HasMenuPermissionAsync(_context, caller, "config", requireEdit: true))
+                return StatusCode(403, new { message = "ไม่มีสิทธิ์แก้ไขการตั้งค่าระบบส่วนกลาง" });
+
             if (updates == null || updates.Count == 0)
                 return BadRequest(new { message = "No updates provided" });
 
@@ -250,6 +254,10 @@ namespace backend.Controllers
         [HttpPost("reset-defaults")]
         public async Task<IActionResult> ResetToDefaults()
         {
+            var caller = backend.Common.BranchScopeHelper.GetCallerContext(HttpContext, _context);
+            if (caller.IsBranchScoped || !await backend.Common.BranchScopeHelper.HasMenuPermissionAsync(_context, caller, "config", requireEdit: true))
+                return StatusCode(403, new { message = "ไม่มีสิทธิ์คืนค่าการตั้งค่าระบบส่วนกลาง" });
+
             var allConfigs = await _context.SysConfigs.ToListAsync();
             foreach (var config in allConfigs)
             {

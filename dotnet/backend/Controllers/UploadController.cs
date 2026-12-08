@@ -40,15 +40,33 @@ namespace backend.Controllers
         [HttpPost]
         public async Task<IActionResult> UploadDocuments([FromForm] string nationalId, [FromForm] string? phone = null)
         {
-            var uploadCallerRole = backend.Common.RoleHierarchy.GetCallerRole(HttpContext);
-            if (backend.Common.RoleHierarchy.IsViewerOnlyRole(uploadCallerRole))
-            {
-                return StatusCode(403, new { message = "ผู้ใช้งานในบทบาท Viewer / branch.manager ไม่มีสิทธิ์อัปโหลดหรือแก้ไขเอกสาร" });
-            }
-
             if (string.IsNullOrEmpty(nationalId)) return BadRequest("National ID is required");
-            
-            var cleanNationId = nationalId.Replace("-", "");
+
+            var cleanNationId = nationalId.Replace("-", "").Trim();
+            var uploadCaller = BranchScopeHelper.GetCallerContext(HttpContext, _context);
+            if (!string.IsNullOrWhiteSpace(uploadCaller.Role))
+            {
+                if (string.Equals(uploadCaller.Role, "Applicant", StringComparison.OrdinalIgnoreCase))
+                {
+                    var callerNid = uploadCaller.NationId?.Replace("-", "").Trim();
+                    if (!string.IsNullOrEmpty(callerNid) && !string.Equals(callerNid, cleanNationId, StringComparison.OrdinalIgnoreCase))
+                    {
+                        return StatusCode(403, new { message = "ผู้สมัครสามารถอัปโหลดเอกสารได้เฉพาะของตนเองเท่านั้น" });
+                    }
+                }
+                else
+                {
+                    if (!await BranchScopeHelper.HasAnyMenuPermissionAsync(_context, uploadCaller, new[] { "trainees", "document_queue" }, requireEdit: true))
+                    {
+                        return StatusCode(403, new { message = "ท่านไม่มีสิทธิ์อัปโหลดหรือแก้ไขเอกสาร" });
+                    }
+                    if (uploadCaller.IsBranchScoped &&
+                        !await BranchScopeHelper.IsPersonInAllowedBranchesAsync(_context, cleanNationId, uploadCaller.AllowedBranchIds))
+                    {
+                        return StatusCode(403, new { message = "ท่านไม่มีสิทธิ์อัปโหลดหรือแก้ไขเอกสารของผู้สมัครนอกสาขาที่ได้รับมอบหมาย" });
+                    }
+                }
+            }
 
             // Check if user exists
             var person = await _context.Persons
@@ -286,10 +304,8 @@ namespace backend.Controllers
         [HttpPost("transform/{docId:int}")]
         public async Task<IActionResult> TransformDocument(int docId, [FromBody] TransformDocumentRequest request)
         {
-            var callerRole = RoleHierarchy.GetCallerRole(HttpContext);
-            if (string.IsNullOrWhiteSpace(callerRole) ||
-                string.Equals(callerRole, "Applicant", StringComparison.OrdinalIgnoreCase) ||
-                RoleHierarchy.IsViewerOnlyRole(callerRole))
+            var caller = BranchScopeHelper.GetCallerContext(HttpContext, _context);
+            if (!await BranchScopeHelper.HasAnyMenuPermissionAsync(_context, caller, new[] { "trainees", "document_queue" }, requireEdit: true))
             {
                 return StatusCode(403, new { message = "ไม่มีสิทธิ์ปรับทิศทาง/กลับภาพเอกสาร" });
             }
@@ -305,7 +321,6 @@ namespace backend.Controllers
                 return NotFound(new { message = "ไม่พบเอกสารที่ต้องการแก้ไข" });
             }
 
-            var caller = BranchScopeHelper.GetCallerContext(HttpContext, _context);
             if (caller.IsBranchScoped)
             {
                 var inBranch = await BranchScopeHelper.IsPersonInAllowedBranchesAsync(_context, doc.NationId, caller.AllowedBranchIds);
@@ -377,7 +392,7 @@ namespace backend.Controllers
             doc.UploadedAt = DateTime.Now;
             _context.PersonDocuments.Update(doc);
 
-            var callerUsername = User?.Identity?.Name ?? callerRole;
+            var callerUsername = User?.Identity?.Name ?? caller.Username ?? caller.Role ?? "admin";
             var reg = await _context.PersonRegistrations
                 .OrderByDescending(r => r.Id)
                 .FirstOrDefaultAsync(r => r.NationId == doc.NationId);
@@ -398,7 +413,7 @@ namespace backend.Controllers
             _context.RegisterHistories.Add(new RegisterHistory
             {
                 RegisterId = reg?.Id ?? 0,
-                EditedByType = callerRole.ToLowerInvariant(),
+                EditedByType = (caller.Role ?? "admin").ToLowerInvariant(),
                 CreatedBy = callerUsername,
                 OldData = JsonSerializer.Serialize(oldSnap),
                 NewData = JsonSerializer.Serialize(newSnap),
@@ -408,7 +423,7 @@ namespace backend.Controllers
             {
                 NationId = doc.NationId,
                 RegisterId = reg?.Id,
-                EditedByType = callerRole.ToLowerInvariant(),
+                EditedByType = (caller.Role ?? "admin").ToLowerInvariant(),
                 CreatedBy = callerUsername,
                 OldData = JsonSerializer.Serialize(oldSnap),
                 NewData = JsonSerializer.Serialize(newSnap),

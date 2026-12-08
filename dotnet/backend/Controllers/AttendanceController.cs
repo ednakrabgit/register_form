@@ -593,8 +593,7 @@ namespace backend.Controllers
         public async Task<IActionResult> CheckIn([FromBody] CheckInRequest req)
         {
             var caller = BranchScopeHelper.GetCallerContext(HttpContext, _context);
-            if (string.Equals(caller.Role, "Applicant", StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(caller.Role, "Viewer", StringComparison.OrdinalIgnoreCase))
+            if (!await BranchScopeHelper.HasMenuPermissionAsync(_context, caller, "attendance", requireEdit: true))
             {
                 return StatusCode(403, new { message = "ไม่มีสิทธิ์บันทึกการ Check-in เข้าอบรม" });
             }
@@ -612,7 +611,7 @@ namespace backend.Controllers
             }
 
             var aff = await _context.PersonAffiliations.AsNoTracking().FirstOrDefaultAsync(a => a.NationId == nationId);
-            if (caller.IsBranchScoped && (!aff?.BranchId.HasValue == true || !caller.AllowedBranchIds.Contains(aff!.BranchId!.Value)))
+            if (caller.IsBranchScoped && !await BranchScopeHelper.IsPersonInAllowedBranchesAsync(_context, nationId, caller.AllowedBranchIds))
             {
                 return StatusCode(403, new { message = "ไม่สามารถ Check-in ผู้เข้าอบรมนอกสาขาที่ท่านดูแลได้" });
             }
@@ -718,8 +717,7 @@ namespace backend.Controllers
         public async Task<IActionResult> BatchCheckIn([FromBody] BatchCheckInRequest req)
         {
             var caller = BranchScopeHelper.GetCallerContext(HttpContext, _context);
-            if (string.Equals(caller.Role, "Applicant", StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(caller.Role, "Viewer", StringComparison.OrdinalIgnoreCase))
+            if (!await BranchScopeHelper.HasMenuPermissionAsync(_context, caller, "attendance", requireEdit: true))
             {
                 return StatusCode(403, new { message = "ไม่มีสิทธิ์บันทึกการ Check-in เข้าอบรม" });
             }
@@ -737,7 +735,7 @@ namespace backend.Controllers
                 ? req.SessionKey.Trim()
                 : BuildSessionKey(req?.CourseId, req?.DateId, req?.RenewOtherId);
 
-            // Enforce branch scope for branch.manager
+            // Enforce branch scope (supports both BranchId and fallback BrokerBranch)
             var affMap = (await _context.PersonAffiliations
                 .AsNoTracking()
                 .Where(a => a.NationId != null && targetIds.Contains(a.NationId))
@@ -748,8 +746,9 @@ namespace backend.Controllers
 
             if (caller.IsBranchScoped)
             {
+                var allowedNids = await BranchScopeHelper.GetAllowedNationIdsAsync(_context, caller.AllowedBranchIds);
                 targetIds = targetIds
-                    .Where(nid => affMap.TryGetValue(nid, out var bId) && bId.HasValue && caller.AllowedBranchIds.Contains(bId.Value))
+                    .Where(nid => allowedNids.Contains(nid))
                     .ToList();
             }
 
@@ -809,8 +808,7 @@ namespace backend.Controllers
         public async Task<IActionResult> UndoCheckIn(int id)
         {
             var caller = BranchScopeHelper.GetCallerContext(HttpContext, _context);
-            if (string.Equals(caller.Role, "Applicant", StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(caller.Role, "Viewer", StringComparison.OrdinalIgnoreCase))
+            if (!await BranchScopeHelper.HasMenuPermissionAsync(_context, caller, "attendance", requireEdit: true))
             {
                 return StatusCode(403, new { message = "ไม่มีสิทธิ์ยกเลิกการ Check-in" });
             }
@@ -818,9 +816,14 @@ namespace backend.Controllers
             var entry = await _context.AttendanceCheckins.FirstOrDefaultAsync(c => c.Id == id);
             if (entry == null) return NotFound(new { message = "ไม่พบรายการ Check-in ที่ระบุ" });
 
-            if (caller.IsBranchScoped && (!entry.BranchId.HasValue || !caller.AllowedBranchIds.Contains(entry.BranchId.Value)))
+            if (caller.IsBranchScoped)
             {
-                return StatusCode(403, new { message = "ไม่มีสิทธิ์ยกเลิกรายการนอกสาขาที่ท่านดูแล" });
+                var inBranch = (!string.IsNullOrWhiteSpace(entry.NationId) && await BranchScopeHelper.IsPersonInAllowedBranchesAsync(_context, entry.NationId, caller.AllowedBranchIds))
+                    || (entry.BranchId.HasValue && caller.AllowedBranchIds.Contains(entry.BranchId.Value));
+                if (!inBranch)
+                {
+                    return StatusCode(403, new { message = "ไม่มีสิทธิ์ยกเลิกรายการนอกสาขาที่ท่านดูแล" });
+                }
             }
 
             _context.AttendanceCheckins.Remove(entry);

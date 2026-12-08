@@ -20,7 +20,10 @@ export default function AuditLogs() {
   const fetchLogs = async () => {
     try {
       setLoading(true);
-      const response = await fetch(`${API_BASE_URL}/AuditLog`);
+      const token = localStorage.getItem('authToken') || localStorage.getItem('admin_token');
+      const response = await fetch(`${API_BASE_URL}/AuditLog`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
       if (!response.ok) throw new Error('Failed to fetch');
       const data = await response.json();
       setLogs(data);

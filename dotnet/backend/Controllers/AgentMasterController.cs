@@ -16,6 +16,13 @@ namespace backend.Controllers
             _context = context;
         }
 
+        private async Task<bool> CanEditMasterDataAsync()
+        {
+            var caller = backend.Common.BranchScopeHelper.GetCallerContext(HttpContext, _context);
+            if (caller.IsBranchScoped) return false;
+            return await backend.Common.BranchScopeHelper.HasMenuPermissionAsync(_context, caller, "master_data", requireEdit: true);
+        }
+
         // --- REGIONS ---
         [HttpGet("regions")]
         public async Task<IActionResult> GetRegions([FromQuery] bool all = false)
@@ -33,6 +40,8 @@ namespace backend.Controllers
         [HttpPost("regions")]
         public async Task<IActionResult> CreateRegion([FromBody] MstAgentRegion region)
         {
+            if (!await CanEditMasterDataAsync())
+                return StatusCode(403, new { message = "ไม่มีสิทธิ์เพิ่มข้อมูลภาค (Master Data)" });
             _context.AgentRegions.Add(region);
             await _context.SaveChangesAsync();
             return Ok(region);
@@ -41,6 +50,8 @@ namespace backend.Controllers
         [HttpPut("regions/{id}")]
         public async Task<IActionResult> UpdateRegion(int id, [FromBody] MstAgentRegion region)
         {
+            if (!await CanEditMasterDataAsync())
+                return StatusCode(403, new { message = "ไม่มีสิทธิ์แก้ไขข้อมูลภาค (Master Data)" });
             var existing = await _context.AgentRegions.FindAsync(id);
             if (existing == null) return NotFound();
             
@@ -57,6 +68,8 @@ namespace backend.Controllers
         [HttpDelete("regions/{id}")]
         public async Task<IActionResult> DeleteRegion(int id)
         {
+            if (!await CanEditMasterDataAsync())
+                return StatusCode(403, new { message = "ไม่มีสิทธิ์ลบข้อมูลภาค (Master Data)" });
             var existing = await _context.AgentRegions.FindAsync(id);
             if (existing == null) return NotFound();
 
@@ -88,6 +101,8 @@ namespace backend.Controllers
         [HttpPost("branches")]
         public async Task<IActionResult> CreateBranch([FromBody] MstAgentBranch branch)
         {
+            if (!await CanEditMasterDataAsync())
+                return StatusCode(403, new { message = "ไม่มีสิทธิ์เพิ่มข้อมูลสาขา (Master Data)" });
             _context.AgentBranches.Add(branch);
             await _context.SaveChangesAsync();
             return Ok(branch);
@@ -96,6 +111,8 @@ namespace backend.Controllers
         [HttpPut("branches/{id}")]
         public async Task<IActionResult> UpdateBranch(int id, [FromBody] MstAgentBranch branch)
         {
+            if (!await CanEditMasterDataAsync())
+                return StatusCode(403, new { message = "ไม่มีสิทธิ์แก้ไขข้อมูลสาขา (Master Data)" });
             var existing = await _context.AgentBranches.FindAsync(id);
             if (existing == null) return NotFound();
             
@@ -127,6 +144,8 @@ namespace backend.Controllers
         [HttpDelete("branches/{id}")]
         public async Task<IActionResult> DeleteBranch(int id)
         {
+            if (!await CanEditMasterDataAsync())
+                return StatusCode(403, new { message = "ไม่มีสิทธิ์ลบข้อมูลสาขา (Master Data)" });
             var existing = await _context.AgentBranches.FindAsync(id);
             if (existing == null) return NotFound();
 

@@ -215,9 +215,13 @@ export default function LocationMasterCrud({ type: propType }) {
         endActiveDatetime: formData.endActiveDatetime || null
       };
 
+      const token = localStorage.getItem('authToken') || localStorage.getItem('admin_token');
       const res = await fetch(url, {
         method: method,
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {})
+        },
         body: JSON.stringify(payload)
       });
       if (!res.ok) throw new Error('Save failed');
@@ -232,8 +236,10 @@ export default function LocationMasterCrud({ type: propType }) {
   const handleDelete = async (id) => {
     if (!window.confirm('คุณต้องการลบข้อมูลนี้ใช่หรือไม่?')) return;
     try {
+      const token = localStorage.getItem('authToken') || localStorage.getItem('admin_token');
       const res = await fetch(`${API_BASE_URL}/Location/${type}/${id}`, {
-        method: 'DELETE'
+        method: 'DELETE',
+        headers: token ? { Authorization: `Bearer ${token}` } : {}
       });
       if (!res.ok) throw new Error('Delete failed');
       void fetchData();

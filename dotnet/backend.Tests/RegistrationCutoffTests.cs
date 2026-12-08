@@ -77,7 +77,21 @@ namespace backend.Tests
         {
             using var factory = new TestDbFactory();
             var db = factory.Context;
-            var cfgController = new ConfigController(db, new StubWebHostEnvironment());
+            var cfgController = new ConfigController(db, new StubWebHostEnvironment())
+            {
+                ControllerContext = new ControllerContext
+                {
+                    HttpContext = new DefaultHttpContext
+                    {
+                        User = new System.Security.Claims.ClaimsPrincipal(
+                            new System.Security.Claims.ClaimsIdentity(new[]
+                            {
+                                new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.Name, "admin1"),
+                                new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.Role, "Admin")
+                            }, "TestAuth"))
+                    }
+                }
+            };
 
             // 1. Default without explicit DB row is 30
             Assert.Equal(30, await RegistrationCutoffHelper.GetAdvanceDaysAsync(db));

@@ -124,9 +124,13 @@ export default function MasterDataCrud() {
         payload.note = payload.note ? payload.note.trim() : null;
       }
 
+      const token = localStorage.getItem('authToken') || localStorage.getItem('admin_token');
       const res = await fetch(url, {
         method: method,
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {})
+        },
         body: JSON.stringify(payload)
       });
       
@@ -143,8 +147,10 @@ export default function MasterDataCrud() {
   const handleDelete = async (id) => {
     if (!window.confirm('คุณต้องการลบข้อมูลนี้ใช่หรือไม่?')) return;
     try {
+      const token = localStorage.getItem('authToken') || localStorage.getItem('admin_token');
       const res = await fetch(`${API_BASE_URL}/MasterData/${type}/${id}`, {
-        method: 'DELETE'
+        method: 'DELETE',
+        headers: token ? { Authorization: `Bearer ${token}` } : {}
       });
       if (!res.ok) throw new Error('Delete failed');
       void fetchData();
@@ -297,9 +303,13 @@ export default function MasterDataCrud() {
         ]
       };
 
+      const token = localStorage.getItem('authToken') || localStorage.getItem('admin_token');
       const res = await fetch(url, {
         method: method,
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {})
+        },
         body: JSON.stringify(payload)
       });
 
@@ -316,8 +326,10 @@ export default function MasterDataCrud() {
   const handleDeleteDetail = async (detailId) => {
     if (!window.confirm('คุณต้องการลบรหัส OIC รายการนี้ใช่หรือไม่?')) return;
     try {
+      const token = localStorage.getItem('authToken') || localStorage.getItem('admin_token');
       const res = await fetch(`${API_BASE_URL}/CourseCurriculum/${detailId}`, {
-        method: 'DELETE'
+        method: 'DELETE',
+        headers: token ? { Authorization: `Bearer ${token}` } : {}
       });
       if (!res.ok) throw new Error('Delete detail failed');
       await fetchCourseDetails(selectedCourseForDetails.id);

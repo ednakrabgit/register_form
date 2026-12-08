@@ -16,6 +16,13 @@ namespace backend.Controllers
             _context = context;
         }
 
+        private async Task<bool> CanEditMasterDataAsync()
+        {
+            var caller = backend.Common.BranchScopeHelper.GetCallerContext(HttpContext, _context);
+            if (caller.IsBranchScoped) return false;
+            return await backend.Common.BranchScopeHelper.HasMenuPermissionAsync(_context, caller, "master_data", requireEdit: true);
+        }
+
         // --- Provinces ---
         [HttpGet("provinces")]
         public async Task<IActionResult> GetProvinces([FromQuery] bool all = false)
@@ -32,6 +39,8 @@ namespace backend.Controllers
         [HttpPost("provinces")]
         public async Task<IActionResult> CreateProvince([FromBody] MstProvince dto)
         {
+            if (!await CanEditMasterDataAsync())
+                return StatusCode(403, new { message = "ไม่มีสิทธิ์เพิ่มข้อมูลจังหวัด (Master Data)" });
             _context.Provinces.Add(dto);
             await _context.SaveChangesAsync();
             return Ok(new { message = "Created successfully" });
@@ -40,6 +49,8 @@ namespace backend.Controllers
         [HttpPut("provinces/{id}")]
         public async Task<IActionResult> UpdateProvince(int id, [FromBody] MstProvince dto)
         {
+            if (!await CanEditMasterDataAsync())
+                return StatusCode(403, new { message = "ไม่มีสิทธิ์แก้ไขข้อมูลจังหวัด (Master Data)" });
             var existing = await _context.Provinces.FindAsync(id);
             if (existing == null) return NotFound();
             
@@ -58,6 +69,8 @@ namespace backend.Controllers
         [HttpDelete("provinces/{id}")]
         public async Task<IActionResult> DeleteProvince(int id)
         {
+            if (!await CanEditMasterDataAsync())
+                return StatusCode(403, new { message = "ไม่มีสิทธิ์ลบข้อมูลจังหวัด (Master Data)" });
             var existing = await _context.Provinces.FindAsync(id);
             if (existing != null) {
                 existing.IsActiveFrontend = false;
@@ -82,6 +95,8 @@ namespace backend.Controllers
         [HttpPost("districts")]
         public async Task<IActionResult> CreateDistrict([FromBody] MstDistrict dto)
         {
+            if (!await CanEditMasterDataAsync())
+                return StatusCode(403, new { message = "ไม่มีสิทธิ์เพิ่มข้อมูลอำเภอ/เขต (Master Data)" });
             _context.Districts.Add(dto);
             await _context.SaveChangesAsync();
             return Ok(new { message = "Created successfully" });
@@ -90,6 +105,8 @@ namespace backend.Controllers
         [HttpPut("districts/{id}")]
         public async Task<IActionResult> UpdateDistrict(int id, [FromBody] MstDistrict dto)
         {
+            if (!await CanEditMasterDataAsync())
+                return StatusCode(403, new { message = "ไม่มีสิทธิ์แก้ไขข้อมูลอำเภอ/เขต (Master Data)" });
             var existing = await _context.Districts.FindAsync(id);
             if (existing == null) return NotFound();
             
@@ -109,6 +126,8 @@ namespace backend.Controllers
         [HttpDelete("districts/{id}")]
         public async Task<IActionResult> DeleteDistrict(int id)
         {
+            if (!await CanEditMasterDataAsync())
+                return StatusCode(403, new { message = "ไม่มีสิทธิ์ลบข้อมูลอำเภอ/เขต (Master Data)" });
             var existing = await _context.Districts.FindAsync(id);
             if (existing != null) {
                 existing.IsActiveFrontend = false;
@@ -145,6 +164,8 @@ namespace backend.Controllers
         [HttpPost("subdistricts")]
         public async Task<IActionResult> CreateSubDistrict([FromBody] MstSubDistrict dto)
         {
+            if (!await CanEditMasterDataAsync())
+                return StatusCode(403, new { message = "ไม่มีสิทธิ์เพิ่มข้อมูลตำบล/แขวง (Master Data)" });
             _context.SubDistricts.Add(dto);
             await _context.SaveChangesAsync();
             return Ok(new { message = "Created successfully" });
@@ -153,6 +174,8 @@ namespace backend.Controllers
         [HttpPut("subdistricts/{id}")]
         public async Task<IActionResult> UpdateSubDistrict(int id, [FromBody] MstSubDistrict dto)
         {
+            if (!await CanEditMasterDataAsync())
+                return StatusCode(403, new { message = "ไม่มีสิทธิ์แก้ไขข้อมูลตำบล/แขวง (Master Data)" });
             var existing = await _context.SubDistricts.FindAsync(id);
             if (existing == null) return NotFound();
             
@@ -173,6 +196,8 @@ namespace backend.Controllers
         [HttpDelete("subdistricts/{id}")]
         public async Task<IActionResult> DeleteSubDistrict(int id)
         {
+            if (!await CanEditMasterDataAsync())
+                return StatusCode(403, new { message = "ไม่มีสิทธิ์ลบข้อมูลตำบล/แขวง (Master Data)" });
             var existing = await _context.SubDistricts.FindAsync(id);
             if (existing != null) {
                 existing.IsActiveFrontend = false;
