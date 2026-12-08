@@ -78,6 +78,18 @@ namespace backend.Controllers
                 register.Id = id;
                 return CreatedAtAction(nameof(Get), new { id = id }, register);
             }
+            catch (RegistrationClosedException ex)
+            {
+                return BadRequest(new
+                {
+                    code = "REGISTRATION_CLOSED",
+                    message = ex.Message,
+                    itemName = ex.ItemName,
+                    courseDate = ex.CourseDate,
+                    closeDate = ex.CloseDate,
+                    advanceDays = ex.AdvanceDays
+                });
+            }
             catch (DuplicatePassedSubjectException ex)
             {
                 return BadRequest(new

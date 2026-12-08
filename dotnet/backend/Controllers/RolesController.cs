@@ -46,6 +46,7 @@ namespace backend.Controllers
             public string? Icon { get; set; }
             public string? Path { get; set; }
             public int SortOrder { get; set; } = 0;
+            public string? ParentMenuKey { get; set; }
         }
 
         public class UpdateMenuDto
@@ -55,6 +56,21 @@ namespace backend.Controllers
             public string? Icon { get; set; }
             public string? Path { get; set; }
             public int SortOrder { get; set; } = 0;
+            public string? ParentMenuKey { get; set; }
+        }
+
+        public class MenuHierarchyItemDto
+        {
+            public int Id { get; set; }
+            public string? MenuKey { get; set; }
+            public string? MenuName { get; set; }
+            public string? ParentMenuKey { get; set; }
+            public int SortOrder { get; set; }
+        }
+
+        public class UpdateMenuHierarchyDto
+        {
+            public List<MenuHierarchyItemDto> Items { get; set; } = new();
         }
 
         /// <summary>
@@ -65,6 +81,7 @@ namespace backend.Controllers
         {
             var menus = await _context.Menus
                 .OrderBy(m => m.SortOrder)
+                .ThenBy(m => m.Id)
                 .ToListAsync();
             return Ok(menus);
         }
@@ -94,6 +111,25 @@ namespace backend.Controllers
                 return BadRequest(new { message = $"Menu Key '{cleanKey}' มีอยู่ในระบบแล้ว" });
             }
 
+            var parentKey = string.IsNullOrWhiteSpace(dto.ParentMenuKey) ? null : dto.ParentMenuKey.Trim();
+            if (parentKey != null)
+            {
+                if (string.Equals(parentKey, cleanKey, StringComparison.OrdinalIgnoreCase))
+                {
+                    return BadRequest(new { message = "ไม่สามารถกำหนดเมนูเป็นเมนูหลักของตัวเองได้" });
+                }
+                var parentMenu = await _context.Menus.FirstOrDefaultAsync(m => m.MenuKey.ToLower() == parentKey.ToLower());
+                if (parentMenu == null || string.Equals(parentMenu.Category, "DashboardBoard", StringComparison.OrdinalIgnoreCase))
+                {
+                    return BadRequest(new { message = $"ไม่พบเมนูหลัก '{parentKey}' ที่ใช้จัดกลุ่มได้" });
+                }
+                if (!string.IsNullOrWhiteSpace(parentMenu.ParentMenuKey))
+                {
+                    return BadRequest(new { message = $"เมนู '{parentMenu.MenuName}' เป็นเมนูย่อยอยู่แล้ว รองรับโครงสร้างสูงสุด 2 ระดับ" });
+                }
+                parentKey = parentMenu.MenuKey;
+            }
+
             int nextSort = dto.SortOrder > 0 ? dto.SortOrder : (await _context.Menus.MaxAsync(m => (int?)m.SortOrder) ?? 0) + 1;
 
             var menu = new Menu
@@ -103,7 +139,8 @@ namespace backend.Controllers
                 Category = string.IsNullOrWhiteSpace(dto.Category) ? "Admin" : dto.Category.Trim(),
                 Icon = string.IsNullOrWhiteSpace(dto.Icon) ? "fas fa-circle" : dto.Icon.Trim(),
                 Path = string.IsNullOrWhiteSpace(dto.Path) ? $"/admin/{cleanKey}" : dto.Path.Trim(),
-                SortOrder = nextSort
+                SortOrder = nextSort,
+                ParentMenuKey = parentKey
             };
 
             _context.Menus.Add(menu);
@@ -133,7 +170,7 @@ namespace backend.Controllers
         /// <summary>
         /// อัปเดตข้อมูลเมนูระบบ
         /// </summary>
-        [HttpPut("menus/{id}")]
+        [HttpPut("menus/{id:int}")]
         public async Task<IActionResult> UpdateMenu(int id, [FromBody] UpdateMenuDto dto)
         {
             var callerRole = backend.Common.RoleHierarchy.GetCallerRole(HttpContext);
@@ -146,20 +183,228 @@ namespace backend.Controllers
             var menu = await _context.Menus.FindAsync(id);
             if (menu == null) return NotFound(new { message = "ไม่พบเมนูนี้ในระบบ" });
 
+            var parentKey = string.IsNullOrWhiteSpace(dto.ParentMenuKey) ? null : dto.ParentMenuKey.Trim();
+            if (parentKey != null)
+            {
+                if (string.Equals(parentKey, menu.MenuKey, StringComparison.OrdinalIgnoreCase))
+                {
+                    return BadRequest(new { message = "ไม่สามารถกำหนดเมนูเป็นเมนูหลักของตัวเองได้" });
+                }
+                var parentMenu = await _context.Menus.FirstOrDefaultAsync(m => m.MenuKey.ToLower() == parentKey.ToLower());
+                if (parentMenu == null || string.Equals(parentMenu.Category, "DashboardBoard", StringComparison.OrdinalIgnoreCase))
+                {
+                    return BadRequest(new { message = $"ไม่พบเมนูหลัก '{parentKey}' ที่ใช้จัดกลุ่มได้" });
+                }
+                if (!string.IsNullOrWhiteSpace(parentMenu.ParentMenuKey))
+                {
+                    return BadRequest(new { message = $"เมนู '{parentMenu.MenuName}' เป็นเมนูย่อยอยู่แล้ว รองรับโครงสร้างสูงสุด 2 ระดับ" });
+                }
+                bool hasChildren = await _context.Menus.AnyAsync(m => m.ParentMenuKey != null && m.ParentMenuKey.ToLower() == menu.MenuKey.ToLower());
+                if (hasChildren)
+                {
+                    return BadRequest(new { message = $"เมนู '{menu.MenuName}' มีเมนูย่อยอยู่ ไม่สามารถนำไปซ้อนใต้เมนูอื่นได้" });
+                }
+                parentKey = parentMenu.MenuKey;
+            }
+
             menu.MenuName = dto.MenuName.Trim();
             menu.Category = string.IsNullOrWhiteSpace(dto.Category) ? "Admin" : dto.Category.Trim();
             menu.Icon = string.IsNullOrWhiteSpace(dto.Icon) ? "fas fa-circle" : dto.Icon.Trim();
             if (!string.IsNullOrWhiteSpace(dto.Path)) menu.Path = dto.Path.Trim();
             if (dto.SortOrder > 0) menu.SortOrder = dto.SortOrder;
+            if (dto.ParentMenuKey != null) menu.ParentMenuKey = parentKey;
 
             await _context.SaveChangesAsync();
             return Ok(new { message = "อัปเดตข้อมูลเมนูสำเร็จ", menu });
         }
 
         /// <summary>
+        /// บันทึกการจัดลำดับและโครงสร้างเมนูหลัก / เมนูย่อย (2 ระดับ)
+        /// </summary>
+        [HttpPut("menus/hierarchy")]
+        public async Task<IActionResult> UpdateMenuHierarchy([FromBody] UpdateMenuHierarchyDto dto)
+        {
+            var callerRole = backend.Common.RoleHierarchy.GetCallerRole(HttpContext);
+            if (!string.Equals(callerRole, "Superadmin", StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(callerRole, "Admin", StringComparison.OrdinalIgnoreCase))
+            {
+                return StatusCode(403, new { message = "เฉพาะผู้ดูแลระบบ (Superadmin / Admin) เท่านั้นที่สามารถจัดโครงสร้างเมนูได้" });
+            }
+
+            if (dto?.Items == null || dto.Items.Count == 0)
+            {
+                return BadRequest(new { message = "กรุณาส่งรายการเมนูที่ต้องการจัดเรียง" });
+            }
+
+            var allMenus = await _context.Menus.ToListAsync();
+            var byId = allMenus.ToDictionary(m => m.Id);
+            var byKey = allMenus.ToDictionary(m => m.MenuKey, StringComparer.OrdinalIgnoreCase);
+
+            // Resolve submitted items to existing Menu entities and compute target parent keys
+            var updates = new List<(Menu Menu, MenuHierarchyItemDto Dto, string? ParentKey)>();
+            var plannedParentByKey = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
+            foreach (var m in allMenus)
+            {
+                plannedParentByKey[m.MenuKey] = string.IsNullOrWhiteSpace(m.ParentMenuKey) ? null : m.ParentMenuKey.Trim();
+            }
+
+            foreach (var item in dto.Items)
+            {
+                Menu? target = null;
+                if (item.Id > 0 && byId.TryGetValue(item.Id, out var foundById))
+                {
+                    target = foundById;
+                }
+                else if (!string.IsNullOrWhiteSpace(item.MenuKey) && byKey.TryGetValue(item.MenuKey.Trim(), out var foundByKey))
+                {
+                    target = foundByKey;
+                }
+
+                if (target == null)
+                {
+                    return BadRequest(new { message = $"ไม่พบเมนู '{item.MenuKey ?? item.Id.ToString()}' ในระบบ" });
+                }
+
+                if (string.Equals(target.Category, "DashboardBoard", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                var parentKey = string.IsNullOrWhiteSpace(item.ParentMenuKey) ? null : item.ParentMenuKey.Trim();
+                if (parentKey != null)
+                {
+                    if (string.Equals(parentKey, target.MenuKey, StringComparison.OrdinalIgnoreCase))
+                    {
+                        return BadRequest(new { message = $"ไม่สามารถกำหนดเมนู '{target.MenuName}' เป็นเมนูหลักของตัวเองได้" });
+                    }
+                    if (!byKey.TryGetValue(parentKey, out var parentEntity) ||
+                        string.Equals(parentEntity.Category, "DashboardBoard", StringComparison.OrdinalIgnoreCase))
+                    {
+                        return BadRequest(new { message = $"ไม่พบเมนูหลัก '{parentKey}' สำหรับซ้อนเมนู" });
+                    }
+                    parentKey = parentEntity.MenuKey;
+                }
+
+                plannedParentByKey[target.MenuKey] = parentKey;
+                updates.Add((target, item, parentKey));
+            }
+
+            // Enforce strict 2-level hierarchy: no target parent may itself have a parent
+            foreach (var (menu, _, parentKey) in updates)
+            {
+                if (parentKey != null &&
+                    plannedParentByKey.TryGetValue(parentKey, out var grandParent) &&
+                    !string.IsNullOrWhiteSpace(grandParent))
+                {
+                    return BadRequest(new { message = $"ไม่สามารถนำ '{menu.MenuName}' ไปซ้อนใต้เมนูย่อย '{parentKey}' ได้ (รองรับโครงสร้างสูงสุด 2 ระดับ)" });
+                }
+            }
+
+            foreach (var (menu, itemDto, parentKey) in updates)
+            {
+                menu.ParentMenuKey = parentKey;
+                menu.SortOrder = itemDto.SortOrder;
+                if (!string.IsNullOrWhiteSpace(itemDto.MenuName))
+                {
+                    menu.MenuName = itemDto.MenuName.Trim();
+                }
+            }
+
+            await _context.SaveChangesAsync();
+
+            var orderedMenus = await _context.Menus
+                .OrderBy(m => m.SortOrder)
+                .ThenBy(m => m.Id)
+                .ToListAsync();
+
+            return Ok(new
+            {
+                message = "บันทึกโครงสร้างเมนูเรียบร้อยแล้ว",
+                menus = orderedMenus
+            });
+        }
+
+        /// <summary>
+        /// คืนค่าโครงสร้างเมนูหลัก / เมนูย่อยกลับเป็นค่ามาตรฐานของระบบ
+        /// </summary>
+        [HttpPost("menus/hierarchy/reset")]
+        public async Task<IActionResult> ResetMenuHierarchy()
+        {
+            var callerRole = backend.Common.RoleHierarchy.GetCallerRole(HttpContext);
+            if (!string.Equals(callerRole, "Superadmin", StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(callerRole, "Admin", StringComparison.OrdinalIgnoreCase))
+            {
+                return StatusCode(403, new { message = "เฉพาะผู้ดูแลระบบ (Superadmin / Admin) เท่านั้นที่สามารถคืนค่าโครงสร้างเมนูได้" });
+            }
+
+            var allMenus = await _context.Menus.OrderBy(m => m.SortOrder).ThenBy(m => m.Id).ToListAsync();
+            var sidebarMenus = allMenus
+                .Where(m => !string.Equals(m.Category, "DashboardBoard", StringComparison.OrdinalIgnoreCase))
+                .ToList();
+
+            foreach (var m in sidebarMenus)
+            {
+                m.ParentMenuKey = null;
+            }
+
+            var defaultConfigChildKeys = new[] { "users", "master_data", "audit_logs", "system_logs" };
+            var hasConfig = sidebarMenus.Any(m => string.Equals(m.MenuKey, "config", StringComparison.OrdinalIgnoreCase));
+
+            var defaultOrder = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["dashboard"] = 1,
+                ["x1"] = 2,
+                ["profile"] = 11,
+                ["trainees"] = 12,
+                ["training_import"] = 13,
+                ["attendance"] = 14,
+                ["document_queue"] = 15,
+                ["branch_radar"] = 16,
+                ["data_tools"] = 17,
+                ["oic_batch"] = 18,
+                ["reports"] = 19,
+                ["config"] = 20,
+                ["users"] = 21,
+                ["master_data"] = 22,
+                ["audit_logs"] = 23,
+                ["system_logs"] = 24,
+                ["registration_form"] = 25,
+                ["my_registrations"] = 26
+            };
+
+            if (hasConfig)
+            {
+                foreach (var m in sidebarMenus)
+                {
+                    if (defaultConfigChildKeys.Contains(m.MenuKey, StringComparer.OrdinalIgnoreCase))
+                    {
+                        m.ParentMenuKey = "config";
+                    }
+                    if (defaultOrder.TryGetValue(m.MenuKey, out var order))
+                    {
+                        m.SortOrder = order;
+                    }
+                }
+            }
+
+            await _context.SaveChangesAsync();
+
+            var orderedMenus = await _context.Menus
+                .OrderBy(m => m.SortOrder)
+                .ThenBy(m => m.Id)
+                .ToListAsync();
+
+            return Ok(new
+            {
+                message = "คืนค่าโครงสร้างเมนูมาตรฐานเรียบร้อยแล้ว",
+                menus = orderedMenus
+            });
+        }
+
+        /// <summary>
         /// ลบเมนูระบบ (เฉพาะเมนูที่สร้างขึ้นเอง ไม่อนุญาตให้ลบ Core Menus)
         /// </summary>
-        [HttpDelete("menus/{id}")]
+        [HttpDelete("menus/{id:int}")]
         public async Task<IActionResult> DeleteMenu(int id)
         {
             var callerRole = backend.Common.RoleHierarchy.GetCallerRole(HttpContext);
@@ -173,9 +418,9 @@ namespace backend.Controllers
 
             var coreKeys = new[]
             {
-                "dashboard", "profile", "trainees", "training_import", "attendance", "document_queue", "data_tools",
-                "reports", "users", "config", "master_data", "audit_logs", "system_logs",
-                "registration_form", "my_registrations",
+                "dashboard", "profile", "trainees", "training_import", "attendance", "document_queue",
+                "branch_radar", "data_tools", "oic_batch", "reports", "users", "config", "master_data",
+                "audit_logs", "system_logs", "registration_form", "my_registrations",
                 "dashboard_branch_banner", "dashboard_shortcuts", "dashboard_license_expiry",
                 "dashboard_trainee_inspector", "dashboard_kpi_cards", "dashboard_trend_chart",
                 "dashboard_course_distribution", "dashboard_course_analytics", "dashboard_recent_registrations"
@@ -183,6 +428,15 @@ namespace backend.Controllers
             if (coreKeys.Contains(menu.MenuKey.ToLower()))
             {
                 return BadRequest(new { message = "ไม่อนุญาตให้ลบเมนูหลักของระบบ (Core System Menu)" });
+            }
+
+            // Promote any sub-menus under this menu back to root before deleting
+            var childMenus = await _context.Menus
+                .Where(m => m.ParentMenuKey != null && m.ParentMenuKey.ToLower() == menu.MenuKey.ToLower())
+                .ToListAsync();
+            foreach (var child in childMenus)
+            {
+                child.ParentMenuKey = null;
             }
 
             var perms = await _context.RolePermissions.Where(p => p.MenuKey == menu.MenuKey).ToListAsync();
@@ -239,7 +493,10 @@ namespace backend.Controllers
 
             if (role == null) return NotFound(new { message = "ไม่พบ Role นี้ในระบบ" });
 
-            var allMenus = await _context.Menus.OrderBy(m => m.SortOrder).ToListAsync();
+            var allMenus = await _context.Menus
+                .OrderBy(m => m.SortOrder)
+                .ThenBy(m => m.Id)
+                .ToListAsync();
 
             var permissionsMatrix = allMenus.Select(m =>
             {
@@ -251,6 +508,8 @@ namespace backend.Controllers
                     m.Category,
                     m.Icon,
                     m.Path,
+                    m.SortOrder,
+                    m.ParentMenuKey,
                     CanView = existing?.CanView ?? false,
                     CanEdit = existing?.CanEdit ?? false
                 };

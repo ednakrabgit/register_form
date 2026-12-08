@@ -287,7 +287,7 @@ namespace backend.Tests
             {
                 Id = 10,
                 CourseDateDisplay = "รุ่นทดสอบ 10",
-                CourseDate = new DateTime(2026, 6, 1),
+                CourseDate = RegistrationCutoffHelper.GetBangkokToday().AddDays(60),
                 MaxSeats = 2,
                 WaitlistEnabled = false
             });

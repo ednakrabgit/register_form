@@ -29,5 +29,8 @@ namespace backend.Models
         public string? Path { get; set; }
 
         public int SortOrder { get; set; } = 0;
+
+        [MaxLength(50)]
+        public string? ParentMenuKey { get; set; }
     }
 }

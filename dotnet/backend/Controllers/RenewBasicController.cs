@@ -16,21 +16,15 @@ namespace backend.Controllers
             _context = context;
         }
 
-        private async Task<int> GetAdvanceExpiryDaysAsync()
-        {
-            var config = await _context.SysConfigs.FirstOrDefaultAsync(c => c.Key == "RENEW_COURSE_EXPIRY_DAYS_ADVANCE");
-            if (config != null && int.TryParse(config.Value, out int days))
-            {
-                return days;
-            }
-            return 30;
-        }
-
         [HttpGet]
         public async Task<IActionResult> GetAll([FromQuery] bool all = false)
         {
             var query = _context.RenewBasics.AsQueryable();
             var now = DateTime.Now;
+            var today = backend.Services.RegistrationCutoffHelper.GetBangkokToday();
+            var advanceDays = await backend.Services.RegistrationCutoffHelper.GetAdvanceDaysAsync(_context);
+            var cutoffDate = backend.Services.RegistrationCutoffHelper.GetCutoffDate(advanceDays, today);
+
             if (!all)
             {
                 query = query.Where(b => b.IsActiveFrontend 
@@ -39,9 +33,27 @@ namespace backend.Controllers
                     && b.Status == "active");
             }
 
+            var datesById = await _context.RenewDates
+                .AsNoTracking()
+                .ToDictionaryAsync(d => d.Id, d => d);
+
             var data = await query
                 .OrderBy(x => x.Id)
                 .ToListAsync();
+
+            if (!all)
+            {
+                data = data.Where(b =>
+                {
+                    if (!b.DateId.HasValue) return true;
+                    if (!datesById.TryGetValue(b.DateId.Value, out var d)) return false;
+                    return d.IsActiveFrontend
+                        && string.Equals(d.Status, "active", StringComparison.OrdinalIgnoreCase)
+                        && (d.StartActiveDatetime == null || now >= d.StartActiveDatetime)
+                        && (d.EndActiveDatetime == null || now <= d.EndActiveDatetime)
+                        && d.CourseDate >= cutoffDate;
+                }).ToList();
+            }
 
             var currQ = _context.CourseCurriculums
                 .Include(c => c.SubDetails)
@@ -58,12 +70,24 @@ namespace backend.Controllers
             var result = data.Select(b =>
             {
                 var st = seatMap.GetValueOrDefault(b.Id) ?? new backend.Services.SeatStatsDto();
+                MstRenewDate? d = b.DateId.HasValue && datesById.TryGetValue(b.DateId.Value, out var dt) ? dt : null;
+                DateTime? courseDate = d?.CourseDate;
+                DateTime? closeDate = courseDate.HasValue
+                    ? backend.Services.RegistrationCutoffHelper.GetRegistrationCloseDate(courseDate.Value, advanceDays)
+                    : null;
+                bool isRegClosed = backend.Services.RegistrationCutoffHelper.IsRoundClosed(courseDate, advanceDays, today);
+
                 return new
                 {
                     b.Id,
                     b.CourseName,
                     b.Status,
                     b.DateId,
+                    CourseDate = courseDate,
+                    CourseDateDisplay = d?.CourseDateDisplay,
+                    AdvanceDays = advanceDays,
+                    RegistrationCloseDate = closeDate,
+                    IsRegistrationClosed = isRegClosed,
                     b.AgentType,
                     b.IsActiveBackend,
                     b.IsActiveFrontend,

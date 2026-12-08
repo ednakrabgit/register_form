@@ -1,36 +1,72 @@
-import { useState, useEffect } from 'react';
-import { Outlet, NavLink, Link, useNavigate } from 'react-router-dom';
+import { useState, useEffect, useMemo } from 'react';
+import { Outlet, NavLink, useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import ErrorBoundary from '../components/ErrorBoundary';
 import BroadcastBanner from '../components/BroadcastBanner';
 import { API_BASE_URL } from '../config/api';
 
 const DEFAULT_ADMIN_MENUS = [
-  { menuKey: 'dashboard', menuName: 'หน้าแรก (Dashboard)', path: '/admin', icon: 'fas fa-home', sortOrder: 1, category: 'Admin' },
-  { menuKey: 'profile', menuName: 'ข้อมูลส่วนตัว (My Profile)', path: '/admin/profile', icon: 'fas fa-id-card', sortOrder: 2, category: 'Admin' },
-  { menuKey: 'trainees', menuName: 'ข้อมูลผู้สมัคร/ผู้อบรม', path: '/admin/trainees', icon: 'fas fa-users', sortOrder: 3, category: 'Admin' },
-  { menuKey: 'training_import', menuName: 'นำเข้าผลการอบรม (Stamp ผล)', path: '/admin/training-import', icon: 'fas fa-file-import', sortOrder: 4, category: 'Admin' },
-  { menuKey: 'attendance', menuName: 'ใบลงชื่อ & QR Check-in', path: '/admin/attendance', icon: 'fas fa-qrcode', sortOrder: 5, category: 'Admin' },
-  { menuKey: 'document_queue', menuName: 'คิวตรวจเอกสารแนบ', path: '/admin/documents', icon: 'fas fa-file-signature', sortOrder: 6, category: 'Admin' },
-  { menuKey: 'data_tools', menuName: 'เคลียร์ผล 1/2 & ข้อมูลซ้ำ', path: '/admin/data-tools', icon: 'fas fa-tools', sortOrder: 7, category: 'Admin' },
-  { menuKey: 'reports', menuName: 'รายงาน (Reports)', path: '/admin/reports', icon: 'fas fa-file-excel', sortOrder: 6, category: 'Admin' },
-  { menuKey: 'users', menuName: 'จัดการผู้ใช้งาน & กำหนดสิทธิ์', path: '/admin/users', icon: 'fas fa-user-cog', sortOrder: 6, category: 'Admin' },
-  { menuKey: 'config', menuName: 'ตั้งค่าระบบ (System Config)', path: '/admin/config', icon: 'fas fa-cogs', sortOrder: 7, category: 'Admin' },
-  { menuKey: 'master_data', menuName: 'จัดการข้อมูล (Master Data)', path: '/admin/master-data', icon: 'fas fa-database', sortOrder: 8, category: 'Admin' },
-  { menuKey: 'audit_logs', menuName: 'ประวัติการแก้ไข (Audit Logs)', path: '/admin/audit-logs', icon: 'fas fa-history', sortOrder: 9, category: 'Admin' },
-  { menuKey: 'system_logs', menuName: 'บันทึกระบบ (System Logs)', path: '/admin/system-logs', icon: 'fas fa-terminal', sortOrder: 10, category: 'Admin' },
-  { menuKey: 'registration_form', menuName: 'แบบฟอร์มลงทะเบียน', path: '/', icon: 'fas fa-edit', sortOrder: 11, category: 'Applicant' },
-  { menuKey: 'my_registrations', menuName: 'ประวัติการสมัครของผู้เข้าอบรม', path: '/my-registrations', icon: 'fas fa-id-card', sortOrder: 12, category: 'Applicant' }
+  { menuKey: 'dashboard', menuName: 'หน้าแรก (Dashboard)', path: '/admin', icon: 'fas fa-home', sortOrder: 1, category: 'Admin', parentMenuKey: null },
+  { menuKey: 'profile', menuName: 'ข้อมูลส่วนตัว (My Profile)', path: '/admin/profile', icon: 'fas fa-id-card', sortOrder: 11, category: 'Admin', parentMenuKey: null },
+  { menuKey: 'trainees', menuName: 'ข้อมูลผู้สมัคร/ผู้อบรม', path: '/admin/trainees', icon: 'fas fa-users', sortOrder: 12, category: 'Admin', parentMenuKey: null },
+  { menuKey: 'training_import', menuName: 'นำเข้าผลการอบรม (Stamp ผล)', path: '/admin/training-import', icon: 'fas fa-file-import', sortOrder: 13, category: 'Admin', parentMenuKey: null },
+  { menuKey: 'attendance', menuName: 'ใบลงชื่อ & QR Check-in', path: '/admin/attendance', icon: 'fas fa-qrcode', sortOrder: 14, category: 'Admin', parentMenuKey: null },
+  { menuKey: 'document_queue', menuName: 'คิวตรวจเอกสารแนบ', path: '/admin/documents', icon: 'fas fa-file-signature', sortOrder: 15, category: 'Admin', parentMenuKey: null },
+  { menuKey: 'branch_radar', menuName: 'เรดาร์ใบอนุญาต & ปฏิทินอบรม', path: '/admin/branch-radar', icon: 'fas fa-calendar-check', sortOrder: 16, category: 'Admin', parentMenuKey: null },
+  { menuKey: 'data_tools', menuName: 'เคลียร์ผล 1/2 & ข้อมูลซ้ำ', path: '/admin/data-tools', icon: 'fas fa-tools', sortOrder: 17, category: 'Admin', parentMenuKey: null },
+  { menuKey: 'oic_batch', menuName: 'ส่งออก & เทียบผล คปภ. (OIC)', path: '/admin/reports/oic-batch', icon: 'fas fa-file-export', sortOrder: 18, category: 'Admin', parentMenuKey: null },
+  { menuKey: 'reports', menuName: 'รายงาน (Reports)', path: '/admin/reports', icon: 'fas fa-file-excel', sortOrder: 19, category: 'Admin', parentMenuKey: null },
+  { menuKey: 'config', menuName: 'ตั้งค่าระบบ (System Config)', path: '/admin/config', icon: 'fas fa-cogs', sortOrder: 20, category: 'Admin', parentMenuKey: null },
+  { menuKey: 'users', menuName: 'จัดการผู้ใช้งาน & กำหนดสิทธิ์', path: '/admin/users', icon: 'fas fa-user-cog', sortOrder: 21, category: 'Admin', parentMenuKey: 'config' },
+  { menuKey: 'master_data', menuName: 'จัดการข้อมูล (Master Data)', path: '/admin/master-data', icon: 'fas fa-database', sortOrder: 22, category: 'Admin', parentMenuKey: 'config' },
+  { menuKey: 'audit_logs', menuName: 'ประวัติการแก้ไข (Audit Logs)', path: '/admin/audit-logs', icon: 'fas fa-history', sortOrder: 23, category: 'Admin', parentMenuKey: 'config' },
+  { menuKey: 'system_logs', menuName: 'บันทึกระบบ (System Logs)', path: '/admin/system-logs', icon: 'fas fa-terminal', sortOrder: 24, category: 'Admin', parentMenuKey: 'config' },
+  { menuKey: 'registration_form', menuName: 'แบบฟอร์มลงทะเบียน', path: '/', icon: 'fas fa-edit', sortOrder: 25, category: 'Applicant', parentMenuKey: null },
+  { menuKey: 'my_registrations', menuName: 'ประวัติการสมัครของผู้เข้าอบรม', path: '/my-registrations', icon: 'fas fa-id-card', sortOrder: 26, category: 'Applicant', parentMenuKey: null }
 ];
+
+const EXPANDED_STORAGE_KEY = 'admin_sidebar_expanded_menus';
+
+function isExternalUrl(path) {
+  return Boolean(path && (path.startsWith('http://') || path.startsWith('https://')));
+}
+
+function isPathMatching(pathname, menuPath) {
+  if (!menuPath || isExternalUrl(menuPath)) return false;
+  if (menuPath === '/admin' || menuPath === '/') return pathname === menuPath;
+  return pathname === menuPath || pathname.startsWith(`${menuPath}/`);
+}
 
 export default function AdminLayout() {
   const { user, canViewMenu, logout } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
   const [menus, setMenus] = useState(DEFAULT_ADMIN_MENUS);
 
+  const [expandedKeys, setExpandedKeys] = useState(() => {
+    try {
+      const saved = localStorage.getItem(EXPANDED_STORAGE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (parsed && typeof parsed === 'object') return parsed;
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return { config: true };
+  });
+
   useEffect(() => {
+    try {
+      localStorage.setItem(EXPANDED_STORAGE_KEY, JSON.stringify(expandedKeys));
+    } catch {
+      // ignore storage errors
+    }
+  }, [expandedKeys]);
+
+  const fetchMenus = () => {
     fetch(`${API_BASE_URL}/roles/menus`)
-      .then(res => res.ok ? res.json() : null)
+      .then(res => (res.ok ? res.json() : null))
       .then(data => {
         if (Array.isArray(data) && data.length > 0) {
           setMenus(data);
@@ -39,13 +75,108 @@ export default function AdminLayout() {
       .catch(() => {
         // Fallback gracefully to DEFAULT_ADMIN_MENUS
       });
+  };
+
+  useEffect(() => {
+    fetchMenus();
+    const handleMenusUpdated = (ev) => {
+      if (Array.isArray(ev?.detail) && ev.detail.length > 0) {
+        setMenus(ev.detail);
+      } else {
+        fetchMenus();
+      }
+    };
+    window.addEventListener('admin-menus-updated', handleMenusUpdated);
+    return () => window.removeEventListener('admin-menus-updated', handleMenusUpdated);
   }, []);
+
+  // Build 2-level hierarchy filtered by RBAC permissions
+  const menuTree = useMemo(() => {
+    const isSuperAdmin = String(user?.role || '').toLowerCase() === 'superadmin';
+    const eligible = menus
+      .filter(m => m.category !== 'DashboardBoard' && (isSuperAdmin || m.category === 'Admin'))
+      .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0) || (a.id ?? 0) - (b.id ?? 0));
+
+    const parentKeySet = new Set(
+      eligible
+        .filter(m => !String(m.parentMenuKey || '').trim())
+        .map(m => String(m.menuKey || '').toLowerCase())
+    );
+
+    const childrenByParent = new Map();
+    const topLevelCandidates = [];
+
+    for (const m of eligible) {
+      const pKey = String(m.parentMenuKey || '').trim().toLowerCase();
+      if (pKey && parentKeySet.has(pKey)) {
+        if (canViewMenu(m.menuKey)) {
+          if (!childrenByParent.has(pKey)) childrenByParent.set(pKey, []);
+          childrenByParent.get(pKey).push(m);
+        }
+      } else {
+        topLevelCandidates.push(m);
+      }
+    }
+
+    const result = [];
+    for (const parent of topLevelCandidates) {
+      const pKey = String(parent.menuKey || '').toLowerCase();
+      const visibleChildren = childrenByParent.get(pKey) || [];
+      const selfVisible = canViewMenu(parent.menuKey);
+      if (selfVisible || visibleChildren.length > 0) {
+        result.push({
+          ...parent,
+          selfVisible,
+          children: visibleChildren
+        });
+      }
+    }
+    return result;
+  }, [menus, user, canViewMenu]);
+
+  // Auto-expand any parent group whose child (or itself with children) matches the active URL
+  useEffect(() => {
+    const keysToExpand = [];
+    for (const item of menuTree) {
+      if (!item.children || item.children.length === 0) continue;
+      const childActive = item.children.some(c => isPathMatching(location.pathname, c.path));
+      const parentActive = isPathMatching(location.pathname, item.path);
+      if (childActive || parentActive) {
+        keysToExpand.push(String(item.menuKey || '').toLowerCase());
+      }
+    }
+    if (keysToExpand.length > 0) {
+      setExpandedKeys(prev => {
+        let changed = false;
+        const next = { ...prev };
+        for (const k of keysToExpand) {
+          if (!next[k]) {
+            next[k] = true;
+            changed = true;
+          }
+        }
+        return changed ? next : prev;
+      });
+    }
+  }, [location.pathname, menuTree]);
+
+  const toggleGroup = (menuKey) => {
+    const k = String(menuKey || '').toLowerCase();
+    setExpandedKeys(prev => ({ ...prev, [k]: !prev[k] }));
+  };
 
   const navLinkClass = ({ isActive }) =>
     `flex items-center gap-3 px-4 py-3 border-l-4 transition-colors ${
       isActive
         ? 'bg-[#ffc107] text-[#003B6F] border-[#003B6F] font-semibold'
         : 'text-white border-transparent hover:bg-white/10 hover:border-white/50'
+    }`;
+
+  const childNavLinkClass = ({ isActive }) =>
+    `flex items-center gap-2.5 px-3 py-2 rounded-md text-[13.5px] transition-colors ${
+      isActive
+        ? 'bg-[#ffc107] text-[#003B6F] font-semibold shadow-sm'
+        : 'text-white/85 hover:text-white hover:bg-white/10'
     }`;
 
   const handleLogout = () => {
@@ -59,7 +190,7 @@ export default function AdminLayout() {
       <aside className="w-[260px] bg-[#243c84] text-white flex flex-col shrink-0 shadow-xl z-10 min-h-screen relative">
         <div className="p-4 border-b border-white/20 text-center flex flex-col items-center">
           <div className="bg-white rounded-md p-2 mb-4 w-4/5 mx-auto flex items-center justify-center">
-             <img src="/logo.jpg" alt="Logo" className="max-h-[40px] object-contain" />
+            <img src="/logo.jpg" alt="Logo" className="max-h-[40px] object-contain" />
           </div>
           <div className="flex flex-col items-center">
             <i className="fas fa-user-shield text-3xl text-[#ffc107] mb-2"></i>
@@ -82,7 +213,7 @@ export default function AdminLayout() {
           </div>
         </div>
 
-        <nav className="flex-1 py-4 flex flex-col gap-1 text-[15px]">
+        <nav className="flex-1 py-4 flex flex-col gap-0.5 text-[15px]">
           {user?.role === 'Applicant' ? (
             <>
               <NavLink to="/admin/trainees" className={navLinkClass}>
@@ -92,46 +223,151 @@ export default function AdminLayout() {
                 <i className="fas fa-id-card w-5 text-center"></i> ข้อมูลส่วนตัว
               </NavLink>
             </>
-          ) : (() => {
-            const isSuperAdmin = String(user?.role || '').toLowerCase() === 'superadmin';
-            const visibleMenus = menus
-              .filter(menu => menu.category !== 'DashboardBoard' && (isSuperAdmin || menu.category === 'Admin') && canViewMenu(menu.menuKey))
-              .sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0));
+          ) : (
+            menuTree.map(menu => {
+              const hasChildren = menu.children && menu.children.length > 0;
+              const pKey = String(menu.menuKey || '').toLowerCase();
+              const isExpanded = !!expandedKeys[pKey];
+              const isExternal = isExternalUrl(menu.path);
 
-            return visibleMenus.map(menu => {
-              const isExternal = menu.path?.startsWith('http://') || menu.path?.startsWith('https://');
-              if (isExternal) {
+              if (!hasChildren) {
+                if (isExternal) {
+                  return (
+                    <a
+                      key={menu.menuKey}
+                      href={menu.path}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="flex items-center gap-3 px-4 py-3 border-l-4 transition-colors text-white border-transparent hover:bg-white/10 hover:border-white/50"
+                    >
+                      <i className={`${menu.icon || 'fas fa-circle'} w-5 text-center`}></i>
+                      <span className="flex-1">{menu.menuName}</span>
+                      <i className="fas fa-arrow-up-right-from-square text-xs text-white/50"></i>
+                    </a>
+                  );
+                }
                 return (
-                  <a
+                  <NavLink
                     key={menu.menuKey}
-                    href={menu.path}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="flex items-center gap-3 px-4 py-3 border-l-4 transition-colors text-white border-transparent hover:bg-white/10 hover:border-white/50"
+                    to={menu.path}
+                    end={menu.path === '/admin' || menu.path === '/'}
+                    className={navLinkClass}
                   >
-                    <i className={`${menu.icon || 'fas fa-circle'} w-5 text-center`}></i>
+                    <i className={`${menu.icon || 'fas fa-circle'} w-5 text-center ${menu.menuKey === 'training_import' ? 'text-[#ffc107]' : ''}`}></i>
                     <span className="flex-1">{menu.menuName}</span>
-                    <i className="fas fa-arrow-up-right-from-square text-xs text-white/50"></i>
-                  </a>
+                  </NavLink>
                 );
               }
+
+              const hasActiveChild = menu.children.some(c => isPathMatching(location.pathname, c.path));
+              const isParentDirectActive = isPathMatching(location.pathname, menu.path);
+
               return (
-                <NavLink
-                  key={menu.menuKey}
-                  to={menu.path}
-                  end={menu.path === '/admin' || menu.path === '/'}
-                  className={navLinkClass}
-                >
-                  <i className={`${menu.icon || 'fas fa-circle'} w-5 text-center ${menu.menuKey === 'training_import' ? 'text-[#ffc107]' : ''}`}></i>
-                  <span>{menu.menuName}</span>
-                </NavLink>
+                <div key={menu.menuKey} className="flex flex-col">
+                  <div
+                    className={`flex items-stretch border-l-4 transition-colors ${
+                      isParentDirectActive
+                        ? 'bg-[#ffc107] text-[#003B6F] border-[#003B6F] font-semibold'
+                        : hasActiveChild
+                          ? 'bg-white/10 text-white border-[#ffc107] font-semibold'
+                          : 'text-white border-transparent hover:bg-white/10 hover:border-white/50'
+                    }`}
+                  >
+                    {menu.selfVisible && menu.path ? (
+                      isExternal ? (
+                        <a
+                          href={menu.path}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="flex-1 min-w-0 flex items-center gap-3 pl-4 pr-2 py-3"
+                        >
+                          <i className={`${menu.icon || 'fas fa-circle'} w-5 text-center shrink-0`}></i>
+                          <span className="flex-1 leading-snug">{menu.menuName}</span>
+                        </a>
+                      ) : (
+                        <NavLink
+                          to={menu.path}
+                          end={menu.path === '/admin' || menu.path === '/'}
+                          className="flex-1 min-w-0 flex items-center gap-3 pl-4 pr-2 py-3"
+                        >
+                          <i className={`${menu.icon || 'fas fa-circle'} w-5 text-center shrink-0`}></i>
+                          <span className="flex-1 leading-snug">{menu.menuName}</span>
+                        </NavLink>
+                      )
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => toggleGroup(menu.menuKey)}
+                        className="flex-1 min-w-0 flex items-center gap-3 pl-4 pr-2 py-3 text-left"
+                      >
+                        <i className={`${menu.icon || 'fas fa-circle'} w-5 text-center shrink-0`}></i>
+                        <span className="flex-1 leading-snug">{menu.menuName}</span>
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => toggleGroup(menu.menuKey)}
+                      aria-expanded={isExpanded}
+                      title={isExpanded ? 'ย่อเมนูย่อย' : 'ขยายเมนูย่อย'}
+                      className={`px-3 flex items-center gap-1.5 transition-colors cursor-pointer ${
+                        isParentDirectActive
+                          ? 'text-[#003B6F]/80 hover:text-[#003B6F] hover:bg-black/5'
+                          : 'text-white/75 hover:text-white hover:bg-white/10'
+                      }`}
+                    >
+                      <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full ${
+                        isParentDirectActive ? 'bg-[#003B6F]/15 text-[#003B6F]' : 'bg-white/15 text-white/90'
+                      }`}>
+                        {menu.children.length}
+                      </span>
+                      <i className={`fas fa-chevron-down text-[11px] transition-transform duration-200 ${isExpanded ? 'rotate-0' : '-rotate-90'}`}></i>
+                    </button>
+                  </div>
+
+                  {isExpanded && (
+                    <div className="bg-black/15 py-1.5 border-l-4 border-[#ffc107]/40">
+                      <div className="ml-4 mr-2 pl-2.5 border-l border-white/25 flex flex-col gap-0.5">
+                        {menu.children.map(child => {
+                          const childExternal = isExternalUrl(child.path);
+                          if (childExternal) {
+                            return (
+                              <a
+                                key={child.menuKey}
+                                href={child.path}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="flex items-center gap-2.5 px-3 py-2 rounded-md text-[13.5px] text-white/85 hover:text-white hover:bg-white/10 transition-colors"
+                              >
+                                <i className={`${child.icon || 'fas fa-circle'} w-4 text-center text-xs shrink-0`}></i>
+                                <span className="flex-1 leading-snug">{child.menuName}</span>
+                                <i className="fas fa-arrow-up-right-from-square text-[10px] text-white/50"></i>
+                              </a>
+                            );
+                          }
+                          return (
+                            <NavLink
+                              key={child.menuKey}
+                              to={child.path}
+                              end={child.path === '/admin' || child.path === '/'}
+                              className={childNavLinkClass}
+                            >
+                              <i className={`${child.icon || 'fas fa-circle'} w-4 text-center text-xs shrink-0 ${child.menuKey === 'training_import' ? 'text-[#ffc107]' : ''}`}></i>
+                              <span className="flex-1 leading-snug">{child.menuName}</span>
+                            </NavLink>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                </div>
               );
-            });
-          })()}
+            })
+          )}
         </nav>
 
         <div className="p-4 border-t border-white/20 mt-auto">
-          <button 
+          <button
             onClick={handleLogout}
             className="w-full flex items-center justify-center gap-2 px-4 py-2 border border-white/50 rounded hover:bg-white/10 hover:border-white transition text-white"
           >
@@ -140,8 +376,8 @@ export default function AdminLayout() {
         </div>
       </aside>
 
-      {/* Main Content */}
-      <main className="flex-1 min-w-0 p-6 md:p-8 w-full overflow-y-auto h-screen">
+      {/* Main Content - single browser scrollbar */}
+      <main className="flex-1 min-w-0 p-6 md:p-8 w-full">
         {String(user?.role || '').toLowerCase() === 'branch.manager' && (
           <BroadcastBanner audience="branch_manager" className="mb-5" />
         )}

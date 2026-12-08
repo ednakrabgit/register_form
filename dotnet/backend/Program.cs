@@ -288,6 +288,7 @@ try
             EnsureSqliteColumn("persondocument", "RejectReason", "TEXT NULL");
             EnsureSqliteColumn("persondocument", "VerifiedBy", "TEXT NULL");
             EnsureSqliteColumn("persondocument", "VerifiedAt", "TEXT NULL");
+            EnsureSqliteColumn("admin_menus", "ParentMenuKey", "TEXT NULL");
         }
         else if (context.Database.IsSqlServer())
         {
@@ -323,6 +324,7 @@ try
             "IF OBJECT_ID('trn_export_audit_log', 'U') IS NULL BEGIN CREATE TABLE trn_export_audit_log (id INT IDENTITY(1,1) PRIMARY KEY, user_id INT NULL, exporter_username NVARCHAR(150) NOT NULL, exporter_role NVARCHAR(80) NULL, report_source NVARCHAR(80) NOT NULL DEFAULT 'export_data', report_title NVARCHAR(250) NULL, file_format NVARCHAR(30) NOT NULL DEFAULT 'xlsx', file_name NVARCHAR(300) NULL, row_count INT NOT NULL DEFAULT 0, column_mode NVARCHAR(50) NULL, filter_criteria_json NVARCHAR(MAX) NULL, filter_summary NVARCHAR(600) NULL, branch_scope NVARCHAR(250) NULL, ip_address NVARCHAR(100) NULL, user_agent NVARCHAR(250) NULL, status NVARCHAR(30) NOT NULL DEFAULT 'Success', preset_name NVARCHAR(150) NULL, exported_at DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME()); END",
             "IF OBJECT_ID('mst_report_presets', 'U') IS NULL BEGIN CREATE TABLE mst_report_presets (id INT IDENTITY(1,1) PRIMARY KEY, name NVARCHAR(120) NOT NULL, description NVARCHAR(400) NULL, report_source NVARCHAR(60) NOT NULL DEFAULT 'export_data', owner_user_id INT NULL, owner_username NVARCHAR(150) NOT NULL, is_shared BIT NOT NULL DEFAULT 0, config_json NVARCHAR(MAX) NOT NULL DEFAULT '{}', use_count INT NOT NULL DEFAULT 0, last_used_at DATETIME2 NULL, created_at DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME(), updated_at DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME()); END",
             "IF OBJECT_ID('mst_announcements', 'U') IS NULL BEGIN CREATE TABLE mst_announcements (id INT IDENTITY(1,1) PRIMARY KEY, title NVARCHAR(200) NOT NULL, message NVARCHAR(1500) NOT NULL, severity NVARCHAR(20) NOT NULL DEFAULT 'Info', target_audience NVARCHAR(150) NOT NULL DEFAULT 'public,applicant,branch_manager', link_url NVARCHAR(500) NULL, link_label NVARCHAR(100) NULL, start_at DATETIME2 NULL, end_at DATETIME2 NULL, is_active BIT NOT NULL DEFAULT 1, is_dismissible BIT NOT NULL DEFAULT 1, display_order INT NOT NULL DEFAULT 0, created_by NVARCHAR(150) NULL, created_at DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME(), updated_at DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME()); END",
+            "IF OBJECT_ID('admin_menus', 'U') IS NOT NULL AND COL_LENGTH('admin_menus', 'ParentMenuKey') IS NULL BEGIN ALTER TABLE admin_menus ADD ParentMenuKey NVARCHAR(50) NULL; END",
             "DECLARE @tables TABLE (name VARCHAR(100)); INSERT INTO @tables VALUES ('mst_titles'), ('mst_gender'), ('mst_blood'), ('mst_religion'), ('mst_territories'), ('mst_expertises'), ('mst_companies'), ('mst_renew_pillars'), ('mst_renew_basic'), ('mst_renew_other'), ('mst_renew_dates'), ('mst_renew_course'), ('mst_provinces'), ('mst_districts'), ('mst_sub_districts'), ('mst_agent_regions'), ('mst_agent_branches'); DECLARE @tbl VARCHAR(100); DECLARE tbl_cursor CURSOR FOR SELECT name FROM @tables; OPEN tbl_cursor; FETCH NEXT FROM tbl_cursor INTO @tbl; WHILE @@FETCH_STATUS = 0 BEGIN IF OBJECT_ID(@tbl, 'U') IS NOT NULL BEGIN IF COL_LENGTH(@tbl, 'is_active_backend') IS NULL EXEC('ALTER TABLE ' + @tbl + ' ADD is_active_backend BIT NOT NULL DEFAULT 1;'); IF COL_LENGTH(@tbl, 'is_active_frontend') IS NULL EXEC('ALTER TABLE ' + @tbl + ' ADD is_active_frontend BIT NOT NULL DEFAULT 1;'); IF COL_LENGTH(@tbl, 'start_active_datetime') IS NULL EXEC('ALTER TABLE ' + @tbl + ' ADD start_active_datetime DATETIME NULL;'); IF COL_LENGTH(@tbl, 'end_active_datetime') IS NULL EXEC('ALTER TABLE ' + @tbl + ' ADD end_active_datetime DATETIME NULL;'); END; FETCH NEXT FROM tbl_cursor INTO @tbl; END; CLOSE tbl_cursor; DEALLOCATE tbl_cursor;"
         };
 
@@ -619,14 +621,16 @@ try
                 ("data_tools", "เคลียร์ผล 1/2 & ข้อมูลซ้ำ", "Admin", "fas fa-tools", "/admin/data-tools", 17),
                 ("oic_batch", "ส่งออก & เทียบผล คปภ. (OIC)", "Admin", "fas fa-file-export", "/admin/reports/oic-batch", 18),
                 ("reports", "รายงาน (Reports)", "Admin", "fas fa-file-excel", "/admin/reports", 19),
-                ("users", "จัดการผู้ใช้งาน & กำหนดสิทธิ์", "Admin", "fas fa-user-cog", "/admin/users", 20),
-                ("config", "ตั้งค่าระบบ (System Config)", "Admin", "fas fa-cogs", "/admin/config", 21),
+                ("config", "ตั้งค่าระบบ (System Config)", "Admin", "fas fa-cogs", "/admin/config", 20),
+                ("users", "จัดการผู้ใช้งาน & กำหนดสิทธิ์", "Admin", "fas fa-user-cog", "/admin/users", 21),
                 ("master_data", "จัดการข้อมูล (Master Data)", "Admin", "fas fa-database", "/admin/master-data", 22),
                 ("audit_logs", "ประวัติการแก้ไข (Audit Logs)", "Admin", "fas fa-history", "/admin/audit-logs", 23),
                 ("system_logs", "บันทึกระบบ (System Logs)", "Admin", "fas fa-terminal", "/admin/system-logs", 24),
                 ("registration_form", "แบบฟอร์มลงทะเบียน", "Applicant", "fas fa-edit", "/", 25),
                 ("my_registrations", "ประวัติการสมัครของผู้เข้าอบรม", "Applicant", "fas fa-id-card", "/my-registrations", 26)
             };
+
+            bool hasAnyMenuHierarchy = context.Menus.Any(x => !string.IsNullOrEmpty(x.ParentMenuKey));
 
             foreach (var m in defaultMenus)
             {
@@ -645,14 +649,36 @@ try
                 }
                 else
                 {
-                    existing.MenuName = m.Name;
                     existing.Category = m.Cat;
                     existing.Icon = m.Icon;
                     existing.Path = m.Path;
-                    existing.SortOrder = m.Sort;
+                    if (!hasAnyMenuHierarchy)
+                    {
+                        existing.MenuName = m.Name;
+                        existing.SortOrder = m.Sort;
+                    }
                 }
             }
             context.SaveChanges();
+
+            // One-time default hierarchy seed (only when no menu hierarchy has been configured yet)
+            if (!hasAnyMenuHierarchy)
+            {
+                var configMenu = context.Menus.FirstOrDefault(m => m.MenuKey == "config");
+                if (configMenu != null)
+                {
+                    var defaultConfigChildren = new[] { "users", "master_data", "audit_logs", "system_logs" };
+                    foreach (var childKey in defaultConfigChildren)
+                    {
+                        var child = context.Menus.FirstOrDefault(m => m.MenuKey == childKey);
+                        if (child != null)
+                        {
+                            child.ParentMenuKey = "config";
+                        }
+                    }
+                    context.SaveChanges();
+                }
+            }
 
             var roles = context.Roles.ToList();
             var menus = context.Menus.ToList();

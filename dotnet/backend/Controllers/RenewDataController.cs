@@ -16,26 +16,18 @@ namespace backend.Controllers
             _context = context;
         }
 
-        private async Task<int> GetAdvanceExpiryDaysAsync()
-        {
-            var config = await _context.SysConfigs.FirstOrDefaultAsync(c => c.Key == "RENEW_COURSE_EXPIRY_DAYS_ADVANCE");
-            if (config != null && int.TryParse(config.Value, out int days))
-            {
-                return days;
-            }
-            return 30;
-        }
-
         // --- Renew Dates ---
         [HttpGet("dates")]
         public async Task<IActionResult> GetRenewDates([FromQuery] bool all = false)
         {
             var query = _context.RenewDates.AsQueryable();
+            var today = backend.Services.RegistrationCutoffHelper.GetBangkokToday();
+            var advanceDays = await backend.Services.RegistrationCutoffHelper.GetAdvanceDaysAsync(_context);
+            var cutoffDate = backend.Services.RegistrationCutoffHelper.GetCutoffDate(advanceDays, today);
+
             if (!all)
             {
                 var now = DateTime.Now;
-                var advanceDays = await GetAdvanceExpiryDaysAsync();
-                var cutoffDate = DateTime.Today.AddDays(advanceDays);
                 query = query.Where(d => d.IsActiveFrontend 
                     && (d.StartActiveDatetime == null || now >= d.StartActiveDatetime) 
                     && (d.EndActiveDatetime == null || now <= d.EndActiveDatetime) 
@@ -47,6 +39,8 @@ namespace backend.Controllers
             return Ok(datesList.Select(d =>
             {
                 var st = dateSeatMap.GetValueOrDefault(d.Id) ?? new backend.Services.SeatStatsDto();
+                var closeDate = backend.Services.RegistrationCutoffHelper.GetRegistrationCloseDate(d.CourseDate, advanceDays);
+                bool isRegClosed = backend.Services.RegistrationCutoffHelper.IsRoundClosed(d.CourseDate, advanceDays, today);
                 return new
                 {
                     d.Id,
@@ -58,6 +52,9 @@ namespace backend.Controllers
                     d.StartActiveDatetime,
                     d.EndActiveDatetime,
                     d.DisplayOrder,
+                    AdvanceDays = advanceDays,
+                    RegistrationCloseDate = closeDate,
+                    IsRegistrationClosed = isRegClosed,
                     MaxSeats = d.MaxSeats,
                     WaitlistEnabled = d.WaitlistEnabled,
                     EnrolledCount = st.EnrolledCount,
@@ -116,8 +113,9 @@ namespace backend.Controllers
         public async Task<IActionResult> GetRenewMappings([FromQuery] bool all = false)
         {
             var now = DateTime.Now;
-            var advanceDays = await GetAdvanceExpiryDaysAsync();
-            var cutoffDate = DateTime.Today.AddDays(advanceDays);
+            var today = backend.Services.RegistrationCutoffHelper.GetBangkokToday();
+            var advanceDays = await backend.Services.RegistrationCutoffHelper.GetAdvanceDaysAsync(_context);
+            var cutoffDate = backend.Services.RegistrationCutoffHelper.GetCutoffDate(advanceDays, today);
 
             var query = _context.RenewOthers
                 .Join(_context.RenewPillars, o => o.PillarId, p => p.Id, (o, p) => new { o, p })
@@ -155,6 +153,8 @@ namespace backend.Controllers
             return Ok(rawMappings.Select(m =>
             {
                 var st = roSeatMap.GetValueOrDefault(m.Id) ?? new backend.Services.SeatStatsDto();
+                var closeDate = backend.Services.RegistrationCutoffHelper.GetRegistrationCloseDate(m.CourseDate, advanceDays);
+                bool isRegClosed = backend.Services.RegistrationCutoffHelper.IsRoundClosed(m.CourseDate, advanceDays, today);
                 return new
                 {
                     m.Id,
@@ -171,6 +171,9 @@ namespace backend.Controllers
                     m.StartActiveDatetime,
                     m.EndActiveDatetime,
                     m.DisplayOrder,
+                    AdvanceDays = advanceDays,
+                    RegistrationCloseDate = closeDate,
+                    IsRegistrationClosed = isRegClosed,
                     m.MaxSeats,
                     m.WaitlistEnabled,
                     EffectiveMaxSeats = st.MaxSeats,

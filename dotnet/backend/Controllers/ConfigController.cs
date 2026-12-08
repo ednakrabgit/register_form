@@ -22,7 +22,7 @@ namespace backend.Controllers
             ["SYSTEM_OPEN_PERIODS"] = ("[]", "JSON array of open periods", "system"),
             ["PDPA_CONSENT_VERSION"] = ("v1.0", "เวอร์ชันนโยบายความเป็นส่วนตัว PDPA ปัจจุบัน (เช่น v1.0, v2.0) — หากปรับเปลี่ยน ระบบจะขอความยินยอมใหม่อัตโนมัติ", "system"),
             ["PDPA_POLICY_SUMMARY"] = ("", "สรุปการเปลี่ยนแปลงนโยบาย PDPA ล่าสุด (แสดงในหน้าลงทะเบียนเมื่อต้องขอความยินยอมใหม่)", "system"),
-            ["RENEW_COURSE_EXPIRY_DAYS_ADVANCE"] = ("30", "จำนวนวันปิดรับสมัครล่วงหน้าก่อนถึงวันเปิดอบรม (สำหรับ Frontend เช่น 30 วัน หรือ 7 วัน)", "schedule"),
+            ["RENEW_COURSE_EXPIRY_DAYS_ADVANCE"] = ("30", "จำนวนวันปิดรับลงทะเบียนล่วงหน้าก่อนวันอบรมจริงในแต่ละรอบ (ค่าเริ่มต้น 30 วัน ครอบคลุมทุกหลักสูตร)", "schedule"),
             ["tab4_label_branch"] = ("สาขา *", "Label for Branch", "tab4"),
             ["tab4_hint_branch"] = ("พิมพ์เพื่อค้นหาสาขา", "Hint for Branch", "tab4"),
             ["tab4_label_region"] = ("ภาค *", "Label for Region", "tab4"),
@@ -140,6 +140,11 @@ namespace backend.Controllers
                 }
             }
 
+            var rawAdvance = configs.GetValueOrDefault(backend.Services.RegistrationCutoffHelper.ConfigKey);
+            int registrationAdvanceDays = int.TryParse(rawAdvance?.Trim(), out int parsedAdv)
+                ? Math.Clamp(parsedAdv, backend.Services.RegistrationCutoffHelper.MinAdvanceDays, backend.Services.RegistrationCutoffHelper.MaxAdvanceDays)
+                : backend.Services.RegistrationCutoffHelper.DefaultAdvanceDays;
+
             var info = new
             {
                 dotnetVersion = RuntimeInformation.FrameworkDescription,
@@ -151,6 +156,7 @@ namespace backend.Controllers
                 isSystemOnline = isOnline,
                 isRegistrationOpen = isOnline && isWithinPeriod,
                 statusMessage,
+                registrationAdvanceDays,
                 pdpaConsentVersion = string.IsNullOrWhiteSpace(configs.GetValueOrDefault("PDPA_CONSENT_VERSION")) ? "v1.0" : configs["PDPA_CONSENT_VERSION"]!.Trim(),
                 pdpaPolicySummary = configs.GetValueOrDefault("PDPA_POLICY_SUMMARY", "") ?? "",
                 databaseProvider = _context.Database.ProviderName
@@ -189,6 +195,19 @@ namespace backend.Controllers
                 {
                     return BadRequest(new { message = "Session Timeout ต้องเป็นตัวเลขและมีค่าไม่ต่ำกว่า 60 วินาที" });
                 }
+            }
+
+            // Validate RENEW_COURSE_EXPIRY_DAYS_ADVANCE if provided
+            if (updates.TryGetValue(backend.Services.RegistrationCutoffHelper.ConfigKey, out var advanceStr))
+            {
+                if (string.IsNullOrWhiteSpace(advanceStr) ||
+                    !int.TryParse(advanceStr.Trim(), out int advanceVal) ||
+                    advanceVal < backend.Services.RegistrationCutoffHelper.MinAdvanceDays ||
+                    advanceVal > backend.Services.RegistrationCutoffHelper.MaxAdvanceDays)
+                {
+                    return BadRequest(new { message = "จำนวนวันปิดรับลงทะเบียนล่วงหน้าต้องเป็นตัวเลขจำนวนเต็มระหว่าง 0 ถึง 365 วัน" });
+                }
+                updates[backend.Services.RegistrationCutoffHelper.ConfigKey] = advanceVal.ToString();
             }
 
             var keysToUpdate = updates.Keys.ToList();

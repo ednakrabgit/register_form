@@ -128,10 +128,19 @@ namespace backend.Controllers
 
         [HttpGet("renew-courses")]
         [HttpGet("courses")]
-        public async Task<IActionResult> GetRenewCourses([FromQuery] string? agentType, [FromQuery] bool all = false, [FromQuery] string? nationId = null)
+        public async Task<IActionResult> GetRenewCourses(
+            [FromQuery] string? agentType,
+            [FromQuery] bool all = false,
+            [FromQuery] string? nationId = null,
+            [FromQuery] bool includeClosedUpcoming = false)
         {
             var query = _context.RenewBasics.AsQueryable();
             var now = DateTime.Now;
+            var today = backend.Services.RegistrationCutoffHelper.GetBangkokToday();
+            var advanceDays = await backend.Services.RegistrationCutoffHelper.GetAdvanceDaysAsync(_context);
+            var cutoffDate = backend.Services.RegistrationCutoffHelper.GetCutoffDate(advanceDays, today);
+            var minCourseDate = includeClosedUpcoming ? today : cutoffDate;
+
             if (!all)
             {
                 query = query.Where(c => c.IsActiveFrontend && (c.StartActiveDatetime == null || now >= c.StartActiveDatetime) && (c.EndActiveDatetime == null || now <= c.EndActiveDatetime) && c.Status == "active");
@@ -145,7 +154,11 @@ namespace backend.Controllers
             var dateQuery = _context.RenewDates.AsQueryable();
             if (!all)
             {
-                dateQuery = dateQuery.Where(d => d.IsActiveFrontend && (d.StartActiveDatetime == null || now >= d.StartActiveDatetime) && (d.EndActiveDatetime == null || now <= d.EndActiveDatetime) && d.Status == "active");
+                dateQuery = dateQuery.Where(d => d.IsActiveFrontend
+                    && (d.StartActiveDatetime == null || now >= d.StartActiveDatetime)
+                    && (d.EndActiveDatetime == null || now <= d.EndActiveDatetime)
+                    && d.Status == "active"
+                    && d.CourseDate >= minCourseDate);
             }
 
             var rawList = await query
@@ -166,12 +179,24 @@ namespace backend.Controllers
                 .OrderBy(c => c.id)
                 .ToListAsync();
 
+            if (!all)
+            {
+                // Preserve complex courses (dateId == null, e.g. Renew 4+ IDs 9 & 10) while hiding date-bound courses whose round closed/inactive
+                rawList = rawList.Where(x => x.dateId == null || x.courseDate.HasValue).ToList();
+            }
+
             var cleanExcludeNid = !string.IsNullOrWhiteSpace(nationId) ? nationId.Replace("-", "").Trim() : null;
             var seatMap = await backend.Services.SeatAllocationHelper.GetBasicCourseSeatStatsAsync(_context, cleanExcludeNid);
 
             var data = rawList.Select(x =>
             {
                 var st = seatMap.GetValueOrDefault(x.id) ?? new backend.Services.SeatStatsDto();
+                DateTime? closeDate = x.courseDate.HasValue
+                    ? backend.Services.RegistrationCutoffHelper.GetRegistrationCloseDate(x.courseDate.Value, advanceDays)
+                    : null;
+                bool isRegClosed = backend.Services.RegistrationCutoffHelper.IsRoundClosed(x.courseDate, advanceDays, today);
+                int? daysUntil = x.courseDate.HasValue ? (int?)(x.courseDate.Value.Date - today).Days : null;
+
                 return new
                 {
                     x.id,
@@ -185,6 +210,10 @@ namespace backend.Controllers
                     x.isActiveFrontend,
                     x.startActiveDatetime,
                     x.endActiveDatetime,
+                    advanceDays,
+                    registrationCloseDate = closeDate,
+                    isRegistrationClosed = isRegClosed,
+                    daysUntilTraining = daysUntil,
                     maxSeats = st.MaxSeats,
                     waitlistEnabled = st.WaitlistEnabled,
                     enrolledCount = st.EnrolledCount,
@@ -198,22 +227,17 @@ namespace backend.Controllers
             return Ok(data);
         }
 
-        private async Task<int> GetAdvanceExpiryDaysAsync()
-        {
-            var config = await _context.SysConfigs.FirstOrDefaultAsync(c => c.Key == "RENEW_COURSE_EXPIRY_DAYS_ADVANCE");
-            if (config != null && int.TryParse(config.Value, out int days))
-            {
-                return days;
-            }
-            return 30;
-        }
-
         [HttpGet("renew-other-courses")]
-        public async Task<IActionResult> GetRenewOtherCourses([FromQuery] bool all = false, [FromQuery] string? nationId = null)
+        public async Task<IActionResult> GetRenewOtherCourses(
+            [FromQuery] bool all = false,
+            [FromQuery] string? nationId = null,
+            [FromQuery] bool includeClosedUpcoming = false)
         {
             var now = DateTime.Now;
-            var advanceDays = await GetAdvanceExpiryDaysAsync();
-            var cutoffDate = DateTime.Today.AddDays(advanceDays);
+            var today = backend.Services.RegistrationCutoffHelper.GetBangkokToday();
+            var advanceDays = await backend.Services.RegistrationCutoffHelper.GetAdvanceDaysAsync(_context);
+            var cutoffDate = backend.Services.RegistrationCutoffHelper.GetCutoffDate(advanceDays, today);
+            var minCourseDate = includeClosedUpcoming ? today : cutoffDate;
 
             var query = from o in _context.RenewOthers
                         join p in _context.RenewPillars on o.PillarId equals p.Id
@@ -224,7 +248,7 @@ namespace backend.Controllers
                             && p.IsActiveFrontend && (p.StartActiveDatetime == null || now >= p.StartActiveDatetime) && (p.EndActiveDatetime == null || now <= p.EndActiveDatetime) && p.Status == "active"
                             && d.IsActiveFrontend && (d.StartActiveDatetime == null || now >= d.StartActiveDatetime) && (d.EndActiveDatetime == null || now <= d.EndActiveDatetime) && d.Status == "active"
                             && c.IsActiveFrontend && (c.StartActiveDatetime == null || now >= c.StartActiveDatetime) && (c.EndActiveDatetime == null || now <= c.EndActiveDatetime) && c.Status == "active"
-                            && d.CourseDate >= cutoffDate
+                            && d.CourseDate >= minCourseDate
                         )
                         orderby d.CourseDate ascending, p.Id ascending, o.DisplayOrder ascending
                         select new {
@@ -268,6 +292,10 @@ namespace backend.Controllers
                 bool isAlreadyPassed = !isNonOic && passedOicSubjectIds.Contains(x.subjectId);
                 int attendedCount = isNonOic ? nonOicCounts.GetValueOrDefault(x.subjectId, 0) : (isAlreadyPassed ? 1 : 0);
                 var displayPillarName = isNonOic ? "Non-OIC" : x.pillarName;
+                var closeDate = backend.Services.RegistrationCutoffHelper.GetRegistrationCloseDate(x.courseDate, advanceDays);
+                bool isRegClosed = backend.Services.RegistrationCutoffHelper.IsRoundClosed(x.courseDate, advanceDays, today);
+                int daysUntil = (x.courseDate.Date - today).Days;
+
                 return new
                 {
                     x.id,
@@ -284,6 +312,10 @@ namespace backend.Controllers
                     x.isActiveFrontend,
                     x.startActiveDatetime,
                     x.endActiveDatetime,
+                    advanceDays,
+                    registrationCloseDate = closeDate,
+                    isRegistrationClosed = isRegClosed,
+                    daysUntilTraining = daysUntil,
                     isNonOic,
                     isAlreadyPassed,
                     attendedCount,

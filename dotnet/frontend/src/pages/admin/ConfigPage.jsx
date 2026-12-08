@@ -4,9 +4,10 @@ import { useAuth } from '../../context/AuthContext';
 import {
   Settings, Server, Calendar, Clock, ShieldCheck, ShieldAlert,
   Save, RotateCcw, Plus, Trash2, CheckCircle2, AlertTriangle,
-  Code2, Eye, RefreshCw, Layers, FileText, Info, HelpCircle, Megaphone
+  Code2, Eye, RefreshCw, Layers, FileText, Info, HelpCircle, Megaphone, ListTree
 } from 'lucide-react';
 import AnnouncementConfigPanel from '../../components/AnnouncementConfigPanel';
+import MenuHierarchyPanel from '../../components/MenuHierarchyPanel';
 
 const API_BASE = API_BASE_URL;
 
@@ -170,6 +171,16 @@ export default function ConfigPage() {
       return;
     }
 
+    const rawAdvance = configs['RENEW_COURSE_EXPIRY_DAYS_ADVANCE'];
+    if (rawAdvance !== undefined && rawAdvance !== null) {
+      const trimmedAdvance = String(rawAdvance).trim();
+      const advanceNum = Number.parseInt(trimmedAdvance, 10);
+      if (!/^\d+$/.test(trimmedAdvance) || Number.isNaN(advanceNum) || advanceNum < 0 || advanceNum > 365) {
+        setFeedback({ type: 'error', message: 'จำนวนวันปิดรับลงทะเบียนล่วงหน้าต้องเป็นตัวเลขจำนวนเต็มระหว่าง 0 ถึง 365 วัน' });
+        return;
+      }
+    }
+
     setIsSaving(true);
     setFeedback({ type: '', message: '' });
 
@@ -258,6 +269,8 @@ export default function ConfigPage() {
   const isOnline = configs['SYSTEM_IS_ONLINE'] === 'true';
   const sessionSeconds = Number.parseInt(configs['SESSION_TIMEOUT'] || '3600', 10);
   const sessionMinutes = Math.floor(sessionSeconds / 60);
+  const parsedAdvanceDays = Number.parseInt(configs['RENEW_COURSE_EXPIRY_DAYS_ADVANCE'] ?? '30', 10);
+  const advanceDaysVal = Number.isNaN(parsedAdvanceDays) ? 30 : Math.max(0, Math.min(365, parsedAdvanceDays));
 
   if (isLoading) {
     return (
@@ -350,7 +363,7 @@ export default function ConfigPage() {
       )}
 
       {/* Tab Navigation */}
-      <div className="flex border-b border-slate-200 bg-white px-4 rounded-t-2xl shadow-sm gap-2">
+      <div className="flex flex-wrap border-b border-slate-200 bg-white px-4 rounded-t-2xl shadow-sm gap-2">
         <button
           onClick={() => setActiveTab('schedule')}
           className={`py-3.5 px-4 font-semibold text-sm flex items-center gap-2 border-b-2 transition-colors ${
@@ -397,6 +410,18 @@ export default function ConfigPage() {
         >
           <Megaphone className="w-4 h-4" />
           4. ประกาศข่าวสาร &amp; แบนเนอร์
+        </button>
+
+        <button
+          onClick={() => setActiveTab('menus')}
+          className={`py-3.5 px-4 font-semibold text-sm flex items-center gap-2 border-b-2 transition-colors ${
+            activeTab === 'menus'
+              ? 'border-primary text-primary'
+              : 'border-transparent text-slate-500 hover:text-slate-800 hover:border-slate-300'
+          }`}
+        >
+          <ListTree className="w-4 h-4" />
+          5. จัดการเมนูหลัก &amp; เมนูย่อย
         </button>
       </div>
 
@@ -621,11 +646,11 @@ export default function ConfigPage() {
                   <div className="flex items-center gap-2">
                     <Calendar className="w-5 h-5 text-amber-600" />
                     <h3 className="text-base font-bold text-slate-900">
-                      วันหมดอายุการเปิดรับสมัครวิชาอบรมล่วงหน้า (RENEW_COURSE_EXPIRY_DAYS_ADVANCE)
+                      กำหนดจำนวนวันปิดรับลงทะเบียนล่วงหน้าก่อนวันอบรมจริง (RENEW_COURSE_EXPIRY_DAYS_ADVANCE)
                     </h3>
                   </div>
                   <p className="text-slate-500 text-xs mt-0.5">
-                    กำหนดจำนวนวันปิดรับสมัครล่วงหน้าก่อนถึงวันเปิดอบรมจริง สำหรับหน้าผู้สมัคร (Frontend) เช่น 30 วัน หรือ 7 วัน เมื่อถึงกำหนดเวลา ระบบจะซ่อนวันอบรมนั้นที่หน้าสมัครโดยอัตโนมัติ (แต่ในหน้า Admin ยังคงเห็นครบถ้วน)
+                    ผู้สมัครต้องลงทะเบียนล่วงหน้าอย่างน้อย X วันก่อนวันอบรมจริง ระบบจะปิดรับลงทะเบียนในแต่ละรอบโดยอัตโนมัติก่อนวันอบรมจริง X วัน (ค่าเริ่มต้น 30 วัน ครอบคลุมทั้งหลักสูตรขอรับ/ขอต่อ 1–3 และขอต่อ 4+ แต่หน้า Admin ยังคงเห็นครบทุกรอบ)
                   </p>
                 </div>
 
@@ -705,15 +730,14 @@ export default function ConfigPage() {
                       <span className="text-amber-800">วันอบรมเร็วที่สุดที่มองเห็นได้:</span>
                       <span className="font-bold text-emerald-800">
                         {(() => {
-                          const days = Number.parseInt(configs['RENEW_COURSE_EXPIRY_DAYS_ADVANCE'] || '30', 10) || 0;
                           const d = new Date();
-                          d.setDate(d.getDate() + days);
+                          d.setDate(d.getDate() + advanceDaysVal);
                           return d.toLocaleDateString('th-TH', { year: 'numeric', month: 'long', day: 'numeric' });
                         })()}
                       </span>
                     </div>
                     <div className="pt-1 text-[11px] text-amber-800/90 leading-relaxed">
-                      💡 <strong>หลักการทำงาน:</strong> หากวันเปิดอบรมใดเหลือเวลาน้อยกว่า <strong>{configs['RENEW_COURSE_EXPIRY_DAYS_ADVANCE'] || 30} วัน</strong> ระบบจะถือว่าหมดเขตรับสมัคร และปิดการแสดงผลที่หน้าสมัครของผู้ใช้ทันที
+                      💡 <strong>หลักการทำงาน:</strong> ทุกรอบที่มีวันอบรมจริงเหลือน้อยกว่า <strong>{advanceDaysVal} วัน</strong> ระบบจะปิดรับลงทะเบียนรอบนั้นๆ ทั้งหน้าเว็บและ API หลังบ้านโดยอัตโนมัติ
                     </div>
                   </div>
                 </div>
@@ -1119,10 +1143,17 @@ export default function ConfigPage() {
         {activeTab === 'announcements' && (
           <AnnouncementConfigPanel canEdit={canEdit} />
         )}
+
+        {/* ======================================================== */}
+        {/* TAB 5: MENU HIERARCHY (PARENT & SUB-MENUS) */}
+        {/* ======================================================== */}
+        {activeTab === 'menus' && (
+          <MenuHierarchyPanel canEdit={canEdit} />
+        )}
       </div>
 
       {/* Action Footer Bar (for SysConfig tabs 1-3) */}
-      {activeTab !== 'announcements' && (
+      {activeTab !== 'announcements' && activeTab !== 'menus' && (
       <div className="sticky bottom-4 z-20 bg-white/95 backdrop-blur-md p-4 rounded-2xl shadow-xl border border-slate-200 flex flex-col sm:flex-row justify-between items-center gap-3">
         <div className="flex items-center gap-2">
           {canEdit && (

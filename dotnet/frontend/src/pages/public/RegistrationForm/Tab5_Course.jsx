@@ -6,8 +6,18 @@ import Select from '../../../components/Select';
 import TrainingHours5ySummary from '../../../components/TrainingHours5ySummary';
 
 export default function Tab5Course() {
-  const { nextStep, prevStep, formData, updateData } = useRegistration();
+  const { nextStep, prevStep, formData, updateData, sysConfig } = useRegistration();
   const [errors, setErrors] = useState({});
+
+  const parsedAdvanceDays = Number.parseInt(sysConfig?.RENEW_COURSE_EXPIRY_DAYS_ADVANCE ?? '30', 10);
+  const advanceDays = Number.isNaN(parsedAdvanceDays) ? 30 : Math.max(0, parsedAdvanceDays);
+
+  const formatThaiDate = (dateStr) => {
+    if (!dateStr) return '';
+    const d = new Date(dateStr);
+    if (Number.isNaN(d.getTime())) return '';
+    return d.toLocaleDateString('th-TH', { year: 'numeric', month: 'short', day: 'numeric' });
+  };
 
   const handleCheckboxChange = (name, value, isChecked) => {
     const currentArray = formData[name] || [];
@@ -61,7 +71,11 @@ export default function Tab5Course() {
       newErrors.trainingDate = 'กรุณาเลือกรอบวันอบรม';
     }
 
-    if (formData.courseType && !isComplex && selectedCourseObj?.isFull && !selectedCourseObj?.waitlistEnabled) {
+    if (formData.courseType && !isComplex && selectedCourseObj?.isRegistrationClosed) {
+      const adv = selectedCourseObj.advanceDays ?? advanceDays;
+      const closeLabel = formatThaiDate(selectedCourseObj.registrationCloseDate);
+      newErrors.courseType = `ขออภัย รอบอบรม "${selectedCourseObj.courseName}" ปิดรับลงทะเบียนแล้ว (ต้องลงทะเบียนล่วงหน้าอย่างน้อย ${adv} วันก่อนวันอบรมจริง${closeLabel ? ` ปิดรับหลังวันที่ ${closeLabel}` : ''})`;
+    } else if (formData.courseType && !isComplex && selectedCourseObj?.isFull && !selectedCourseObj?.waitlistEnabled) {
       newErrors.trainingDate = `ขออภัย รอบอบรม "${selectedCourseObj.courseName}" เต็มแล้ว (${selectedCourseObj.enrolledCount}/${selectedCourseObj.maxSeats} ที่นั่ง)`;
     }
 
@@ -73,12 +87,19 @@ export default function Tab5Course() {
       if (validSelected.length === 0) {
         newErrors.selectedSubjects = 'กรุณาเลือกวิชาที่ประสงค์จะเข้าอบรมอย่างน้อย 1 วิชา';
       } else {
+        const closedCutoffSelected = renewOtherOptions.find(opt =>
+          validSelected.some(val => val.toString().trim() === opt.id.toString() || val.toString().trim() === opt.name) &&
+          opt.isRegistrationClosed
+        );
         const closedFullSelected = renewOtherOptions.find(opt =>
           validSelected.some(val => val.toString().trim() === opt.id.toString() || val.toString().trim() === opt.name) &&
           opt.isFull &&
           !opt.waitlistEnabled
         );
-        if (closedFullSelected) {
+        if (closedCutoffSelected) {
+          const adv = closedCutoffSelected.advanceDays ?? advanceDays;
+          newErrors.selectedSubjects = `ขออภัย รอบวิชา "${closedCutoffSelected.subjectName || closedCutoffSelected.name}" ปิดรับลงทะเบียนแล้ว (ต้องลงทะเบียนก่อนวันอบรมจริงอย่างน้อย ${adv} วัน) กรุณาเลือกรอบอื่น`;
+        } else if (closedFullSelected) {
           newErrors.selectedSubjects = `ขออภัย วิชา "${closedFullSelected.name}" เต็มแล้ว (${closedFullSelected.enrolledCount}/${closedFullSelected.maxSeats} ที่นั่ง) กรุณายกเลิกวิชานี้และเลือกวิชาอื่น`;
         } else {
           const duplicateOicSelected = renewOtherOptions.find(opt => {
@@ -131,11 +152,10 @@ export default function Tab5Course() {
       setRefreshingSeats(true);
       const agentType = formData.agentType || 'agent';
       const nidQuery = cleanNationIdParam.length === 13 ? `&nationId=${cleanNationIdParam}` : '';
-      const nidFirstQuery = cleanNationIdParam.length === 13 ? `?nationId=${cleanNationIdParam}` : '';
 
       const [coursesRes, otherRes] = await Promise.all([
-        fetch(`${API_BASE_URL}/masterdata/renew-courses?agentType=${agentType}${nidQuery}`),
-        fetch(`${API_BASE_URL}/masterdata/renew-other-courses${nidFirstQuery}`)
+        fetch(`${API_BASE_URL}/masterdata/renew-courses?agentType=${agentType}${nidQuery}&includeClosedUpcoming=true`),
+        fetch(`${API_BASE_URL}/masterdata/renew-other-courses?includeClosedUpcoming=true${nidQuery}`)
       ]);
       if (coursesRes.ok) {
         setCourseOptions(await coursesRes.json());
@@ -148,6 +168,10 @@ export default function Tab5Course() {
           subjectName: item.subjectName,
           name: item.displayName,
           courseDate: item.courseDate,
+          advanceDays: item.advanceDays,
+          registrationCloseDate: item.registrationCloseDate,
+          isRegistrationClosed: Boolean(item.isRegistrationClosed),
+          daysUntilTraining: item.daysUntilTraining,
           pillarId: item.pillarId,
           isNonOic: Boolean(item.isNonOic || item.pillarId === 4),
           isAlreadyPassed: Boolean(item.isAlreadyPassed),
@@ -296,38 +320,64 @@ export default function Tab5Course() {
       </div>
       
       <form onSubmit={handleNext} noValidate>
+        <div className="mb-5 p-3.5 rounded-lg border border-amber-200 bg-amber-50/80 text-amber-900 text-xs sm:text-sm flex items-start gap-2.5">
+          <i className="fas fa-calendar-times text-amber-600 mt-0.5"></i>
+          <div>
+            <strong>เงื่อนไขระยะเวลาลงทะเบียน:</strong> ผู้สมัครต้องลงทะเบียนล่วงหน้าอย่างน้อย <strong>{advanceDays} วัน</strong> ก่อนวันอบรมจริง ระบบจะปิดรับลงทะเบียนแต่ละรอบก่อนวันอบรมจริง {advanceDays} วัน
+          </div>
+        </div>
+
         <div className="mb-6">
           <span className="block mb-2 font-medium text-textMain">ระดับคอร์ส <span className="text-red-500 font-bold">*</span></span>
           <div className="flex flex-col gap-3">
             {courseOptions.map((course, idx) => {
               const isClosedFull = Boolean(course.dateId !== null && course.maxSeats > 0 && course.isFull && !course.waitlistEnabled);
+              const isClosedCutoff = Boolean(course.dateId !== null && course.isRegistrationClosed);
+              const isDisabled = isClosedFull || isClosedCutoff;
+              const adv = course.advanceDays ?? advanceDays;
+              const closeLabel = formatThaiDate(course.registrationCloseDate);
               return (
                 <label
                   key={idx}
                   className={`flex flex-wrap items-center justify-between gap-2 p-3 border rounded-md transition-colors ${
-                    isClosedFull
-                      ? 'bg-gray-100 opacity-65 cursor-not-allowed border-gray-200'
+                    isDisabled
+                      ? 'bg-gray-100 opacity-70 cursor-not-allowed border-gray-200'
                       : `bg-white cursor-pointer ${errors.courseType ? 'border-error' : 'hover:bg-gray-50'}`
                   }`}
                 >
-                  <div className="flex items-center gap-3">
+                  <div className="flex items-center gap-3 flex-wrap">
                     <input
                       type="radio"
                       name="courseType"
                       className="w-4 h-4 accent-primary"
                       value={course.id?.toString()}
-                      disabled={isClosedFull}
+                      disabled={isDisabled}
                       checked={formData.courseType === course.id?.toString()}
                       onChange={() => {
-                        if (isClosedFull) return;
+                        if (isDisabled) return;
                         const stampedKeep = Array.isArray(formData.stampedPreviousCourses) ? formData.stampedPreviousCourses : [];
                         updateData({ courseType: course.id?.toString(), trainingDate: '', previousCourses: stampedKeep, selectedSubjects: [] });
                         if (errors.courseType) setErrors(prev => ({ ...prev, courseType: '' }));
                       }}
                     />
-                    <span className="font-medium text-gray-800">{course.courseName}</span>
+                    <span className="font-medium text-gray-800">
+                      {course.courseName}
+                      {course.dateDisplay ? <span className="text-slate-500 font-normal ml-1.5">({course.dateDisplay})</span> : null}
+                    </span>
+                    {isClosedCutoff && (
+                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-rose-100 text-rose-800 border border-rose-300 shrink-0">
+                        <i className="fas fa-lock text-[10px]"></i>
+                        ปิดรับลงทะเบียนแล้ว (ปิดก่อนวันอบรม {adv} วัน{closeLabel ? ` • ปิดรับ ${closeLabel}` : ''})
+                      </span>
+                    )}
+                    {!isClosedCutoff && course.dateId !== null && closeLabel && (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-blue-50 text-blue-700 border border-blue-200 shrink-0">
+                        <i className="fas fa-calendar-check text-[10px]"></i>
+                        เปิดรับถึง {closeLabel}
+                      </span>
+                    )}
                   </div>
-                  {course.dateId !== null && renderSeatBadge(course)}
+                  {course.dateId !== null && !isClosedCutoff && renderSeatBadge(course)}
                 </label>
               );
             })}
@@ -403,7 +453,11 @@ export default function Tab5Course() {
               <span className="text-error text-sm block mb-1">* เลือกได้มากกว่า 1 วิชา *</span>
               <span className="text-error text-sm block mb-2">* วิชา คปภ. (Pillar 1–3) ที่เคยอบรมผ่านแล้วในรอบ 5 ปีปัจจุบันจะถูกล็อกไม่ให้ลงทะเบียนซ้ำ • หลักสูตร Non-OIC ไม่นับ ชม. แต่ลงทะเบียนอบรมได้ไม่จำกัดครั้ง *</span>
               <div className="flex flex-col gap-3">
-                {renewOtherOptions.slice().sort((a, b) => {
+                {renewOtherOptions.length === 0 ? (
+                  <div className="p-4 border border-dashed border-slate-300 rounded-md bg-slate-50 text-slate-600 text-sm text-center">
+                    ขณะนี้ไม่มีรอบอบรมที่เปิดรับลงทะเบียน (ต้องลงทะเบียนล่วงหน้าอย่างน้อย {advanceDays} วันก่อนวันอบรมจริง)
+                  </div>
+                ) : renewOtherOptions.slice().sort((a, b) => {
                   const dateA = a.courseDate ? new Date(a.courseDate).getTime() : 0;
                   const dateB = b.courseDate ? new Date(b.courseDate).getTime() : 0;
                   if (dateA !== dateB) return dateA - dateB;
@@ -422,7 +476,10 @@ export default function Tab5Course() {
                   );
                   const isAlreadyTaken = !isNonOic && passedBySubjectId;
                   const isClosedFull = Boolean(otherCourse.maxSeats > 0 && otherCourse.isFull && !otherCourse.waitlistEnabled);
-                  const isDisabled = isAlreadyTaken || isClosedFull;
+                  const isClosedCutoff = Boolean(otherCourse.isRegistrationClosed);
+                  const isDisabled = isAlreadyTaken || isClosedFull || isClosedCutoff;
+                  const adv = otherCourse.advanceDays ?? advanceDays;
+                  const closeLabel = formatThaiDate(otherCourse.registrationCloseDate);
                   return (
                     <label key={idx} className={`flex flex-wrap items-center justify-between gap-2 p-3 border rounded-md ${
                       isDisabled
@@ -437,7 +494,7 @@ export default function Tab5Course() {
                           name="selectedSubjects"
                           className={`mt-1 w-4 h-4 ${isDisabled ? '' : 'accent-primary cursor-pointer'}`}
                           value={otherCourse.id}
-                          checked={!isAlreadyTaken && (formData.selectedSubjects || []).some(val => {
+                          checked={!isAlreadyTaken && !isClosedCutoff && (formData.selectedSubjects || []).some(val => {
                             const strVal = val.toString().trim();
                             if (strVal === otherCourse.id.toString()) return true;
                             if (otherCourse.name === strVal) return true;
@@ -449,6 +506,16 @@ export default function Tab5Course() {
                         />
                         <div className="flex flex-wrap items-center gap-1.5">
                           <span className="text-sm">{otherCourse.name}</span>
+                          {isClosedCutoff && (
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-800 border border-rose-300">
+                              ปิดรับลงทะเบียนแล้ว (ปิดก่อนวันอบรม {adv} วัน)
+                            </span>
+                          )}
+                          {!isClosedCutoff && closeLabel && (
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-blue-50 text-blue-700 border border-blue-200">
+                              ปิดรับสมัคร {closeLabel}
+                            </span>
+                          )}
                           {isAlreadyTaken && (
                             <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300">
                               ✓ ผ่านแล้ว — ลงซ้ำไม่ได้
@@ -461,7 +528,7 @@ export default function Tab5Course() {
                           )}
                         </div>
                       </div>
-                      {renderSeatBadge(otherCourse)}
+                      {!isClosedCutoff && renderSeatBadge(otherCourse)}
                     </label>
                   );
                 })}
@@ -478,21 +545,35 @@ export default function Tab5Course() {
             <div className="flex flex-col gap-3">
               {(() => {
                 const isClosedFull = Boolean(selectedCourseObj.maxSeats > 0 && selectedCourseObj.isFull && !selectedCourseObj.waitlistEnabled);
+                const isClosedCutoff = Boolean(selectedCourseObj.isRegistrationClosed);
+                const isDisabled = isClosedFull || isClosedCutoff;
+                const adv = selectedCourseObj.advanceDays ?? advanceDays;
+                const closeLabel = formatThaiDate(selectedCourseObj.registrationCloseDate);
                 return (
-                  <label className={`flex flex-wrap items-center justify-between gap-2 p-3 border rounded-md ${isClosedFull ? 'bg-gray-100 opacity-65 cursor-not-allowed' : 'bg-white cursor-pointer hover:bg-gray-50'} ${errors.trainingDate ? 'border-error' : ''}`}>
-                    <div className="flex items-center gap-3">
+                  <label className={`flex flex-wrap items-center justify-between gap-2 p-3 border rounded-md ${isDisabled ? 'bg-gray-100 opacity-70 cursor-not-allowed' : 'bg-white cursor-pointer hover:bg-gray-50'} ${errors.trainingDate ? 'border-error' : ''}`}>
+                    <div className="flex items-center gap-3 flex-wrap">
                       <input
                         type="radio"
                         name="trainingDate"
                         className="w-4 h-4 accent-primary"
-                        disabled={isClosedFull}
+                        disabled={isDisabled}
                         value={selectedCourseObj.dateId?.toString()}
-                        checked={formData.trainingDate === selectedCourseObj.dateId?.toString()}
+                        checked={!isClosedCutoff && formData.trainingDate === selectedCourseObj.dateId?.toString()}
                         onChange={(e) => { updateData({ trainingDate: e.target.value }); if (errors.trainingDate) setErrors(prev => ({ ...prev, trainingDate: '' })); }}
                       />
                       <span>{selectedCourseObj.dateDisplay}</span>
+                      {isClosedCutoff && (
+                        <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-rose-100 text-rose-800 border border-rose-300">
+                          ปิดรับลงทะเบียนแล้ว (ปิดก่อนวันอบรม {adv} วัน{closeLabel ? ` • ปิดรับ ${closeLabel}` : ''})
+                        </span>
+                      )}
+                      {!isClosedCutoff && closeLabel && (
+                        <span className="px-2 py-0.5 rounded-full text-[11px] font-medium bg-blue-50 text-blue-700 border border-blue-200">
+                          เปิดรับถึง {closeLabel}
+                        </span>
+                      )}
                     </div>
-                    {renderSeatBadge(selectedCourseObj)}
+                    {!isClosedCutoff && renderSeatBadge(selectedCourseObj)}
                   </label>
                 );
               })()}

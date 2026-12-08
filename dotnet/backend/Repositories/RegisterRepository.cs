@@ -295,8 +295,11 @@ namespace backend.Repositories
                     .ToList()
                 : (register.PreviousCourses == null ? previousDb5yIds : new List<int>());
 
-            // 9.1 PersonCourse (Transaction + Atomic Seat Check & Waitlist Reservation)
+            // 9.1 PersonCourse (Transaction + Advance Cutoff Validation + Atomic Seat Check & Waitlist Reservation)
             var seatAllocations = new List<SeatAllocationResultDto>();
+            var advanceDays = await RegistrationCutoffHelper.GetAdvanceDaysAsync(_context);
+            var today = RegistrationCutoffHelper.GetBangkokToday();
+
             if (int.TryParse(register.CourseType, out var courseId))
             {
                 if (courseId == 9 || courseId == 10) // "ขอต่อใบอนุญาต 4" (Agent and Broker)
@@ -309,6 +312,9 @@ namespace backend.Repositories
                         var renewOthersMap = await _context.RenewOthers
                             .AsNoTracking()
                             .ToDictionaryAsync(o => o.Id, o => o);
+                        var renewDatesMap = await _context.RenewDates
+                            .AsNoTracking()
+                            .ToDictionaryAsync(d => d.Id, d => d);
                         var pillarNamesMap = await _context.RenewPillars
                             .AsNoTracking()
                             .ToDictionaryAsync(p => p.Id, p => p.Name);
@@ -323,11 +329,18 @@ namespace backend.Repositories
                             {
                                 if (renewOthersMap.TryGetValue(subId, out var ro))
                                 {
+                                    var subjName = subjectNamesMap.GetValueOrDefault(ro.SubjectId) ?? $"วิชา #{ro.SubjectId}";
+                                    if (renewDatesMap.TryGetValue(ro.DateId, out var rd) &&
+                                        RegistrationCutoffHelper.IsRoundClosed(rd.CourseDate, advanceDays, today))
+                                    {
+                                        var closeDate = RegistrationCutoffHelper.GetRegistrationCloseDate(rd.CourseDate, advanceDays);
+                                        throw new RegistrationClosedException(subjName, rd.CourseDate, closeDate, advanceDays);
+                                    }
+
                                     pillarNamesMap.TryGetValue(ro.PillarId, out var pName);
                                     bool isNonOic = TrainingHoursHelper.IsNonOicPillar(ro.PillarId, pName);
                                     if (!isNonOic && passedOicSubjectIds.Contains(ro.SubjectId))
                                     {
-                                        var subjName = subjectNamesMap.GetValueOrDefault(ro.SubjectId) ?? $"วิชา #{ro.SubjectId}";
                                         throw new DuplicatePassedSubjectException(ro.SubjectId, subjName);
                                     }
                                 }
@@ -350,6 +363,19 @@ namespace backend.Repositories
                 {
                     // Normal courses
                     int? dId = int.TryParse(register.TrainingDate, out var parsedDateId) ? parsedDateId : null;
+                    var basicCourse = await _context.RenewBasics.AsNoTracking().FirstOrDefaultAsync(b => b.Id == courseId);
+                    int? effectiveDateId = dId ?? basicCourse?.DateId;
+                    if (effectiveDateId.HasValue)
+                    {
+                        var rd = await _context.RenewDates.AsNoTracking().FirstOrDefaultAsync(d => d.Id == effectiveDateId.Value);
+                        if (rd != null && RegistrationCutoffHelper.IsRoundClosed(rd.CourseDate, advanceDays, today))
+                        {
+                            var closeDate = RegistrationCutoffHelper.GetRegistrationCloseDate(rd.CourseDate, advanceDays);
+                            var courseName = basicCourse?.CourseName ?? $"หลักสูตร #{courseId}";
+                            throw new RegistrationClosedException(courseName, rd.CourseDate, closeDate, advanceDays);
+                        }
+                    }
+
                     var alloc = await SeatAllocationHelper.ReserveBasicCourseSeatAsync(_context, cleanNationId, courseId, dId);
                     seatAllocations.Add(alloc);
                     _context.PersonCourses.Add(new PersonCourse

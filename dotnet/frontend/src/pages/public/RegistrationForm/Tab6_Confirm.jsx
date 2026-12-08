@@ -116,7 +116,7 @@ export default function Tab6Confirm() {
       
       if (!res.ok) {
         const errData = await res.json().catch(() => ({}));
-        if (res.status === 409 || errData.code === 'SEAT_FULL' || errData.code === 'DUPLICATE_PASSED_SUBJECT') {
+        if (res.status === 409 || errData.code === 'SEAT_FULL' || errData.code === 'DUPLICATE_PASSED_SUBJECT' || errData.code === 'REGISTRATION_CLOSED') {
           setShowConfirmModal(false);
           alert(errData.message || 'ขออภัย รอบ/วิชาที่ท่านเลือกไม่สามารถลงทะเบียนได้ กรุณาตรวจสอบอีกครั้ง');
           if (setStep) setStep(5);
