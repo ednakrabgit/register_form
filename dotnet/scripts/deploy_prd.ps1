@@ -21,6 +21,7 @@ param(
     [switch]$DryRun,
     [switch]$SkipTests,
     [switch]$SkipBackup,
+    [switch]$UseDockerDotnet,
     [string]$VmName = "free-tier-vm",
     [string]$Zone = "us-central1-a",
     [string]$Project = "project-86010b3e-ea84-4c5a-8ec",
@@ -62,7 +63,23 @@ try {
     # Stage 1: Preflight Checks
     # -------------------------------------------------------------------------
     Write-Stage 1 "Preflight Checks (Tools & Git State)"
-    Assert-Tool "dotnet"
+    if (-not (Get-Command "gcloud" -ErrorAction SilentlyContinue)) {
+        $gcloudCandidates = @(
+            "$env:LOCALAPPDATA\Google\Cloud SDK\google-cloud-sdk\bin",
+            "C:\Program Files (x86)\Google\Cloud SDK\google-cloud-sdk\bin",
+            "C:\Program Files\Google\Cloud SDK\google-cloud-sdk\bin"
+        )
+        foreach ($cand in $gcloudCandidates) {
+            if (Test-Path (Join-Path $cand "gcloud.cmd")) {
+                $env:PATH = "$cand;$env:PATH"
+                break
+            }
+        }
+    }
+    if ($env:SSL_CERT_FILE -and -not $env:CLOUDSDK_CORE_CUSTOM_CA_CERTS_FILE) {
+        $env:CLOUDSDK_CORE_CUSTOM_CA_CERTS_FILE = $env:SSL_CERT_FILE
+    }
+    if ($UseDockerDotnet) { Assert-Tool "docker" } else { Assert-Tool "dotnet" }
     Assert-Tool "npm"
     Assert-Tool "tar"
     if (-not $DryRun) { Assert-Tool "gcloud" }
@@ -92,8 +109,12 @@ try {
     } elseif (-not (Test-Path $testsProj)) {
         throw "Test project not found at: $testsProj"
     } else {
-        $env:DOTNET_ROLL_FORWARD = "Major"
-        dotnet test $testsProj --verbosity minimal
+        if ($UseDockerDotnet) {
+            docker run --rm -v "${dotnetRoot}:/src" -w /src mcr.microsoft.com/dotnet/sdk:8.0 dotnet test backend.Tests/backend.Tests.csproj --verbosity minimal
+        } else {
+            $env:DOTNET_ROLL_FORWARD = "Major"
+            dotnet test $testsProj --verbosity minimal
+        }
         if ($LASTEXITCODE -ne 0) {
             throw "Automated tests FAILED! Production deployment aborted to prevent regressions."
         }
@@ -122,7 +143,11 @@ try {
     New-Item -ItemType Directory -Path "$stageDir\backend\out_linux" -Force | Out-Null
     New-Item -ItemType Directory -Path "$stageDir\frontend\dist" -Force | Out-Null
 
-    dotnet publish "$backendDir\backend.csproj" -c Release -r linux-x64 --no-self-contained -o "$stageDir\backend\out_linux"
+    if ($UseDockerDotnet) {
+        docker run --rm -v "${dotnetRoot}:/src" -v "${stageDir}:/stage" -w /src mcr.microsoft.com/dotnet/sdk:8.0 dotnet publish backend/backend.csproj -c Release -r linux-x64 --no-self-contained -o /stage/backend/out_linux
+    } else {
+        dotnet publish "$backendDir\backend.csproj" -c Release -r linux-x64 --no-self-contained -o "$stageDir\backend\out_linux"
+    }
     if ($LASTEXITCODE -ne 0) { throw "Backend dotnet publish failed!" }
 
     # CRITICAL SAFETY GUARD: Strip any local DB or Production config before packaging
