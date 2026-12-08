@@ -22,6 +22,14 @@ export default function TraineesList() {
   const [total, setTotal] = useState(0);
   const [sortBy, setSortBy] = useState('date');
   const [sortDir, setSortDir] = useState('desc');
+  const [statusFilter, setStatusFilter] = useState('all');
+  const [summary, setSummary] = useState({
+    totalPersons: 0,
+    confirmedCount: 0,
+    pendingCount: 0,
+    totalRegistrations: 0,
+    totalCourses: 0
+  });
 
   const [selectedTrainee, setSelectedTrainee] = useState(null);
   const [documents, setDocuments] = useState([]);
@@ -125,7 +133,17 @@ export default function TraineesList() {
     setLoading(true);
     try {
       const token = localStorage.getItem('authToken') || localStorage.getItem('admin_token');
-      const qs = new URLSearchParams({ search: searchTerm, page, pageSize: String(pageSize) === 'All' ? 0 : pageSize, sortBy, sortDir });
+      const paramsObj = {
+        search: searchTerm,
+        page,
+        pageSize: String(pageSize) === 'All' ? 0 : pageSize,
+        sortBy,
+        sortDir
+      };
+      if (statusFilter !== 'all') {
+        paramsObj.status = statusFilter;
+      }
+      const qs = new URLSearchParams(paramsObj);
       const response = await fetch(`${API_BASE_URL}/admin/trainees?${qs.toString()}`, {
         headers: { 'Authorization': `Bearer ${token}` }
       });
@@ -134,9 +152,23 @@ export default function TraineesList() {
         if (res.data) {
           setTrainees(res.data);
           setTotal(res.total);
+          setSummary({
+            totalPersons: res.summary?.totalPersons ?? res.total ?? 0,
+            confirmedCount: res.summary?.confirmedCount ?? 0,
+            pendingCount: res.summary?.pendingCount ?? 0,
+            totalRegistrations: res.summary?.totalRegistrations ?? 0,
+            totalCourses: res.summary?.totalCourses ?? 0
+          });
         } else {
           setTrainees(res);
           setTotal(res.length);
+          setSummary({
+            totalPersons: res.length,
+            confirmedCount: 0,
+            pendingCount: 0,
+            totalRegistrations: 0,
+            totalCourses: 0
+          });
         }
       }
     } catch (error) {
@@ -148,7 +180,7 @@ export default function TraineesList() {
 
   useEffect(() => {
     void fetchTrainees();
-  }, [page, pageSize, sortBy, sortDir]);
+  }, [page, pageSize, sortBy, sortDir, statusFilter]);
 
   const handleSearch = (e) => {
     e.preventDefault();
@@ -443,17 +475,17 @@ export default function TraineesList() {
           </div>
         </div>
       )}
-      <div className="flex flex-col md:flex-row justify-between items-center mb-6 gap-4">
+      <div className="flex flex-col md:flex-row justify-between md:items-center mb-5 gap-4">
         <h2 className="text-2xl font-bold text-primary">
           {user?.role === 'Applicant' ? 'ข้อมูลผู้สมัครของฉัน (My Trainee Profile)' : 'รายชื่อผู้ลงทะเบียนอบรม'}
         </h2>
         
-        <div className="flex flex-wrap items-center gap-4">
+        <div className="flex flex-wrap items-center gap-3">
           <form onSubmit={handleSearch} className="flex">
             <input 
               type="text" 
               placeholder="ค้นหา ชื่อ, บัตร ปชช, เบอร์..." 
-              className="border border-gray-300 rounded-l px-4 py-2 focus:outline-none focus:ring-2 focus:ring-primary w-64"
+              className="border border-gray-300 rounded-l px-3.5 py-2 focus:outline-none focus:ring-2 focus:ring-primary w-56 sm:w-64"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
             />
@@ -466,7 +498,7 @@ export default function TraineesList() {
             type="button"
             onClick={handleExportExcel}
             disabled={isExporting}
-            className={`flex items-center px-4 py-2 rounded shadow text-white font-medium transition-colors ${
+            className={`flex items-center px-4 py-2 rounded shadow text-white font-medium transition-colors whitespace-nowrap ${
               isExporting ? 'bg-green-400 cursor-not-allowed' : 'bg-green-600 hover:bg-green-700'
             }`}
             title="ส่งออกข้อมูลเป็นไฟล์ Excel (.xlsx)"
@@ -484,13 +516,119 @@ export default function TraineesList() {
 
           <Link 
             to="/admin/reports/export" 
-            className="flex items-center px-3 py-2 border border-gray-300 rounded shadow bg-white hover:bg-gray-50 text-gray-700 text-sm transition-colors"
+            className="flex items-center px-3 py-2 border border-gray-300 rounded shadow bg-white hover:bg-gray-50 text-gray-700 text-sm transition-colors whitespace-nowrap"
             title="ไปยังระบบส่งออกข้อมูลขั้นสูง (แยกตามหลักสูตร / รูปแบบ LMS Bulk Import)"
           >
             <i className="fas fa-sliders-h mr-1.5 text-primary"></i> ส่งออกขั้นสูง
           </Link>
         </div>
       </div>
+
+      {user?.role !== 'Applicant' && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-5">
+          <button
+            type="button"
+            onClick={() => { setStatusFilter('all'); setPage(1); }}
+            className={`text-left bg-white rounded-xl p-4 border shadow-xs transition-all cursor-pointer ${
+              statusFilter === 'all'
+                ? 'border-blue-500 ring-2 ring-blue-500/20'
+                : 'border-slate-200 hover:border-blue-300'
+            }`}
+          >
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold text-slate-500">ผู้ลงทะเบียนทั้งหมด</span>
+              <span className="w-8 h-8 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center">
+                <i className="fas fa-users"></i>
+              </span>
+            </div>
+            <div className="mt-2 flex items-baseline gap-1.5">
+              <span className="text-2xl font-extrabold text-slate-800">
+                {summary.totalPersons.toLocaleString()}
+              </span>
+              <span className="text-xs text-slate-500">คน</span>
+            </div>
+            <div className="mt-1 text-[11px] text-blue-600 font-medium">
+              คลิกเพื่อแสดงทุกสถานะ
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => { setStatusFilter(prev => prev === 'confirmed' ? 'all' : 'confirmed'); setPage(1); }}
+            className={`text-left bg-white rounded-xl p-4 border shadow-xs transition-all cursor-pointer ${
+              statusFilter === 'confirmed'
+                ? 'border-emerald-500 ring-2 ring-emerald-500/20'
+                : 'border-slate-200 hover:border-emerald-300'
+            }`}
+          >
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold text-slate-500">ยืนยันแล้ว</span>
+              <span className="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center">
+                <i className="fas fa-user-check"></i>
+              </span>
+            </div>
+            <div className="mt-2 flex items-baseline gap-1.5">
+              <span className="text-2xl font-extrabold text-emerald-700">
+                {summary.confirmedCount.toLocaleString()}
+              </span>
+              <span className="text-xs text-slate-500">คน</span>
+              <span className="ml-auto text-xs font-semibold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-full">
+                {summary.totalPersons > 0 ? Math.round((summary.confirmedCount * 100) / summary.totalPersons) : 0}%
+              </span>
+            </div>
+            <div className="mt-1 text-[11px] text-slate-500">
+              {statusFilter === 'confirmed' ? 'กำลังกรองเฉพาะยืนยันแล้ว' : 'คลิกเพื่อกรองเฉพาะยืนยันแล้ว'}
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => { setStatusFilter(prev => prev === 'pending' ? 'all' : 'pending'); setPage(1); }}
+            className={`text-left bg-white rounded-xl p-4 border shadow-xs transition-all cursor-pointer ${
+              statusFilter === 'pending'
+                ? 'border-amber-500 ring-2 ring-amber-500/20'
+                : 'border-slate-200 hover:border-amber-300'
+            }`}
+          >
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold text-slate-500">รอยืนยัน</span>
+              <span className="w-8 h-8 rounded-lg bg-amber-50 text-amber-600 flex items-center justify-center">
+                <i className="fas fa-user-clock"></i>
+              </span>
+            </div>
+            <div className="mt-2 flex items-baseline gap-1.5">
+              <span className="text-2xl font-extrabold text-amber-700">
+                {summary.pendingCount.toLocaleString()}
+              </span>
+              <span className="text-xs text-slate-500">คน</span>
+              <span className="ml-auto text-xs font-semibold text-amber-700 bg-amber-50 px-2 py-0.5 rounded-full">
+                {summary.totalPersons > 0 ? Math.round((summary.pendingCount * 100) / summary.totalPersons) : 0}%
+              </span>
+            </div>
+            <div className="mt-1 text-[11px] text-slate-500">
+              {statusFilter === 'pending' ? 'กำลังกรองเฉพาะรอยืนยัน' : 'คลิกเพื่อกรองเฉพาะรอยืนยัน'}
+            </div>
+          </button>
+
+          <div className="bg-white rounded-xl p-4 border border-slate-200 shadow-xs">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold text-slate-500">รายการลงทะเบียนสะสม</span>
+              <span className="w-8 h-8 rounded-lg bg-indigo-50 text-indigo-600 flex items-center justify-center">
+                <i className="fas fa-book-open"></i>
+              </span>
+            </div>
+            <div className="mt-2 flex items-baseline gap-1.5">
+              <span className="text-2xl font-extrabold text-indigo-700">
+                {summary.totalCourses.toLocaleString()}
+              </span>
+              <span className="text-xs text-slate-500">วิชา</span>
+            </div>
+            <div className="mt-1 text-[11px] text-slate-500">
+              จากทั้งหมด {summary.totalRegistrations.toLocaleString()} ครั้งที่สมัคร
+            </div>
+          </div>
+        </div>
+      )}
 
       {isExporting && (
         <div className="mb-4 px-4 py-3 rounded-xl bg-blue-50 border border-blue-300 text-blue-900 text-sm flex flex-wrap items-center justify-between gap-2 shadow-sm">
@@ -549,29 +687,48 @@ export default function TraineesList() {
         </div>
       )}
 
-      <div className="flex justify-between items-center mb-4">
-        <div className="text-sm text-gray-600">
-          แสดง 
-          <select 
-            className="mx-2 border rounded p-1" 
-            value={pageSize} 
-            onChange={(e) => {
-              setPageSize(e.target.value === 'All' ? 'All' : Number(e.target.value));
-              setPage(1);
-            }}
-          >
-            <option value={10}>10</option>
-            <option value={20}>20</option>
-            <option value={50}>50</option>
-            <option value={100}>100</option>
-            <option value={200}>200</option>
-            <option value={500}>500</option>
-            <option value={1000}>1000</option>
-            <option value="All">ทั้งหมด</option>
-          </select>
-          รายการต่อหน้า
+      <div className="flex flex-wrap justify-between items-center gap-3 mb-4">
+        <div className="text-sm text-gray-600 flex items-center flex-wrap gap-2">
+          <div>
+            แสดง 
+            <select 
+              className="mx-2 border rounded p-1" 
+              value={pageSize} 
+              onChange={(e) => {
+                setPageSize(e.target.value === 'All' ? 'All' : Number(e.target.value));
+                setPage(1);
+              }}
+            >
+              <option value={10}>10</option>
+              <option value={20}>20</option>
+              <option value={50}>50</option>
+              <option value={100}>100</option>
+              <option value={200}>200</option>
+              <option value={500}>500</option>
+              <option value={1000}>1000</option>
+              <option value="All">ทั้งหมด</option>
+            </select>
+            รายการต่อหน้า
+          </div>
+          {statusFilter !== 'all' && (
+            <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold ${
+              statusFilter === 'confirmed'
+                ? 'bg-emerald-100 text-emerald-800'
+                : 'bg-amber-100 text-amber-800'
+            }`}>
+              <span>ตัวกรอง: {statusFilter === 'confirmed' ? 'ยืนยันแล้ว' : 'รอยืนยัน'}</span>
+              <button
+                type="button"
+                onClick={() => { setStatusFilter('all'); setPage(1); }}
+                className="hover:opacity-70 cursor-pointer"
+                title="ล้างตัวกรองสถานะ"
+              >
+                <i className="fas fa-times"></i>
+              </button>
+            </span>
+          )}
         </div>
-        <div className="text-sm text-gray-600">พบทั้งหมด {total} รายการ</div>
+        <div className="text-sm font-medium text-gray-700">พบทั้งหมด {total.toLocaleString()} รายการ</div>
       </div>
 
       <div className="overflow-x-auto bg-white rounded-lg shadow">

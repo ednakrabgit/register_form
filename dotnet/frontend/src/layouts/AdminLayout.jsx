@@ -141,7 +141,7 @@ export default function AdminLayout() {
       </aside>
 
       {/* Main Content */}
-      <main className="flex-1 p-8 w-full overflow-y-auto h-screen">
+      <main className="flex-1 min-w-0 p-6 md:p-8 w-full overflow-y-auto h-screen">
         {String(user?.role || '').toLowerCase() === 'branch.manager' && (
           <BroadcastBanner audience="branch_manager" className="mb-5" />
         )}

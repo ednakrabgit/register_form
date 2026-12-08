@@ -1016,7 +1016,8 @@ namespace backend.Controllers
             [FromQuery] int page = 1,
             [FromQuery] int pageSize = 10,
             [FromQuery] string sortBy = "date",
-            [FromQuery] string sortDir = "desc")
+            [FromQuery] string sortDir = "desc",
+            [FromQuery] string? status = null)
         {
             var caller = backend.Common.BranchScopeHelper.GetCallerContext(HttpContext, context);
 
@@ -1135,7 +1136,7 @@ namespace backend.Controllers
             var renewBasicsDict = await context.RenewBasics.ToDictionaryAsync(rb => rb.Id, rb => rb.CourseName);
             var renewDatesDict = await context.RenewDates.ToDictionaryAsync(rd => rd.Id, rd => rd.CourseDateDisplay);
 
-            var projectedList = personsList.Select(p => {
+            var projectedAll = personsList.Select(p => {
                 var latestRegistration = p.Registrations.OrderByDescending(r => r.Id).FirstOrDefault();
                 var latestLicense = p.Licenses.OrderByDescending(l => l.Id).FirstOrDefault();
                 var latestCourse = p.Courses.OrderByDescending(c => c.PersonCourseId).FirstOrDefault();
@@ -1165,36 +1166,63 @@ namespace backend.Controllers
                         NewData = h.NewData
                     }).ToList()
                 };
-            });
+            }).ToList();
 
-            if (sortDir.ToLower() == "desc") {
-                projectedList = sortBy.ToLower() switch {
-                    "registrationid" => projectedList.OrderByDescending(x => x.RegistrationId),
-                    "name" => projectedList.OrderByDescending(x => x.Name),
-                    "idcard" => projectedList.OrderByDescending(x => x.IdCard),
-                    "course" => projectedList.OrderByDescending(x => x.Course),
-                    "date" => projectedList.OrderByDescending(x => x.Date),
-                    "status" => projectedList.OrderByDescending(x => x.Status),
-                    _ => projectedList.OrderByDescending(x => x.Date)
-                };
-            } else {
-                projectedList = sortBy.ToLower() switch {
-                    "registrationid" => projectedList.OrderBy(x => x.RegistrationId),
-                    "name" => projectedList.OrderBy(x => x.Name),
-                    "idcard" => projectedList.OrderBy(x => x.IdCard),
-                    "course" => projectedList.OrderBy(x => x.Course),
-                    "date" => projectedList.OrderBy(x => x.Date),
-                    "status" => projectedList.OrderBy(x => x.Status),
-                    _ => projectedList.OrderBy(x => x.Date)
-                };
-            }
+            var totalPersons = projectedAll.Count;
+            var confirmedCount = projectedAll.Count(x => x.Status == "ยืนยันแล้ว");
+            var pendingCount = projectedAll.Count(x => x.Status != "ยืนยันแล้ว");
+            var totalRegistrations = personsList.Sum(p => p.Registrations.Count);
+            var totalCourses = personsList.Sum(p => p.Courses.Count);
 
-            var pagedData = projectedList
+            var statusFilterNorm = status?.Trim().ToLowerInvariant();
+            var filteredList = statusFilterNorm switch
+            {
+                "confirmed" => projectedAll.Where(x => x.Status == "ยืนยันแล้ว").ToList(),
+                "pending" => projectedAll.Where(x => x.Status != "ยืนยันแล้ว").ToList(),
+                _ => projectedAll
+            };
+
+            total = filteredList.Count;
+            var sortedList = sortDir.ToLower() == "desc"
+                ? sortBy.ToLower() switch {
+                    "registrationid" => filteredList.OrderByDescending(x => x.RegistrationId),
+                    "name" => filteredList.OrderByDescending(x => x.Name),
+                    "idcard" => filteredList.OrderByDescending(x => x.IdCard),
+                    "course" => filteredList.OrderByDescending(x => x.Course),
+                    "date" => filteredList.OrderByDescending(x => x.Date),
+                    "status" => filteredList.OrderByDescending(x => x.Status),
+                    _ => filteredList.OrderByDescending(x => x.Date)
+                }
+                : sortBy.ToLower() switch {
+                    "registrationid" => filteredList.OrderBy(x => x.RegistrationId),
+                    "name" => filteredList.OrderBy(x => x.Name),
+                    "idcard" => filteredList.OrderBy(x => x.IdCard),
+                    "course" => filteredList.OrderBy(x => x.Course),
+                    "date" => filteredList.OrderBy(x => x.Date),
+                    "status" => filteredList.OrderBy(x => x.Status),
+                    _ => filteredList.OrderBy(x => x.Date)
+                };
+
+            var pagedData = sortedList
                 .Skip(pageSize > 0 ? (page - 1) * pageSize : 0)
                 .Take(pageSize > 0 ? pageSize : Math.Max(1, total))
                 .ToList();
 
-            return Ok(new { data = pagedData, total, page, pageSize = pageSize > 0 ? pageSize : total });
+            return Ok(new
+            {
+                data = pagedData,
+                total,
+                page,
+                pageSize = pageSize > 0 ? pageSize : total,
+                summary = new
+                {
+                    totalPersons,
+                    confirmedCount,
+                    pendingCount,
+                    totalRegistrations,
+                    totalCourses
+                }
+            });
         }
 
         [HttpGet("trainees/{nationId}/full")]
