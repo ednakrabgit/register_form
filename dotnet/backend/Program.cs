@@ -615,15 +615,17 @@ try
                 ("training_import", "นำเข้าผลการอบรม (Stamp ผล)", "Admin", "fas fa-file-import", "/admin/training-import", 13),
                 ("attendance", "ใบลงชื่อ & QR Check-in", "Admin", "fas fa-qrcode", "/admin/attendance", 14),
                 ("document_queue", "คิวตรวจเอกสารแนบ", "Admin", "fas fa-file-signature", "/admin/documents", 15),
-                ("data_tools", "เคลียร์ผล 1/2 & ข้อมูลซ้ำ", "Admin", "fas fa-tools", "/admin/data-tools", 16),
-                ("reports", "รายงาน (Reports)", "Admin", "fas fa-file-excel", "/admin/reports", 17),
-                ("users", "จัดการผู้ใช้งาน & กำหนดสิทธิ์", "Admin", "fas fa-user-cog", "/admin/users", 18),
-                ("config", "ตั้งค่าระบบ (System Config)", "Admin", "fas fa-cogs", "/admin/config", 19),
-                ("master_data", "จัดการข้อมูล (Master Data)", "Admin", "fas fa-database", "/admin/master-data", 20),
-                ("audit_logs", "ประวัติการแก้ไข (Audit Logs)", "Admin", "fas fa-history", "/admin/audit-logs", 21),
-                ("system_logs", "บันทึกระบบ (System Logs)", "Admin", "fas fa-terminal", "/admin/system-logs", 22),
-                ("registration_form", "แบบฟอร์มลงทะเบียน", "Applicant", "fas fa-edit", "/", 23),
-                ("my_registrations", "ประวัติการสมัครของผู้เข้าอบรม", "Applicant", "fas fa-id-card", "/my-registrations", 24)
+                ("branch_radar", "เรดาร์ใบอนุญาต & ปฏิทินอบรม", "Admin", "fas fa-calendar-check", "/admin/branch-radar", 16),
+                ("data_tools", "เคลียร์ผล 1/2 & ข้อมูลซ้ำ", "Admin", "fas fa-tools", "/admin/data-tools", 17),
+                ("oic_batch", "ส่งออก & เทียบผล คปภ. (OIC)", "Admin", "fas fa-file-export", "/admin/reports/oic-batch", 18),
+                ("reports", "รายงาน (Reports)", "Admin", "fas fa-file-excel", "/admin/reports", 19),
+                ("users", "จัดการผู้ใช้งาน & กำหนดสิทธิ์", "Admin", "fas fa-user-cog", "/admin/users", 20),
+                ("config", "ตั้งค่าระบบ (System Config)", "Admin", "fas fa-cogs", "/admin/config", 21),
+                ("master_data", "จัดการข้อมูล (Master Data)", "Admin", "fas fa-database", "/admin/master-data", 22),
+                ("audit_logs", "ประวัติการแก้ไข (Audit Logs)", "Admin", "fas fa-history", "/admin/audit-logs", 23),
+                ("system_logs", "บันทึกระบบ (System Logs)", "Admin", "fas fa-terminal", "/admin/system-logs", 24),
+                ("registration_form", "แบบฟอร์มลงทะเบียน", "Applicant", "fas fa-edit", "/", 25),
+                ("my_registrations", "ประวัติการสมัครของผู้เข้าอบรม", "Applicant", "fas fa-id-card", "/my-registrations", 26)
             };
 
             foreach (var m in defaultMenus)
@@ -677,13 +679,13 @@ try
                         else if (role.RoleCode.Equals("Viewer", StringComparison.OrdinalIgnoreCase))
                         {
                             canView = (menu.Category == "DashboardBoard" && (dashPerm?.CanView ?? true))
-                                || new[] { "dashboard", "trainees", "reports", "profile", "attendance", "document_queue" }.Contains(menu.MenuKey);
+                                || new[] { "dashboard", "trainees", "reports", "profile", "attendance", "document_queue", "branch_radar", "oic_batch" }.Contains(menu.MenuKey);
                             canEdit = menu.MenuKey == "profile";
                         }
                         else if (role.RoleCode.Equals("branch.manager", StringComparison.OrdinalIgnoreCase))
                         {
                             canView = (menu.Category == "DashboardBoard" && (dashPerm?.CanView ?? true))
-                                || new[] { "dashboard", "trainees", "reports", "profile", "attendance", "document_queue" }.Contains(menu.MenuKey);
+                                || new[] { "dashboard", "trainees", "reports", "profile", "attendance", "document_queue", "branch_radar" }.Contains(menu.MenuKey);
                             canEdit = menu.MenuKey == "profile" || menu.MenuKey == "attendance";
                         }
                         else if (role.RoleCode.Equals("Applicant", StringComparison.OrdinalIgnoreCase))

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { BarChart3, FileSpreadsheet, Download, Building2, Loader2, CheckCircle2, AlertCircle, X, ShieldCheck } from 'lucide-react';
+import { BarChart3, FileSpreadsheet, Download, Building2, Loader2, CheckCircle2, AlertCircle, X, ShieldCheck, Radar, FileCheck2 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { exportBranchRoster } from '../../utils/branchExportHelper';
 
@@ -167,6 +167,46 @@ export default function ReportsDashboard() {
             className="px-6 py-2 border border-amber-500 text-amber-700 rounded hover:bg-amber-500 hover:text-white transition-colors text-sm font-semibold w-full"
           >
             ดูประวัติการส่งออก
+          </Link>
+        </div>
+
+        {/* Card 5: Branch Expiry Radar & Annual Calendar */}
+        <div className="bg-white rounded-lg shadow-sm border border-rose-200 p-8 flex flex-col items-center text-center transition-shadow hover:shadow-md h-full relative overflow-hidden">
+          <span className="absolute top-3 right-3 px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 text-[11px] font-bold">
+            Branch Radar
+          </span>
+          <div className="w-14 h-14 rounded-2xl bg-rose-50 text-rose-600 flex items-center justify-center mb-4">
+            <Radar className="w-8 h-8" />
+          </div>
+          <h4 className="text-xl font-bold text-gray-800 mb-2">เรดาร์ใบอนุญาต &amp; ปฏิทินอบรม</h4>
+          <p className="text-gray-500 text-xs mb-6 flex-1">
+            ติดตามตัวแทนใบอนุญาตใกล้หมดอายุที่ยังไม่ลงทะเบียนหรือชั่วโมง ตนว.4 ไม่ครบ พร้อมปฏิทินที่นั่งว่างทั้งปี
+          </p>
+          <Link
+            to="/admin/branch-radar"
+            className="px-6 py-2 border border-rose-500 text-rose-700 rounded hover:bg-rose-500 hover:text-white transition-colors text-sm font-semibold w-full"
+          >
+            เปิดเรดาร์ &amp; ปฏิทินอบรม
+          </Link>
+        </div>
+
+        {/* Card 6: OIC e-Licensing Batch Export & Reconciliation */}
+        <div className="bg-white rounded-lg shadow-sm border border-emerald-200 p-8 flex flex-col items-center text-center transition-shadow hover:shadow-md h-full relative overflow-hidden">
+          <span className="absolute top-3 right-3 px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-bold">
+            OIC e-Licensing
+          </span>
+          <div className="w-14 h-14 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center mb-4">
+            <FileCheck2 className="w-8 h-8" />
+          </div>
+          <h4 className="text-xl font-bold text-gray-800 mb-2">ส่งออก &amp; เทียบผล คปภ.</h4>
+          <p className="text-gray-500 text-xs mb-6 flex-1">
+            Export ไฟล์ตามรูปแบบ คปภ. e-Licensing ทันที และอัปโหลดไฟล์ยืนยันผล คปภ. เพื่อตรวจหาเคสตกหล่น
+          </p>
+          <Link
+            to="/admin/reports/oic-batch"
+            className="px-6 py-2 border border-emerald-600 text-emerald-700 rounded hover:bg-emerald-600 hover:text-white transition-colors text-sm font-semibold w-full"
+          >
+            เปิดระบบส่งออก &amp; เทียบผล คปภ.
           </Link>
         </div>
       </div>

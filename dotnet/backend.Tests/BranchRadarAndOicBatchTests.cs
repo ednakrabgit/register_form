@@ -1,0 +1,338 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Security.Claims;
+using System.Text;
+using System.Text.Json;
+using System.Threading.Tasks;
+using ClosedXML.Excel;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using Xunit;
+using backend.Controllers;
+using backend.Models;
+
+namespace backend.Tests
+{
+    public class BranchRadarAndOicBatchTests
+    {
+        private static JsonElement ToJsonElement(object? value)
+        {
+            var json = JsonSerializer.Serialize(value, new JsonSerializerOptions
+            {
+                PropertyNamingPolicy = JsonNamingPolicy.CamelCase
+            });
+            return JsonDocument.Parse(json).RootElement;
+        }
+
+        private static ControllerContext BuildContext(string role, string username = "admin1", int? userId = null, string? allowedBranches = null)
+        {
+            var claims = new List<Claim>
+            {
+                new Claim(ClaimTypes.Name, username),
+                new Claim(ClaimTypes.Role, role)
+            };
+            if (userId.HasValue) claims.Add(new Claim(ClaimTypes.NameIdentifier, userId.Value.ToString()));
+            if (!string.IsNullOrEmpty(allowedBranches)) claims.Add(new Claim("AllowedBranchIds", allowedBranches));
+
+            return new ControllerContext
+            {
+                HttpContext = new DefaultHttpContext
+                {
+                    User = new ClaimsPrincipal(new ClaimsIdentity(claims, "TestAuth"))
+                }
+            };
+        }
+
+        private static DateTime BangkokToday()
+        {
+            try
+            {
+                var tz = TimeZoneInfo.FindSystemTimeZoneById("Asia/Bangkok");
+                return TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, tz).Date;
+            }
+            catch
+            {
+                return DateTime.UtcNow.AddHours(7).Date;
+            }
+        }
+
+        [Fact]
+        public async Task Calendar_ComputesSeatStatusAndBranchCountsAccurately()
+        {
+            using var factory = new TestDbFactory();
+            var db = factory.Context;
+            var today = BangkokToday();
+            int y = today.Year;
+
+            db.AgentRegions.Add(new MstAgentRegion { Id = 1, Name = "ภาคกลาง" });
+            db.AgentBranches.Add(new MstAgentBranch { Id = 10, Name = "สาขา 10", RegionId = 1 });
+            db.Users.Add(new User
+            {
+                Id = 50,
+                Username = "bm10",
+                PasswordHash = "x",
+                Role = "branch.manager",
+                AllowedBranchIds = "10",
+                IsActive = true
+            });
+
+            db.RenewDates.Add(new MstRenewDate
+            {
+                Id = 1,
+                CourseDate = new DateTime(y, 5, 20),
+                CourseDateDisplay = $"20 พฤษภาคม {y + 543}",
+                Status = "active",
+                MaxSeats = 2,
+                WaitlistEnabled = true
+            });
+            db.RenewDates.Add(new MstRenewDate
+            {
+                Id = 2,
+                CourseDate = new DateTime(y, 8, 15),
+                CourseDateDisplay = $"15 สิงหาคม {y + 543}",
+                Status = "active",
+                MaxSeats = 0,
+                WaitlistEnabled = false
+            });
+
+            db.RenewPillars.Add(new MstRenewPillar { Id = 1, Name = "Pillar 1", DisplayOrder = 1 });
+            db.RenewCourses.Add(new MstRenewCourse { Id = 101, Name = "ประกันภัยรถยนต์", DefaultPillarId = 1 });
+
+            db.RenewBasics.Add(new MstRenewBasic
+            {
+                Id = 5,
+                CourseName = "ขอรับใบอนุญาตตัวแทน",
+                DateId = 1,
+                AgentType = "agent",
+                Status = "active",
+                MaxSeats = 2,
+                WaitlistEnabled = true
+            });
+            db.RenewOthers.Add(new MstRenewOther
+            {
+                Id = 201,
+                PillarId = 1,
+                DateId = 2,
+                SubjectId = 101,
+                Status = "active",
+                MaxSeats = 0
+            });
+
+            db.Persons.AddRange(
+                new Person { NationId = "1000000000001", FirstNameTh = "A" },
+                new Person { NationId = "1000000000002", FirstNameTh = "B" },
+                new Person { NationId = "1000000000003", FirstNameTh = "C" }
+            );
+            db.PersonAffiliations.AddRange(
+                new PersonAffiliation { NationId = "1000000000001", BranchId = 10 },
+                new PersonAffiliation { NationId = "1000000000002", BranchId = 20 },
+                new PersonAffiliation { NationId = "1000000000003", BranchId = 10 }
+            );
+            db.PersonCourses.AddRange(
+                new PersonCourse { NationId = "1000000000001", CourseId = 5, CourseDateId = 1, SeatStatus = "confirmed" },
+                new PersonCourse { NationId = "1000000000002", CourseId = 5, CourseDateId = 1, SeatStatus = "confirmed" },
+                new PersonCourse { NationId = "1000000000003", CourseId = 5, CourseDateId = 1, SeatStatus = "waitlist", WaitlistPosition = 1 }
+            );
+            await db.SaveChangesAsync();
+
+            var ctrl = new BranchRadarController(db)
+            {
+                ControllerContext = BuildContext("branch.manager", "bm10", userId: 50, allowedBranches: "10")
+            };
+
+            var res = Assert.IsType<OkObjectResult>(await ctrl.GetCalendar(year: y));
+            var json = ToJsonElement(res.Value);
+
+            Assert.Equal(2, json.GetProperty("summary").GetProperty("totalSessions").GetInt32());
+            Assert.Equal(1, json.GetProperty("summary").GetProperty("fullSessions").GetInt32());
+            Assert.Equal(1, json.GetProperty("summary").GetProperty("unlimitedSessions").GetInt32());
+
+            var sessions = json.GetProperty("sessions").EnumerateArray().ToList();
+            var basicSession = sessions.Single(s => s.GetProperty("sessionType").GetString() == "basic");
+            Assert.Equal("full", basicSession.GetProperty("seatStatus").GetString());
+            Assert.Equal(2, basicSession.GetProperty("enrolledCount").GetInt32());
+            Assert.Equal(1, basicSession.GetProperty("waitlistCount").GetInt32());
+            Assert.Equal(2, basicSession.GetProperty("branchRegisteredCount").GetInt32()); // 001 and 003 belong to branch 10
+        }
+
+        [Fact]
+        public async Task ExpiryRadar_RespectsBranchScope_UrgencyTiers_AndRenew4Hours()
+        {
+            using var factory = new TestDbFactory();
+            var db = factory.Context;
+            var today = BangkokToday();
+
+            db.AgentRegions.Add(new MstAgentRegion { Id = 1, Name = "ภาคกลาง" });
+            db.AgentBranches.AddRange(
+                new MstAgentBranch { Id = 10, Name = "สาขา 10", RegionId = 1 },
+                new MstAgentBranch { Id = 20, Name = "สาขา 20", RegionId = 1 }
+            );
+            db.Users.Add(new User
+            {
+                Id = 60,
+                Username = "bm10",
+                PasswordHash = "x",
+                Role = "branch.manager",
+                AllowedBranchIds = "10",
+                IsActive = true
+            });
+
+            db.RenewPillars.Add(new MstRenewPillar { Id = 1, Name = "Pillar 1", DisplayOrder = 1 });
+            db.RenewCourses.Add(new MstRenewCourse { Id = 301, Name = "วิเคราะห์ภัยรถยนต์", DefaultPillarId = 1 });
+            db.CourseCurriculums.Add(new MstCourseCurriculum
+            {
+                Id = 700,
+                CourseType = "renew",
+                CourseId = 301,
+                TrainingCourseCode = "B4P1_01",
+                CurriculumCode = "ตนว4642037",
+                Status = "active"
+            });
+            db.CourseSubDetails.Add(new MstCourseSubDetail
+            {
+                Id = 701,
+                CurriculumId = 700,
+                OicCourseCode = "ตนว4164203701",
+                SubCourseName = "วิเคราะห์ภัยรถยนต์",
+                Hours = 3m
+            });
+
+            db.Persons.AddRange(
+                new Person { NationId = "1111111111111", TitleTh = "นาย", FirstNameTh = "กมล", LastNameTh = "สาขา10" },
+                new Person { NationId = "2222222222222", TitleTh = "นาง", FirstNameTh = "สมศรี", LastNameTh = "สาขา20" }
+            );
+            db.PersonAffiliations.AddRange(
+                new PersonAffiliation { NationId = "1111111111111", BranchId = 10, RegionId = 1 },
+                new PersonAffiliation { NationId = "2222222222222", BranchId = 20, RegionId = 1 }
+            );
+            db.PersonLicenses.AddRange(
+                new PersonLicense { NationId = "1111111111111", LicenseNo = "6404001", LicenseExpiryDate = today.AddDays(20), CourseType = "ต่ออายุครั้งที่ 4" },
+                new PersonLicense { NationId = "2222222222222", LicenseNo = "6404002", LicenseExpiryDate = today.AddDays(15), CourseType = "ต่ออายุครั้งที่ 4" }
+            );
+            db.TrainingResults.Add(new TrnTrainingResult
+            {
+                NationId = "1111111111111",
+                TrainingCourseCode = "B4P1_01",
+                TrainingCourseName = "ต่อ 4",
+                TrainingStatus = "ผ่าน",
+                StampDate = today.AddDays(-5)
+            });
+            await db.SaveChangesAsync();
+
+            var ctrl = new BranchRadarController(db)
+            {
+                ControllerContext = BuildContext("branch.manager", "bm10", userId: 60, allowedBranches: "10")
+            };
+
+            var res = Assert.IsType<OkObjectResult>(await ctrl.GetExpiryRadar(windowDays: 90));
+            var json = ToJsonElement(res.Value);
+
+            Assert.Equal(1, json.GetProperty("summary").GetProperty("totalAtRisk").GetInt32());
+            Assert.Equal(1, json.GetProperty("summary").GetProperty("urgent30Count").GetInt32());
+            Assert.Equal(1, json.GetProperty("summary").GetProperty("incompleteRenew4Count").GetInt32());
+
+            var items = json.GetProperty("items").EnumerateArray().ToList();
+            Assert.Single(items);
+            Assert.Equal("1111111111111", items[0].GetProperty("nationId").GetString());
+            Assert.Equal("urgent_30", items[0].GetProperty("urgencyTier").GetString());
+            Assert.Equal(3.0, items[0].GetProperty("passedHours").GetDouble());
+            Assert.Equal(50.0, items[0].GetProperty("targetHours").GetDouble());
+            Assert.False(items[0].GetProperty("isRenew4Complete").GetBoolean());
+        }
+
+        [Fact]
+        public async Task OicBatch_ExportAndReconcile_ClassifiesBucketsAndLogsAudit()
+        {
+            using var factory = new TestDbFactory();
+            var db = factory.Context;
+            var today = BangkokToday();
+
+            db.AgentBranches.Add(new MstAgentBranch { Id = 1, Name = "สาขาหลัก", RegionId = 1 });
+            db.CourseCurriculums.Add(new MstCourseCurriculum
+            {
+                Id = 800,
+                CourseType = "renew",
+                CourseId = 401,
+                TrainingCourseCode = "A4P1_01",
+                AnnouncementCode = "NLGA-2564",
+                CurriculumCode = "ตว4642011",
+                CourseShortName = "ตว4",
+                Status = "active"
+            });
+            db.CourseSubDetails.Add(new MstCourseSubDetail
+            {
+                Id = 801,
+                CurriculumId = 800,
+                OicCourseCode = "ตว4164201101",
+                SubCourseName = "สินไหมทดแทน",
+                Hours = 3m
+            });
+
+            db.Persons.AddRange(
+                new Person { NationId = "1100100010001", TitleTh = "นาย", FirstNameTh = "สมชาย", LastNameTh = "ตรงกัน" },
+                new Person { NationId = "1100100010002", TitleTh = "นาง", FirstNameTh = "สมหญิง", LastNameTh = "ตกหล่น" },
+                new Person { NationId = "1100100010003", TitleTh = "นาย", FirstNameTh = "วิชัย", LastNameTh = "ใบอนุญาตผิด" }
+            );
+            db.PersonAffiliations.AddRange(
+                new PersonAffiliation { NationId = "1100100010001", BranchId = 1 },
+                new PersonAffiliation { NationId = "1100100010002", BranchId = 1 },
+                new PersonAffiliation { NationId = "1100100010003", BranchId = 1 }
+            );
+            db.TrainingResults.AddRange(
+                new TrnTrainingResult { NationId = "1100100010001", TrainingCourseCode = "A4P1_01", VerifiedLicenseNo = "LIC001", TrainingStatus = "ผ่าน", TrainingDateDisplay = "10/01/2569", StampDate = today },
+                new TrnTrainingResult { NationId = "1100100010002", TrainingCourseCode = "A4P1_01", VerifiedLicenseNo = "LIC002", TrainingStatus = "ผ่าน", TrainingDateDisplay = "10/01/2569", StampDate = today },
+                new TrnTrainingResult { NationId = "1100100010003", TrainingCourseCode = "A4P1_01", VerifiedLicenseNo = "LIC003", TrainingStatus = "ผ่าน", TrainingDateDisplay = "10/01/2569", StampDate = today }
+            );
+            await db.SaveChangesAsync();
+
+            var ctrl = new OicBatchController(db)
+            {
+                ControllerContext = BuildContext("Admin", "oic_admin", userId: 2)
+            };
+
+            // 1. Export Excel & check OIC fields + ExportAuditLog
+            var exportRes = Assert.IsType<FileContentResult>(await ctrl.ExportOicBatch(format: "xlsx"));
+            Assert.Contains("spreadsheetml", exportRes.ContentType);
+
+            using (var wb = new XLWorkbook(new MemoryStream(exportRes.FileContents)))
+            {
+                var ws = wb.Worksheet("OIC_eLicensing");
+                Assert.Equal("1100100010001", ws.Cell(2, 2).GetString());
+                Assert.Equal("NLGA-2564", ws.Cell(2, 8).GetString());
+                Assert.Equal("ตว4642011", ws.Cell(2, 9).GetString());
+            }
+            Assert.Equal(1, await db.ExportAuditLogs.CountAsync(x => x.ReportSource == "oic_elicensing_export"));
+
+            // 2. Reconcile CSV (1100100010001 matched, 1100100010003 license mismatch, 1100100019999 missingInLocal, 1100100010002 missingInOic)
+            var csv = string.Join("\n", new[]
+            {
+                "เลขประจำตัวประชาชน,ชื่อ-นามสกุล,เลขที่ใบอนุญาต,รหัสหลักสูตร,ผลการอบรม,วันที่อบรม",
+                "1100100010001,นาย สมชาย ตรงกัน,LIC001,ตว4642011,ผ่าน,10/01/2569",
+                "1100100010003,นาย วิชัย ใบอนุญาตผิด,LIC999,ตว4642011,ผ่าน,10/01/2569",
+                "1100100019999,นางสาว มานี มีในคปภ,LIC9999,ตว4642011,ผ่าน,10/01/2569"
+            });
+            var csvBytes = Encoding.UTF8.GetBytes(csv);
+            IFormFile formFile = new FormFile(new MemoryStream(csvBytes), 0, csvBytes.Length, "file", "oic_confirm.csv");
+
+            var recRes = Assert.IsType<OkObjectResult>(await ctrl.ReconcileWithOicFile(formFile));
+            var recJson = ToJsonElement(recRes.Value);
+            var sum = recJson.GetProperty("summary");
+
+            Assert.Equal(1, sum.GetProperty("matchedCount").GetInt32());
+            Assert.Equal(1, sum.GetProperty("missingInOicCount").GetInt32());
+            Assert.Equal(1, sum.GetProperty("missingInLocalCount").GetInt32());
+            Assert.Equal(1, sum.GetProperty("mismatchCount").GetInt32());
+
+            // 3. Branch manager cannot upload OIC reconcile file
+            var bmCtrl = new OicBatchController(db)
+            {
+                ControllerContext = BuildContext("branch.manager", "bm1", userId: 9, allowedBranches: "1")
+            };
+            var denied = Assert.IsType<ObjectResult>(await bmCtrl.ReconcileWithOicFile(formFile));
+            Assert.Equal(403, denied.StatusCode);
+        }
+    }
+}

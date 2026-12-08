@@ -42,6 +42,8 @@ import UserProfile from './pages/admin/UserProfile';
 import TrainingImport from './pages/admin/TrainingImport';
 import AttendanceSheet from './pages/admin/AttendanceSheet';
 import DocumentVerificationQueue from './pages/admin/DocumentVerificationQueue';
+import BranchRadarCalendar from './pages/admin/BranchRadarCalendar';
+import OicBatchExportReconcile from './pages/admin/OicBatchExportReconcile';
 import DataTools from './pages/admin/DataTools';
 import ErrorBoundary from './components/ErrorBoundary';
 
@@ -91,6 +93,7 @@ export default function App() {
             <Route path="training-import" element={<TrainingImport />} />
             <Route path="attendance" element={<AttendanceSheet />} />
             <Route path="documents" element={<DocumentVerificationQueue />} />
+            <Route path="branch-radar" element={<BranchRadarCalendar />} />
             <Route path="data-tools" element={<DataTools />} />
             
             {/* Reports Routes */}
@@ -99,6 +102,7 @@ export default function App() {
             <Route path="reports/export" element={<ExportDataReport />} />
             <Route path="reports/export-logs" element={<ExportAuditLogs />} />
             <Route path="reports/branch-performance" element={<BranchPerformanceReport />} />
+            <Route path="reports/oic-batch" element={<OicBatchExportReconcile />} />
             
             {/* Master Data Routes */}
             <Route path="master-data" element={<MasterDataDashboard />} />
