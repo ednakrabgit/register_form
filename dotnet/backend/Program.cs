@@ -621,7 +621,7 @@ try
                 ("training_import", "นำเข้าผลการอบรม (Stamp ผล)", "Admin", "fas fa-file-import", "/admin/training-import", 13),
                 ("attendance", "ใบลงชื่อ & QR Check-in", "Admin", "fas fa-qrcode", "/admin/attendance", 14),
                 ("document_queue", "คิวตรวจเอกสารแนบ", "Admin", "fas fa-file-signature", "/admin/documents", 15),
-                ("branch_radar", "เรดาร์ใบอนุญาต & ปฏิทินอบรม", "Admin", "fas fa-calendar-check", "/admin/branch-radar", 16),
+                ("branch_radar", "ตรวจสอบใบอนุญาต & ปฏิทินอบรม", "Admin", "fas fa-calendar-check", "/admin/branch-radar", 16),
                 ("data_tools", "เคลียร์ผล 1/2 & ข้อมูลซ้ำ", "Admin", "fas fa-tools", "/admin/data-tools", 17),
                 ("oic_batch", "ส่งออก & เทียบผล คปภ. (OIC)", "Admin", "fas fa-file-export", "/admin/reports/oic-batch", 18),
                 ("reports", "รายงาน (Reports)", "Admin", "fas fa-file-excel", "/admin/reports", 19),

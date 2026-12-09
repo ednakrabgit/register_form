@@ -12,7 +12,7 @@ const DEFAULT_ADMIN_MENUS = [
   { menuKey: 'training_import', menuName: 'นำเข้าผลการอบรม (Stamp ผล)', path: '/admin/training-import', icon: 'fas fa-file-import', sortOrder: 13, category: 'Admin', parentMenuKey: null },
   { menuKey: 'attendance', menuName: 'ใบลงชื่อ & QR Check-in', path: '/admin/attendance', icon: 'fas fa-qrcode', sortOrder: 14, category: 'Admin', parentMenuKey: null },
   { menuKey: 'document_queue', menuName: 'คิวตรวจเอกสารแนบ', path: '/admin/documents', icon: 'fas fa-file-signature', sortOrder: 15, category: 'Admin', parentMenuKey: null },
-  { menuKey: 'branch_radar', menuName: 'เรดาร์ใบอนุญาต & ปฏิทินอบรม', path: '/admin/branch-radar', icon: 'fas fa-calendar-check', sortOrder: 16, category: 'Admin', parentMenuKey: null },
+  { menuKey: 'branch_radar', menuName: 'ตรวจสอบใบอนุญาต & ปฏิทินอบรม', path: '/admin/branch-radar', icon: 'fas fa-calendar-check', sortOrder: 16, category: 'Admin', parentMenuKey: null },
   { menuKey: 'data_tools', menuName: 'เคลียร์ผล 1/2 & ข้อมูลซ้ำ', path: '/admin/data-tools', icon: 'fas fa-tools', sortOrder: 17, category: 'Admin', parentMenuKey: null },
   { menuKey: 'oic_batch', menuName: 'ส่งออก & เทียบผล คปภ. (OIC)', path: '/admin/reports/oic-batch', icon: 'fas fa-file-export', sortOrder: 18, category: 'Admin', parentMenuKey: null },
   { menuKey: 'reports', menuName: 'รายงาน (Reports)', path: '/admin/reports', icon: 'fas fa-file-excel', sortOrder: 19, category: 'Admin', parentMenuKey: null },

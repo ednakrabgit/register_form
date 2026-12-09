@@ -843,7 +843,7 @@ namespace backend.Controllers
             var caller = BranchScopeHelper.GetCallerContext(HttpContext, _context);
             if (string.Equals(caller.Role, "Applicant", StringComparison.OrdinalIgnoreCase))
             {
-                return StatusCode(403, new { message = "ไม่มีสิทธิ์เข้าถึงเรดาร์ติดตามใบอนุญาตใกล้หมดอายุ" });
+                return StatusCode(403, new { message = "ไม่มีสิทธิ์เข้าถึงตรวจสอบติดตามใบอนุญาตใกล้หมดอายุ" });
             }
 
             var (items, summary, regions, branches) = await BuildExpiryRadarDataAsync(caller, windowDays, regionId, branchId, riskFilter, search);
@@ -862,7 +862,7 @@ namespace backend.Controllers
             var caller = BranchScopeHelper.GetCallerContext(HttpContext, _context);
             if (string.Equals(caller.Role, "Applicant", StringComparison.OrdinalIgnoreCase))
             {
-                return StatusCode(403, new { message = "ไม่มีสิทธิ์ส่งออกข้อมูลเรดาร์ใบอนุญาต" });
+                return StatusCode(403, new { message = "ไม่มีสิทธิ์ส่งออกข้อมูลตรวจสอบใบอนุญาต" });
             }
 
             var (items, _, _, _) = await BuildExpiryRadarDataAsync(caller, windowDays, regionId, branchId, riskFilter, search);
@@ -878,7 +878,7 @@ namespace backend.Controllers
                 HttpContext,
                 caller,
                 reportSource: "branch_expiry_radar",
-                reportTitle: "เรดาร์ติดตามใบอนุญาตใกล้หมดอายุ (Branch Expiry Radar)",
+                reportTitle: "ตรวจสอบติดตามใบอนุญาตใกล้หมดอายุ (Branch Expiry Radar)",
                 fileFormat: isCsv ? "csv" : "xlsx",
                 fileName: fileName,
                 rowCount: items.Count,

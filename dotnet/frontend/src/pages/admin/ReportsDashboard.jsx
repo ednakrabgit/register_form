@@ -178,7 +178,7 @@ export default function ReportsDashboard() {
           <div className="w-14 h-14 rounded-2xl bg-rose-50 text-rose-600 flex items-center justify-center mb-4">
             <Radar className="w-8 h-8" />
           </div>
-          <h4 className="text-xl font-bold text-gray-800 mb-2">เรดาร์ใบอนุญาต &amp; ปฏิทินอบรม</h4>
+          <h4 className="text-xl font-bold text-gray-800 mb-2">ตรวจสอบใบอนุญาต &amp; ปฏิทินอบรม</h4>
           <p className="text-gray-500 text-xs mb-6 flex-1">
             ติดตามตัวแทนใบอนุญาตใกล้หมดอายุที่ยังไม่ลงทะเบียนหรือชั่วโมง ตนว.4 ไม่ครบ พร้อมปฏิทินที่นั่งว่างทั้งปี
           </p>
@@ -186,7 +186,7 @@ export default function ReportsDashboard() {
             to="/admin/branch-radar"
             className="px-6 py-2 border border-rose-500 text-rose-700 rounded hover:bg-rose-500 hover:text-white transition-colors text-sm font-semibold w-full"
           >
-            เปิดเรดาร์ &amp; ปฏิทินอบรม
+            เปิดตรวจสอบ &amp; ปฏิทินอบรม
           </Link>
         </div>
 

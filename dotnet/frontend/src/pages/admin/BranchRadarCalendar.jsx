@@ -259,7 +259,7 @@ export default function BranchRadarCalendar() {
       const res = await fetch(`${API_BASE_URL}/branch-radar/expiry-radar?${params.toString()}`, {
         headers: authHeaders,
       });
-      if (!res.ok) throw new Error('ไม่สามารถโหลดข้อมูลเรดาร์ใบอนุญาตได้');
+      if (!res.ok) throw new Error('ไม่สามารถโหลดข้อมูลตรวจสอบใบอนุญาตได้');
       const json = await res.json();
       setRadarData({
         summary: json.summary || {},
@@ -378,7 +378,7 @@ export default function BranchRadarCalendar() {
         <div>
           <h1 className="text-2xl font-extrabold text-primary flex items-center gap-2.5">
             <Radar className="w-7 h-7 text-rose-600" />
-            เรดาร์ใบอนุญาตใกล้หมดอายุ &amp; ปฏิทินอบรมทั้งปี
+            ตรวจสอบใบอนุญาตใกล้หมดอายุ &amp; ปฏิทินอบรมทั้งปี
           </h1>
           <p className="text-sm text-slate-500 mt-1">
             {isBranchScopedRole
@@ -396,7 +396,7 @@ export default function BranchRadarCalendar() {
             }`}
           >
             <AlertTriangle className="w-4 h-4 text-rose-500" />
-            เรดาร์ใบอนุญาตใกล้หมดอายุ
+            ตรวจสอบใบอนุญาตใกล้หมดอายุ
             {(sum.totalAtRisk ?? 0) > 0 && (
               <span className="px-2 py-0.5 rounded-full text-xs bg-rose-100 text-rose-700 font-bold">
                 {sum.totalAtRisk}
@@ -559,7 +559,7 @@ export default function BranchRadarCalendar() {
             {radarLoading ? (
               <div className="py-16 text-center text-slate-500 flex flex-col items-center gap-2">
                 <Loader2 className="w-7 h-7 animate-spin text-primary" />
-                <span>กำลังคำนวณเรดาร์ใบอนุญาตและชั่วโมง ตนว.4...</span>
+                <span>กำลังคำนวณตรวจสอบใบอนุญาตและชั่วโมง ตนว.4...</span>
               </div>
             ) : radarData.items.length === 0 ? (
               <div className="py-16 text-center text-slate-500">
