@@ -13,6 +13,7 @@ using Microsoft.EntityFrameworkCore;
 using Xunit;
 using backend.Controllers;
 using backend.Models;
+using backend.Services;
 
 namespace backend.Tests
 {
@@ -333,6 +334,89 @@ namespace backend.Tests
             };
             var denied = Assert.IsType<ObjectResult>(await bmCtrl.ReconcileWithOicFile(formFile));
             Assert.Equal(403, denied.StatusCode);
+        }
+
+        [Fact]
+        public async Task TrainingCalendarAndSeatAllocation_CountSameNameBasicDateAndDeduplicateStampedResults()
+        {
+            using var factory = new TestDbFactory();
+            var db = factory.Context;
+
+            db.RenewPillars.Add(new MstRenewPillar { Id = 1, Name = "Pillar 1", DisplayOrder = 1 });
+            db.RenewCourses.Add(new MstRenewCourse { Id = 2, Name = "การจัดการสินไหมทดแทน Non-Motor", DefaultPillarId = 1, DisplayOrder = 1 });
+
+            db.RenewDates.AddRange(
+                new MstRenewDate { Id = 15, CourseDateDisplay = "17 มิถุนายน 2569", CourseDate = new DateTime(2026, 6, 17), Status = "active", DisplayOrder = 1, IsActiveBackend = true, IsActiveFrontend = true },
+                new MstRenewDate { Id = 38, CourseDateDisplay = "15 ธันวาคม 2569", CourseDate = new DateTime(2026, 12, 15), Status = "active", DisplayOrder = 2, IsActiveBackend = true, IsActiveFrontend = true },
+                new MstRenewDate { Id = 35, CourseDateDisplay = "6 ตุลาคม 2569", CourseDate = new DateTime(2026, 10, 6), Status = "active", DisplayOrder = 3, IsActiveBackend = true, IsActiveFrontend = true }
+            );
+
+            // Two basic rows with identical CourseName pointing to different dates
+            db.RenewBasics.AddRange(
+                new MstRenewBasic { Id = 5, CourseName = "ขอรับใบอนุญาตเป็นนายหน้าประกันวินาศภัย", DateId = 15, AgentType = "broker", Status = "active", IsActiveBackend = true, IsActiveFrontend = true },
+                new MstRenewBasic { Id = 11, CourseName = "ขอรับใบอนุญาตเป็นนายหน้าประกันวินาศภัย", DateId = 38, AgentType = "broker", Status = "active", IsActiveBackend = true, IsActiveFrontend = true }
+            );
+
+            // Renew4+ round on Oct 6
+            db.RenewOthers.Add(new MstRenewOther { Id = 59, PillarId = 1, DateId = 35, SubjectId = 2, Status = "active", DisplayOrder = 1, IsActiveBackend = true, IsActiveFrontend = true });
+
+            db.Persons.AddRange(
+                new Person { NationId = "1000000000001", FirstNameTh = "A", LastNameTh = "One" },
+                new Person { NationId = "1000000000002", FirstNameTh = "B", LastNameTh = "Two" },
+                new Person { NationId = "1000000000003", FirstNameTh = "C", LastNameTh = "Three" },
+                new Person { NationId = "1000000000004", FirstNameTh = "D", LastNameTh = "Four" }
+            );
+
+            // PersonCourses saved with CourseId = 5, CourseDateId = 38 (matches basic_11 on Dec 15!)
+            db.PersonCourses.AddRange(
+                new PersonCourse { NationId = "1000000000001", CourseId = 5, CourseDateId = 38, SeatStatus = "confirmed" },
+                new PersonCourse { NationId = "1000000000002", CourseId = 5, CourseDateId = 38, SeatStatus = "confirmed" },
+                // One trainee present in BOTH PersonCourse (RenewOtherId=59) AND TrainingResults (should count ONCE!)
+                new PersonCourse { NationId = "1000000000003", CourseId = 9, RenewOtherId = 59, SeatStatus = "confirmed" }
+            );
+
+            // Stamped TrainingResults on Oct 6 (1000000000003 overlaps with PersonCourse, 1000000000004 only stamped)
+            db.TrainingResults.AddRange(
+                new TrnTrainingResult
+                {
+                    NationId = "1000000000003",
+                    TrainingCourseCode = "ตนว4642037",
+                    TrainingCourseName = "ตนว.4_061069",
+                    SubjectNames = "การจัดการสินไหมทดแทน Non-Motor",
+                    TrainingDateDisplay = "06/10/2569",
+                    TrainingStatus = "ผ่าน",
+                    StampDate = new DateTime(2026, 10, 6)
+                },
+                new TrnTrainingResult
+                {
+                    NationId = "1000000000004",
+                    TrainingCourseCode = "ตนว4642037",
+                    TrainingCourseName = "ตนว.4_061069",
+                    SubjectNames = "การจัดการสินไหมทดแทน Non-Motor",
+                    TrainingDateDisplay = "06/10/2569",
+                    TrainingStatus = "ผ่าน",
+                    StampDate = new DateTime(2026, 10, 6)
+                }
+            );
+            await db.SaveChangesAsync();
+
+            var radarCtrl = new BranchRadarController(db) { ControllerContext = BuildContext("Admin", "admin1", userId: 1) };
+            var calRes = Assert.IsType<OkObjectResult>(await radarCtrl.GetCalendar(year: 2026));
+            var calJson = ToJsonElement(calRes.Value);
+            var sessions = calJson.GetProperty("sessions").EnumerateArray().ToList();
+
+            var decSession = sessions.First(s => s.GetProperty("sessionId").GetString() == "basic_11");
+            Assert.Equal(2, decSession.GetProperty("enrolledCount").GetInt32());
+
+            var junSession = sessions.First(s => s.GetProperty("sessionId").GetString() == "basic_5");
+            Assert.Equal(0, junSession.GetProperty("enrolledCount").GetInt32());
+
+            var octSession = sessions.First(s => s.GetProperty("sessionId").GetString() == "renew4_59");
+            Assert.Equal(2, octSession.GetProperty("enrolledCount").GetInt32()); // Deduplicated: 003 + 004 = 2!
+
+            var dateStats = await SeatAllocationHelper.GetRenewDateSeatStatsAsync(db);
+            Assert.Equal(2, dateStats[38].EnrolledCount);
+            Assert.Equal(2, dateStats[35].EnrolledCount);
         }
     }
 }

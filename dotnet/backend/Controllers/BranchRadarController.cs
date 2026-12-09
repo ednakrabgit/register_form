@@ -131,8 +131,8 @@ namespace backend.Controllers
                 targetNationIds = await BranchScopeHelper.GetAllowedNationIdsAsync(_context, new HashSet<int> { branchId.Value });
             }
 
-            var basicBranchCounts = new Dictionary<(int CourseId, int DateId), int>();
-            var roBranchCounts = new Dictionary<int, int>();
+            var basicBranchNations = new Dictionary<int, HashSet<string>>();
+            var roBranchNations = new Dictionary<int, HashSet<string>>();
             if (targetNationIds != null && targetNationIds.Count > 0)
             {
                 var scopedEnrollments = await _context.PersonCourses.AsNoTracking()
@@ -140,18 +140,70 @@ namespace backend.Controllers
                     .Select(pc => new { pc.NationId, pc.CourseId, pc.CourseDateId, pc.RenewOtherId })
                     .ToListAsync();
 
-                foreach (var g in scopedEnrollments
-                    .Where(e => !e.RenewOtherId.HasValue && e.CourseId.HasValue && e.CourseDateId.HasValue)
-                    .GroupBy(e => (e.CourseId!.Value, e.CourseDateId!.Value)))
+                var basicNameById = basics.ToDictionary(x => x.Id, x => (x.CourseName ?? string.Empty).Trim());
+                foreach (var b in basics)
                 {
-                    basicBranchCounts[g.Key] = g.Select(x => x.NationId).Distinct().Count();
+                    var bName = (b.CourseName ?? string.Empty).Trim();
+                    var matchedNations = scopedEnrollments
+                        .Where(e => !e.RenewOtherId.HasValue && e.CourseId.HasValue && (
+                            (e.CourseId == b.Id && (!b.DateId.HasValue || e.CourseDateId == b.DateId || e.CourseDateId == null)) ||
+                            (b.DateId.HasValue && e.CourseDateId == b.DateId
+                                && basicNameById.TryGetValue(e.CourseId.Value, out var eName)
+                                && !string.IsNullOrEmpty(bName)
+                                && string.Equals(eName, bName, StringComparison.OrdinalIgnoreCase))))
+                        .Select(e => e.NationId!)
+                        .ToHashSet(StringComparer.Ordinal);
+                    if (matchedNations.Count > 0) basicBranchNations[b.Id] = matchedNations;
                 }
 
                 foreach (var g in scopedEnrollments
                     .Where(e => e.RenewOtherId.HasValue)
                     .GroupBy(e => e.RenewOtherId!.Value))
                 {
-                    roBranchCounts[g.Key] = g.Select(x => x.NationId).Distinct().Count();
+                    roBranchNations[g.Key] = g.Select(x => x.NationId!).ToHashSet(StringComparer.Ordinal);
+                }
+
+                // Also merge stamped TrainingResults belonging to targetNationIds
+                var roByDateAndSubject = renewOthers
+                    .Where(o => dateMap.ContainsKey(o.DateId))
+                    .GroupBy(o => (dateMap[o.DateId].CourseDate.Date, o.SubjectId))
+                    .ToDictionary(g => g.Key, g => g.Select(x => x.Id).ToList());
+
+                if (roByDateAndSubject.Count > 0)
+                {
+                    var allRenewCourses = await _context.RenewCourses.AsNoTracking().ToListAsync();
+                    var allCurriculums = await _context.CourseCurriculums.AsNoTracking().ToListAsync();
+                    var scopedStamps = await _context.TrainingResults.AsNoTracking()
+                        .Where(t => t.NationId != null && targetNationIds.Contains(t.NationId) && !string.IsNullOrEmpty(t.TrainingDateDisplay))
+                        .Select(t => new { t.NationId, t.TrainingDateDisplay, t.TrainingCourseCode, t.SubjectNames, t.TrainingCourseName })
+                        .ToListAsync();
+
+                    foreach (var sig in scopedStamps.GroupBy(t => (
+                        DateDisp: t.TrainingDateDisplay ?? string.Empty,
+                        Code: t.TrainingCourseCode ?? string.Empty,
+                        Subj: t.SubjectNames ?? string.Empty,
+                        Name: t.TrainingCourseName ?? string.Empty)))
+                    {
+                        if (!SeatAllocationHelper.TryParseTrainingDate(sig.Key.DateDisp, out var trDate)) continue;
+                        var matchedSids = TrainingImportService.MatchRenewCourseIds(
+                            sig.Key.Code, sig.Key.Subj, sig.Key.Name, allRenewCourses, allCurriculums);
+                        if (matchedSids.Count == 0) continue;
+
+                        var nids = sig.Select(x => x.NationId!).ToList();
+                        foreach (var sid in matchedSids)
+                        {
+                            if (!roByDateAndSubject.TryGetValue((trDate.Date, sid), out var roIds)) continue;
+                            foreach (var roId in roIds)
+                            {
+                                if (!roBranchNations.TryGetValue(roId, out var set))
+                                {
+                                    set = new HashSet<string>(StringComparer.Ordinal);
+                                    roBranchNations[roId] = set;
+                                }
+                                foreach (var nid in nids) set.Add(nid);
+                            }
+                        }
+                    }
                 }
             }
 
@@ -165,7 +217,7 @@ namespace backend.Controllers
 
                 var dt = d.CourseDate.Date;
                 var seatCode = ResolveSeatStatusCode(st);
-                int branchCnt = basicBranchCounts.GetValueOrDefault((b.Id, d.Id), 0);
+                int branchCnt = basicBranchNations.TryGetValue(b.Id, out var bSet) ? bSet.Count : 0;
 
                 allSessions.Add(new CalendarSessionDto
                 {
@@ -203,7 +255,7 @@ namespace backend.Controllers
                 var seatCode = ResolveSeatStatusCode(st);
                 var subName = coursesDict.GetValueOrDefault(ro.SubjectId) ?? $"วิชา #{ro.SubjectId}";
                 var pilName = pillarsDict.GetValueOrDefault(ro.PillarId) ?? $"Pillar {ro.PillarId}";
-                int branchCnt = roBranchCounts.GetValueOrDefault(ro.Id, 0);
+                int branchCnt = roBranchNations.TryGetValue(ro.Id, out var rSet) ? rSet.Count : 0;
 
                 allSessions.Add(new CalendarSessionDto
                 {
