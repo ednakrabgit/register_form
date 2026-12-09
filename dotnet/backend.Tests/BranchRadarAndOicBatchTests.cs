@@ -461,5 +461,91 @@ namespace backend.Tests
             Assert.Equal(1, dateStats[1].EnrolledCount);
             Assert.Equal(0, dateStats[99].EnrolledCount);
         }
+
+        [Fact]
+        public async Task RenewDataController_RejectsDuplicateActiveMappingOnCreateAndUpdate()
+        {
+            using var factory = new TestDbFactory();
+            var db = factory.Context;
+
+            db.RenewPillars.Add(new MstRenewPillar { Id = 1, Name = "Pillar 1", DisplayOrder = 1 });
+            db.RenewCourses.AddRange(
+                new MstRenewCourse { Id = 1, Name = "Subject A", DefaultPillarId = 1, DisplayOrder = 1 },
+                new MstRenewCourse { Id = 2, Name = "Subject B", DefaultPillarId = 1, DisplayOrder = 2 }
+            );
+            db.RenewDates.AddRange(
+                new MstRenewDate { Id = 1, CourseDateDisplay = "13 พฤษภาคม 2569", CourseDate = new DateTime(2026, 5, 13), Status = "active" },
+                new MstRenewDate { Id = 2, CourseDateDisplay = "20 พฤษภาคม 2569", CourseDate = new DateTime(2026, 5, 20), Status = "active" }
+            );
+            db.RenewOthers.AddRange(
+                new MstRenewOther { Id = 10, PillarId = 1, DateId = 1, SubjectId = 1, Status = "active", DisplayOrder = 1 },
+                new MstRenewOther { Id = 11, PillarId = 1, DateId = 2, SubjectId = 1, Status = "active", DisplayOrder = 2 },
+                new MstRenewOther { Id = 12, PillarId = 1, DateId = 1, SubjectId = 2, Status = "inactive", DisplayOrder = 3 }
+            );
+            await db.SaveChangesAsync();
+
+            var ctrl = new RenewDataController(db) { ControllerContext = BuildContext("Superadmin", "superadmin", userId: 1) };
+
+            // 1. Create duplicate active (DateId=1, SubjectId=1) -> 409 Conflict
+            var dupCreate = await ctrl.CreateRenewMapping(new MstRenewOther
+            {
+                PillarId = 1,
+                DateId = 1,
+                SubjectId = 1,
+                Status = "active",
+                DisplayOrder = 4
+            });
+            var conflictCreate = Assert.IsType<ConflictObjectResult>(dupCreate);
+            Assert.Equal(409, conflictCreate.StatusCode);
+
+            // 2. Create (DateId=1, SubjectId=2) is allowed because existing row Id=12 is inactive
+            var allowedCreate = await ctrl.CreateRenewMapping(new MstRenewOther
+            {
+                PillarId = 1,
+                DateId = 1,
+                SubjectId = 2,
+                Status = "active",
+                DisplayOrder = 5
+            });
+            Assert.IsType<OkObjectResult>(allowedCreate);
+
+            // 3. Update Id=11 from DateId=2 to DateId=1 with SubjectId=1 -> 409 Conflict
+            var dupUpdate = await ctrl.UpdateRenewMapping(11, new MstRenewOther
+            {
+                PillarId = 1,
+                DateId = 1,
+                SubjectId = 1,
+                Status = "active",
+                DisplayOrder = 2
+            });
+            var conflictUpdate = Assert.IsType<ConflictObjectResult>(dupUpdate);
+            Assert.Equal(409, conflictUpdate.StatusCode);
+        }
+
+        [Fact]
+        public async Task SeatAllocationHelper_GetRenewOtherSeatStats_DeduplicatesDuplicatePersonCourseRows()
+        {
+            using var factory = new TestDbFactory();
+            var db = factory.Context;
+
+            db.RenewPillars.Add(new MstRenewPillar { Id = 1, Name = "Pillar 1", DisplayOrder = 1 });
+            db.RenewCourses.Add(new MstRenewCourse { Id = 1, Name = "Subject A", DefaultPillarId = 1, DisplayOrder = 1 });
+            db.RenewDates.Add(new MstRenewDate { Id = 1, CourseDateDisplay = "25 พฤศจิกายน 2569", CourseDate = new DateTime(2026, 11, 25), Status = "active" });
+            db.RenewOthers.Add(new MstRenewOther { Id = 42, PillarId = 1, DateId = 1, SubjectId = 1, Status = "active" });
+            db.Persons.AddRange(
+                new Person { NationId = "1000000000101", FirstNameTh = "A", LastNameTh = "One" },
+                new Person { NationId = "1000000000102", FirstNameTh = "B", LastNameTh = "Two" }
+            );
+            // Simulate legacy duplicate PersonCourse rows for the same (NationId, RenewOtherId)
+            db.PersonCourses.AddRange(
+                new PersonCourse { NationId = "1000000000101", CourseId = 9, RenewOtherId = 42, SeatStatus = "confirmed" },
+                new PersonCourse { NationId = "1000000000101", CourseId = 9, RenewOtherId = 42, SeatStatus = "confirmed" },
+                new PersonCourse { NationId = "1000000000102", CourseId = 9, RenewOtherId = 42, SeatStatus = "confirmed" }
+            );
+            await db.SaveChangesAsync();
+
+            var stats = await SeatAllocationHelper.GetRenewOtherSeatStatsAsync(db);
+            Assert.Equal(2, stats[42].EnrolledCount);
+        }
     }
 }

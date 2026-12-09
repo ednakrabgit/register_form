@@ -215,6 +215,19 @@ namespace backend.Controllers
         {
             if (!await CanEditMasterDataAsync())
                 return StatusCode(403, new { message = "ไม่มีสิทธิ์เพิ่มรอบวิชาต่ออายุ (Master Data)" });
+
+            var normalizedStatus = string.IsNullOrWhiteSpace(dto.Status) ? "active" : dto.Status.Trim();
+            dto.Status = normalizedStatus;
+            if (string.Equals(normalizedStatus, "active", StringComparison.OrdinalIgnoreCase))
+            {
+                bool hasDup = await _context.RenewOthers.AnyAsync(o =>
+                    o.DateId == dto.DateId &&
+                    o.SubjectId == dto.SubjectId &&
+                    o.Status == "active");
+                if (hasDup)
+                    return Conflict(new { message = "รอบวันที่และวิชานี้มีอยู่ในระบบแล้ว ไม่สามารถเพิ่มซ้ำได้" });
+            }
+
             if (dto.MaxSeats < 0) dto.MaxSeats = 0;
             _context.RenewOthers.Add(dto);
             await _context.SaveChangesAsync();
@@ -228,11 +241,23 @@ namespace backend.Controllers
                 return StatusCode(403, new { message = "ไม่มีสิทธิ์แก้ไขรอบวิชาต่ออายุ (Master Data)" });
             var existing = await _context.RenewOthers.FindAsync(id);
             if (existing == null) return NotFound();
+
+            var normalizedStatus = string.IsNullOrWhiteSpace(dto.Status) ? "active" : dto.Status.Trim();
+            if (string.Equals(normalizedStatus, "active", StringComparison.OrdinalIgnoreCase))
+            {
+                bool hasDup = await _context.RenewOthers.AnyAsync(o =>
+                    o.Id != id &&
+                    o.DateId == dto.DateId &&
+                    o.SubjectId == dto.SubjectId &&
+                    o.Status == "active");
+                if (hasDup)
+                    return Conflict(new { message = "รอบวันที่และวิชานี้มีอยู่ในระบบแล้ว ไม่สามารถตั้งค่าซ้ำได้" });
+            }
             
             existing.PillarId = dto.PillarId;
             existing.DateId = dto.DateId;
             existing.SubjectId = dto.SubjectId;
-            existing.Status = dto.Status;
+            existing.Status = normalizedStatus;
             existing.DisplayOrder = dto.DisplayOrder;
             existing.IsActiveBackend = dto.IsActiveBackend;
             existing.IsActiveFrontend = dto.IsActiveFrontend;
