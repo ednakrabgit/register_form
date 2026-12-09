@@ -1,23 +1,44 @@
 @import "tailwindcss";
-@import url('https://fonts.googleapis.com/css2?family=Sarabun:wght@300;400;500;600;700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Prompt:wght@400;500;600;700&family=Sarabun:wght@300;400;500;600;700&display=swap');
 
 @theme {
-  --color-primary: #0033A2;
-  --color-primary-light: #1A54D6;
-  --color-secondary: #FCAF17;
-  --color-secondary-hover: #D98C04;
-  --color-background: #F4F7F6;
-  --color-textMain: #333333;
-  --color-textMuted: #666666;
-  --color-border: #DDDDDD;
+  /* Viriyah Insurance Official Corporate Identity Palette */
+  --color-primary: #0033A2;          /* PANTONE 286 C: Viriyah Blue */
+  --color-primary-royal: #1434A2;    /* viriyah.co.th editorial royal blue */
+  --color-primary-light: #005DB4;    /* PANTONE 300 C: Viriyah Pattern Light Blue */
+  --color-primary-dark: #2B375F;     /* PANTONE 288 C: Viriyah Deep Navy */
+  --color-secondary: #FCAF17;        /* PANTONE 7409 C: Viriyah Signature Gold (~5% accent) */
+  --color-secondary-hover: #E09600;
+  --color-background: #F6F7FA;       /* Clean editorial light canvas */
+  --color-surface: #FFFFFF;
+  --color-textMain: #1E293B;
+  --color-textMuted: #64748B;
+  --color-border: #EAEDF2;           /* viriyah.co.th hairline divider */
+  --color-cool-gray-1: #D9D7D5;      /* PANTONE Cool Gray 1 */
+  --color-cool-gray-6: #A7A7A8;      /* PANTONE Cool Gray 6 */
+  --color-warning: #D98C04;
+  --color-danger: #D32F2F;
   --color-error: #D32F2F;
-  --color-success: #388E3C;
-  --font-sarabun: 'Sarabun', sans-serif;
+  --color-success: #2E7D32;
+  --font-heading: 'DB Sathorn X', 'DBSathornMedium', 'Prompt', 'Sarabun', sans-serif;
+  --font-sarabun: 'DB ThaiText X', 'Sarabun', sans-serif;
 }
 
 @layer base {
   body {
-    @apply font-sarabun bg-background text-textMain leading-relaxed;
+    @apply font-sarabun bg-background text-textMain leading-relaxed antialiased;
+  }
+
+  h1, h2, h3, .font-heading {
+    font-family: var(--font-heading);
+    letter-spacing: -0.01em;
+  }
+
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible,
+  button:focus-visible {
+    outline-color: #0033A2;
   }
 }
 
@@ -28,6 +49,20 @@
   .hide-scrollbar {
     -ms-overflow-style: none;
     scrollbar-width: none;
+  }
+
+  /* CI p.15: Subtle geometric lotus motif (#005DB4 on #0033A2 background) */
+  .viriyah-pattern-blue {
+    background-color: #0033A2;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='96' height='96' viewBox='0 0 96 96'%3E%3Cg fill='none' stroke='%23005DB4' stroke-opacity='0.34' stroke-width='1.5'%3E%3Cpath d='M48 16 L60 28 L48 40 L36 28 Z'/%3E%3Cpath d='M16 48 L28 60 L40 48 L28 36 Z'/%3E%3Cpath d='M80 48 L68 60 L56 48 L68 36 Z'/%3E%3Cpath d='M48 80 L60 68 L48 56 L36 68 Z'/%3E%3Ccircle cx='48' cy='48' r='5'/%3E%3C/g%3E%3C/svg%3E");
+    background-size: 96px 96px;
+  }
+
+  /* CI p.15: Subtle Cool Gray lotus motif (#D9D7D5 on light/white surfaces) */
+  .viriyah-pattern-gray {
+    background-color: #F6F7FA;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='96' height='96' viewBox='0 0 96 96'%3E%3Cg fill='none' stroke='%23D9D7D5' stroke-opacity='0.45' stroke-width='1.25'%3E%3Cpath d='M48 16 L60 28 L48 40 L36 28 Z'/%3E%3Cpath d='M16 48 L28 60 L40 48 L28 36 Z'/%3E%3Cpath d='M80 48 L68 60 L56 48 L68 36 Z'/%3E%3Cpath d='M48 80 L60 68 L48 56 L36 68 Z'/%3E%3Ccircle cx='48' cy='48' r='4.5'/%3E%3C/g%3E%3C/svg%3E");
+    background-size: 96px 96px;
   }
 }
 

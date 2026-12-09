@@ -400,7 +400,7 @@ export default function Dashboard() {
       <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2 text-primary font-bold text-sm tracking-wide uppercase mb-1">
-            <Activity className="w-4 h-4 animate-pulse text-[#ffc107]" />
+            <Activity className="w-4 h-4 animate-pulse text-[#FCAF17]" />
             <span>Executive Dashboard</span>
           </div>
           <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-800">
@@ -1153,7 +1153,7 @@ export default function Dashboard() {
                               : isHovered
                               ? 'bg-gradient-to-t from-primary to-blue-400 shadow-md'
                               : item.count > 0
-                              ? 'bg-gradient-to-t from-[#243c84] to-blue-500 opacity-90'
+                              ? 'bg-gradient-to-t from-[#0033A2] to-blue-500 opacity-90'
                               : 'bg-slate-200'
                           }`}
                         >
@@ -1181,7 +1181,7 @@ export default function Dashboard() {
             <div className="flex items-center justify-between text-xs text-slate-500 mt-3 px-2">
               <div className="flex items-center gap-4">
                 <div className="flex items-center gap-1.5">
-                  <span className="w-3 h-3 rounded-sm bg-[#243c84]"></span>
+                  <span className="w-3 h-3 rounded-sm bg-[#0033A2]"></span>
                   <span>วันก่อนหน้า</span>
                 </div>
                 <div className="flex items-center gap-1.5">

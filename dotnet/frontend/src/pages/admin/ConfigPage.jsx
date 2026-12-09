@@ -284,11 +284,11 @@ export default function ConfigPage() {
   return (
     <div className="space-y-6 max-w-7xl mx-auto pb-16">
       {/* Header Banner */}
-      <div className="bg-gradient-to-r from-[#002868] to-[#004b99] rounded-2xl p-6 text-white shadow-lg flex flex-col md:flex-row md:items-center justify-between gap-4">
+      <div className="bg-gradient-to-r from-[#2B375F] to-[#004b99] rounded-2xl p-6 text-white shadow-lg flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-3 mb-2">
             <div className="p-2.5 bg-white/10 backdrop-blur-md rounded-xl">
-              <Settings className="w-6 h-6 text-[#ffc107]" />
+              <Settings className="w-6 h-6 text-[#FCAF17]" />
             </div>
             <div>
               <h1 className="text-2xl font-bold tracking-tight">ตั้งค่าระบบ (System Configuration)</h1>
@@ -496,7 +496,7 @@ export default function ConfigPage() {
                     <button
                       type="button"
                       onClick={handleAddPeriod}
-                      className="px-3.5 py-1.5 text-xs font-bold rounded-lg bg-primary hover:bg-[#002868] text-white flex items-center gap-1.5 transition shadow-sm"
+                      className="px-3.5 py-1.5 text-xs font-bold rounded-lg bg-primary hover:bg-[#2B375F] text-white flex items-center gap-1.5 transition shadow-sm"
                     >
                       <Plus className="w-4 h-4" />
                       เพิ่มช่วงเวลา
@@ -1185,7 +1185,7 @@ export default function ConfigPage() {
               onClick={handleSave}
               disabled={isSaving}
               className={`px-6 py-2.5 text-xs font-bold rounded-xl text-white shadow-md flex items-center gap-2 transition ${
-                isSaving ? 'bg-slate-400 cursor-not-allowed' : 'bg-primary hover:bg-[#002868]'
+                isSaving ? 'bg-slate-400 cursor-not-allowed' : 'bg-primary hover:bg-[#2B375F]'
               }`}
             >
               {isSaving ? (

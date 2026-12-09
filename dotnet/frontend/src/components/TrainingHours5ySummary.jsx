@@ -164,7 +164,7 @@ export default function TrainingHours5ySummary({
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="flex items-start gap-2.5">
             <div className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 mt-0.5 ${
-              isCompleted ? 'bg-emerald-100 text-emerald-700' : 'bg-[#003B6F]/10 text-[#003B6F]'
+              isCompleted ? 'bg-emerald-100 text-emerald-700' : 'bg-[#0033A2]/10 text-[#0033A2]'
             }`}>
               <i className={`fas ${isCompleted ? 'fa-award' : 'fa-graduation-cap'} text-sm`}></i>
             </div>
@@ -207,7 +207,7 @@ export default function TrainingHours5ySummary({
           <div className="flex flex-col items-end gap-1.5 ml-auto">
             <div className="text-right">
               <div className={`font-extrabold tracking-tight ${compact ? 'text-lg' : 'text-2xl'} ${
-                isCompleted ? 'text-emerald-700' : 'text-[#003B6F]'
+                isCompleted ? 'text-emerald-700' : 'text-[#0033A2]'
               }`}>
                 {totalHours} <span className="text-xs font-semibold text-slate-400">/ {targetHours} ชม.</span>
               </div>
@@ -284,7 +284,7 @@ export default function TrainingHours5ySummary({
                 isCompleted
                   ? 'bg-gradient-to-r from-emerald-500 to-green-600'
                   : progressPercent >= 50
-                    ? 'bg-gradient-to-r from-blue-600 to-[#003B6F]'
+                    ? 'bg-gradient-to-r from-blue-600 to-[#0033A2]'
                     : 'bg-gradient-to-r from-amber-500 to-orange-500'
               }`}
               style={{ width: `${progressPercent}%` }}
@@ -483,7 +483,7 @@ export default function TrainingHours5ySummary({
             <button
               type="button"
               onClick={() => setShowMissingDrawer(v => !v)}
-              className="w-full flex items-center justify-between text-xs font-semibold text-[#003B6F] hover:text-blue-800 py-1 cursor-pointer"
+              className="w-full flex items-center justify-between text-xs font-semibold text-[#0033A2] hover:text-blue-800 py-1 cursor-pointer"
             >
               <span>
                 <i className="fas fa-list-ul mr-1.5"></i>

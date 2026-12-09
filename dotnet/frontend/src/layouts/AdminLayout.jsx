@@ -4,6 +4,7 @@ import { useAuth } from '../context/AuthContext';
 import ErrorBoundary from '../components/ErrorBoundary';
 import BroadcastBanner from '../components/BroadcastBanner';
 import { API_BASE_URL } from '../config/api';
+import { ViriyahHotlineBadge, ViriyahSlogan } from '../components/ViriyahBrandElements';
 
 const DEFAULT_ADMIN_MENUS = [
   { menuKey: 'dashboard', menuName: 'หน้าแรก (Dashboard)', path: '/admin', icon: 'fas fa-home', sortOrder: 1, category: 'Admin', parentMenuKey: null },
@@ -168,14 +169,14 @@ export default function AdminLayout() {
   const navLinkClass = ({ isActive }) =>
     `flex items-center gap-3 px-4 py-3 border-l-4 transition-colors ${
       isActive
-        ? 'bg-[#ffc107] text-[#003B6F] border-[#003B6F] font-semibold'
+        ? 'bg-[#FCAF17] text-[#0033A2] border-[#2B375F] font-semibold'
         : 'text-white border-transparent hover:bg-white/10 hover:border-white/50'
     }`;
 
   const childNavLinkClass = ({ isActive }) =>
     `flex items-center gap-2.5 px-3 py-2 rounded-md text-[13.5px] transition-colors ${
       isActive
-        ? 'bg-[#ffc107] text-[#003B6F] font-semibold shadow-sm'
+        ? 'bg-[#FCAF17] text-[#0033A2] font-semibold shadow-sm'
         : 'text-white/85 hover:text-white hover:bg-white/10'
     }`;
 
@@ -185,22 +186,23 @@ export default function AdminLayout() {
   };
 
   return (
-    <div className="min-h-screen flex bg-[#f8f9fa] font-sans">
-      {/* Sidebar */}
-      <aside className="w-[260px] bg-[#243c84] text-white flex flex-col shrink-0 shadow-xl z-10 min-h-screen relative">
-        <div className="p-4 border-b border-white/20 text-center flex flex-col items-center">
-          <div className="bg-white rounded-md p-2 mb-4 w-4/5 mx-auto flex items-center justify-center">
-            <img src="/logo.jpg" alt="Logo" className="max-h-[40px] object-contain" />
+    <div className="min-h-screen flex bg-[#F6F7FA] font-sarabun">
+      {/* Sidebar: Viriyah Blue (#0033A2) with Subtle Master Lotus Pattern (#005DB4) */}
+      <aside className="w-[260px] viriyah-pattern-blue text-white flex flex-col shrink-0 shadow-xl z-20 min-h-screen relative border-r-2 border-[#2B375F]/20">
+        <div className="p-4 border-b border-white/15 text-center flex flex-col items-center">
+          {/* CI p.4: Solid white clearspace box around logo on Viriyah Blue */}
+          <div className="bg-white rounded-[8px] px-3 py-2.5 mb-4 w-[86%] mx-auto flex items-center justify-center">
+            <img src="/logo.jpg" alt="วิริยะประกันภัย" className="max-h-[42px] w-auto object-contain" />
           </div>
           <div className="flex flex-col items-center">
-            <i className="fas fa-user-shield text-3xl text-[#ffc107] mb-2"></i>
-            <span className="font-bold text-lg">{user?.fullName || user?.username || 'ผู้ดูแลระบบ'}</span>
-            <span className="text-xs bg-[#ffc107] text-[#003B6F] font-bold px-2.5 py-0.5 rounded-full mt-1">
+            <i className="fas fa-user-shield text-3xl text-[#FCAF17] mb-2"></i>
+            <span className="font-heading font-bold text-lg">{user?.fullName || user?.username || 'ผู้ดูแลระบบ'}</span>
+            <span className="text-xs bg-[#FCAF17] text-[#0033A2] font-bold px-2.5 py-0.5 rounded-full mt-1">
               {user?.role || 'Admin'}
             </span>
             {String(user?.role || '').toLowerCase() === 'branch.manager' && (
               <div className="mt-2 w-full bg-white/10 rounded-lg px-2 py-1.5 text-[11px] text-white/95 border border-white/20">
-                <div className="text-[10px] text-[#ffc107] font-semibold mb-0.5">
+                <div className="text-[10px] text-[#FCAF17] font-semibold mb-0.5">
                   <i className="fas fa-building mr-1"></i>สาขาที่ได้รับสิทธิ์:
                 </div>
                 <div className="leading-snug break-words">
@@ -253,7 +255,7 @@ export default function AdminLayout() {
                     end={menu.path === '/admin' || menu.path === '/'}
                     className={navLinkClass}
                   >
-                    <i className={`${menu.icon || 'fas fa-circle'} w-5 text-center ${menu.menuKey === 'training_import' ? 'text-[#ffc107]' : ''}`}></i>
+                    <i className={`${menu.icon || 'fas fa-circle'} w-5 text-center ${menu.menuKey === 'training_import' ? 'text-[#FCAF17]' : ''}`}></i>
                     <span className="flex-1">{menu.menuName}</span>
                   </NavLink>
                 );
@@ -267,9 +269,9 @@ export default function AdminLayout() {
                   <div
                     className={`flex items-stretch border-l-4 transition-colors ${
                       isParentDirectActive
-                        ? 'bg-[#ffc107] text-[#003B6F] border-[#003B6F] font-semibold'
+                        ? 'bg-[#FCAF17] text-[#0033A2] border-[#2B375F] font-semibold'
                         : hasActiveChild
-                          ? 'bg-white/10 text-white border-[#ffc107] font-semibold'
+                          ? 'bg-white/10 text-white border-[#FCAF17] font-semibold'
                           : 'text-white border-transparent hover:bg-white/10 hover:border-white/50'
                     }`}
                   >
@@ -312,12 +314,12 @@ export default function AdminLayout() {
                       title={isExpanded ? 'ย่อเมนูย่อย' : 'ขยายเมนูย่อย'}
                       className={`px-3 flex items-center gap-1.5 transition-colors cursor-pointer ${
                         isParentDirectActive
-                          ? 'text-[#003B6F]/80 hover:text-[#003B6F] hover:bg-black/5'
+                          ? 'text-[#0033A2]/80 hover:text-[#0033A2] hover:bg-black/5'
                           : 'text-white/75 hover:text-white hover:bg-white/10'
                       }`}
                     >
                       <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full ${
-                        isParentDirectActive ? 'bg-[#003B6F]/15 text-[#003B6F]' : 'bg-white/15 text-white/90'
+                        isParentDirectActive ? 'bg-[#0033A2]/15 text-[#0033A2]' : 'bg-white/15 text-white/90'
                       }`}>
                         {menu.children.length}
                       </span>
@@ -326,7 +328,7 @@ export default function AdminLayout() {
                   </div>
 
                   {isExpanded && (
-                    <div className="bg-black/15 py-1.5 border-l-4 border-[#ffc107]/40">
+                    <div className="bg-black/15 py-1.5 border-l-4 border-[#FCAF17]/60">
                       <div className="ml-4 mr-2 pl-2.5 border-l border-white/25 flex flex-col gap-0.5">
                         {menu.children.map(child => {
                           const childExternal = isExternalUrl(child.path);
@@ -352,7 +354,7 @@ export default function AdminLayout() {
                               end={child.path === '/admin' || child.path === '/'}
                               className={childNavLinkClass}
                             >
-                              <i className={`${child.icon || 'fas fa-circle'} w-4 text-center text-xs shrink-0 ${child.menuKey === 'training_import' ? 'text-[#ffc107]' : ''}`}></i>
+                              <i className={`${child.icon || 'fas fa-circle'} w-4 text-center text-xs shrink-0 ${child.menuKey === 'training_import' ? 'text-[#FCAF17]' : ''}`}></i>
                               <span className="flex-1 leading-snug">{child.menuName}</span>
                             </NavLink>
                           );
@@ -376,15 +378,32 @@ export default function AdminLayout() {
         </div>
       </aside>
 
-      {/* Main Content - single browser scrollbar */}
-      <main className="flex-1 min-w-0 p-6 md:p-8 w-full">
-        {String(user?.role || '').toLowerCase() === 'branch.manager' && (
-          <BroadcastBanner audience="branch_manager" className="mb-5" />
-        )}
-        <ErrorBoundary name="Admin Main Page">
-          <Outlet />
-        </ErrorBoundary>
-      </main>
+      {/* Main Content Area with Editorial White Corporate Top Bar */}
+      <div className="flex-1 min-w-0 flex flex-col">
+        <header className="sticky top-0 z-10 bg-white border-b border-[#EAEDF2] px-6 md:px-8 h-14 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span className="w-1.5 h-5 rounded-full bg-[#0033A2] shrink-0"></span>
+            <span className="font-heading font-semibold text-[#0033A2] text-sm sm:text-base truncate">
+              ระบบบริหารจัดการการอบรมตัวแทนและนายหน้า — บมจ. วิริยะประกันภัย
+            </span>
+          </div>
+          <div className="flex items-center gap-3 shrink-0">
+            <ViriyahSlogan variant="blue" className="hidden md:inline-block text-xs" />
+            <div className="hidden sm:block">
+              <ViriyahHotlineBadge size="sm" />
+            </div>
+          </div>
+        </header>
+
+        <main className="flex-1 min-w-0 p-6 md:p-8 w-full">
+          {String(user?.role || '').toLowerCase() === 'branch.manager' && (
+            <BroadcastBanner audience="branch_manager" className="mb-5" />
+          )}
+          <ErrorBoundary name="Admin Main Page">
+            <Outlet />
+          </ErrorBoundary>
+        </main>
+      </div>
     </div>
   );
 }

@@ -366,8 +366,8 @@ export default function DataTools() {
       {/* Header */}
       <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-[#003B6F] flex items-center gap-3">
-            <i className="fas fa-tools text-[#ffc107]"></i>
+          <h1 className="text-2xl font-bold text-[#0033A2] flex items-center gap-3">
+            <i className="fas fa-tools text-[#FCAF17]"></i>
             เครื่องมือเคลียร์ผลอบรม (1/2 วิชา) &amp; จัดการข้อมูลซ้ำซ้อน
           </h1>
           <p className="text-sm text-gray-600 mt-1">
@@ -399,7 +399,7 @@ export default function DataTools() {
           onClick={() => setActiveTab('partial')}
           className={`px-5 py-3 font-semibold text-sm rounded-t-lg border-b-2 transition flex items-center gap-2 ${
             activeTab === 'partial'
-              ? 'bg-white border-[#003B6F] text-[#003B6F] shadow-sm'
+              ? 'bg-white border-[#0033A2] text-[#0033A2] shadow-sm'
               : 'bg-gray-100 border-transparent text-gray-600 hover:bg-gray-200'
           }`}
         >
@@ -416,7 +416,7 @@ export default function DataTools() {
           onClick={() => setActiveTab('duplicates')}
           className={`px-5 py-3 font-semibold text-sm rounded-t-lg border-b-2 transition flex items-center gap-2 ${
             activeTab === 'duplicates'
-              ? 'bg-white border-[#003B6F] text-[#003B6F] shadow-sm'
+              ? 'bg-white border-[#0033A2] text-[#0033A2] shadow-sm'
               : 'bg-gray-100 border-transparent text-gray-600 hover:bg-gray-200'
           }`}
         >
@@ -451,7 +451,7 @@ export default function DataTools() {
             </div>
             <div className="bg-white rounded-xl border border-blue-200 p-4 shadow-sm">
               <div className="text-xs font-semibold text-blue-700">รายการเคส 1/2 ทั้งหมด</div>
-              <div className="text-2xl font-bold text-[#003B6F] mt-1">{ppData.summary.totalCount}</div>
+              <div className="text-2xl font-bold text-[#0033A2] mt-1">{ppData.summary.totalCount}</div>
             </div>
           </div>
 
@@ -500,7 +500,7 @@ export default function DataTools() {
                 />
                 <button
                   onClick={() => { setPpPage(1); void fetchPartialPasses({ page: 1 }); }}
-                  className="px-4 py-2 bg-[#003B6F] text-white rounded-lg text-sm font-semibold hover:bg-[#00284d] shrink-0"
+                  className="px-4 py-2 bg-[#0033A2] text-white rounded-lg text-sm font-semibold hover:bg-[#1434A2] shrink-0"
                 >
                   <i className="fas fa-search mr-1"></i> ค้นหา
                 </button>
@@ -510,10 +510,10 @@ export default function DataTools() {
 
           {/* Batch Action Banner */}
           {canEditDataTools && selectedBatchRows.length > 0 && (
-            <div className="bg-[#003B6F] text-white rounded-xl p-4 shadow-md flex flex-wrap items-center justify-between gap-3 sticky top-2 z-20">
+            <div className="bg-[#0033A2] text-white rounded-xl p-4 shadow-md flex flex-wrap items-center justify-between gap-3 sticky top-2 z-20">
               <div className="flex items-center gap-2 text-sm font-semibold">
-                <i className="fas fa-layer-group text-[#ffc107] text-lg"></i>
-                <span>เลือกวิชาที่ผ่านไว้แล้ว <strong className="text-[#ffc107] text-base">{selectedBatchRows.length}</strong> รายการ</span>
+                <i className="fas fa-layer-group text-[#FCAF17] text-lg"></i>
+                <span>เลือกวิชาที่ผ่านไว้แล้ว <strong className="text-[#FCAF17] text-base">{selectedBatchRows.length}</strong> รายการ</span>
               </div>
               <div className="flex items-center gap-2">
                 <button
@@ -525,7 +525,7 @@ export default function DataTools() {
                 <button
                   onClick={handleBatchResolve}
                   disabled={batchSubmitting}
-                  className="px-4 py-2 rounded-lg bg-[#ffc107] text-[#003B6F] hover:bg-amber-300 text-sm font-bold shadow flex items-center gap-2 disabled:opacity-60"
+                  className="px-4 py-2 rounded-lg bg-[#FCAF17] text-[#0033A2] hover:bg-amber-300 text-sm font-bold shadow flex items-center gap-2 disabled:opacity-60"
                 >
                   <i className={`fas ${batchSubmitting ? 'fa-spinner fa-spin' : 'fa-check-double'}`}></i>
                   {batchSubmitting ? 'กำลังบันทึก...' : `ยืนยัน & Stamp ทั้งหมด (${selectedBatchRows.length} รายการ)`}
@@ -538,7 +538,7 @@ export default function DataTools() {
           <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
             {ppLoading ? (
               <div className="p-12 text-center text-gray-500">
-                <i className="fas fa-spinner fa-spin text-2xl text-[#003B6F] mb-2"></i>
+                <i className="fas fa-spinner fa-spin text-2xl text-[#0033A2] mb-2"></i>
                 <div>กำลังโหลดรายการผลอบรม 1/2 วิชา...</div>
               </div>
             ) : ppData.items.length === 0 ? (
@@ -586,7 +586,7 @@ export default function DataTools() {
 
                           {/* Course Info */}
                           <td className="px-4 py-3 align-top">
-                            <div className="font-semibold text-[#003B6F] text-xs leading-snug">{row.trainingCourseName}</div>
+                            <div className="font-semibold text-[#0033A2] text-xs leading-snug">{row.trainingCourseName}</div>
                             <div className="text-xs text-gray-600 mt-1">
                               <i className="far fa-calendar-alt mr-1"></i>{row.trainingDateDisplay || '-'}
                             </div>
@@ -787,7 +787,7 @@ export default function DataTools() {
                 onClick={() => setDupType(cat.key)}
                 className={`p-3 rounded-xl border text-left transition ${
                   dupType === cat.key
-                    ? 'bg-[#003B6F] text-white border-[#003B6F] shadow'
+                    ? 'bg-[#0033A2] text-white border-[#0033A2] shadow'
                     : 'bg-white text-gray-700 border-gray-200 hover:border-blue-300'
                 }`}
               >
@@ -838,7 +838,7 @@ export default function DataTools() {
             <button
               onClick={() => void fetchDuplicates()}
               disabled={dupLoading}
-              className="px-4 py-2 bg-[#003B6F] text-white rounded-lg text-sm font-semibold hover:bg-[#00284d] flex items-center gap-2"
+              className="px-4 py-2 bg-[#0033A2] text-white rounded-lg text-sm font-semibold hover:bg-[#1434A2] flex items-center gap-2"
             >
               <i className={`fas fa-sync-alt ${dupLoading ? 'fa-spin' : ''}`}></i>
               สแกนใหม่
@@ -848,7 +848,7 @@ export default function DataTools() {
           {/* Groups List */}
           {dupLoading ? (
             <div className="bg-white rounded-xl border p-12 text-center text-gray-500">
-              <i className="fas fa-spinner fa-spin text-2xl text-[#003B6F] mb-2"></i>
+              <i className="fas fa-spinner fa-spin text-2xl text-[#0033A2] mb-2"></i>
               <div>กำลังสแกนฐานข้อมูลเพื่อค้นหารายการซ้ำซ้อน...</div>
             </div>
           ) : filteredDupGroups.length === 0 ? (
@@ -879,7 +879,7 @@ export default function DataTools() {
                       {canEditDataTools && distinctNationCount >= 2 && !group.isPlaceholder && (
                         <button
                           onClick={() => openMergeModal(group)}
-                          className="px-3 py-1.5 rounded-lg bg-[#003B6F] hover:bg-[#00284d] text-white text-xs font-semibold flex items-center gap-1.5"
+                          className="px-3 py-1.5 rounded-lg bg-[#0033A2] hover:bg-[#1434A2] text-white text-xs font-semibold flex items-center gap-1.5"
                         >
                           <i className="fas fa-code-branch"></i>
                           รวมโปรไฟล์ซ้ำ (Merge)
@@ -969,9 +969,9 @@ export default function DataTools() {
       {editModal && (
         <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl shadow-2xl w-full max-w-lg overflow-hidden">
-            <div className="px-6 py-4 bg-[#003B6F] text-white flex items-center justify-between">
+            <div className="px-6 py-4 bg-[#0033A2] text-white flex items-center justify-between">
               <h3 className="font-bold text-base flex items-center gap-2">
-                <i className="fas fa-user-edit text-[#ffc107]"></i>
+                <i className="fas fa-user-edit text-[#FCAF17]"></i>
                 แก้ไขข้อมูลด่วน — {editModal.nationId}
               </h3>
               <button onClick={() => setEditModal(null)} className="text-white/80 hover:text-white">
@@ -1040,7 +1040,7 @@ export default function DataTools() {
                 <button
                   type="submit"
                   disabled={savingEdit}
-                  className="px-5 py-2 rounded-lg bg-[#003B6F] hover:bg-[#00284d] text-white font-semibold disabled:opacity-60"
+                  className="px-5 py-2 rounded-lg bg-[#0033A2] hover:bg-[#1434A2] text-white font-semibold disabled:opacity-60"
                 >
                   {savingEdit ? 'กำลังบันทึก...' : 'บันทึกการแก้ไข'}
                 </button>
@@ -1056,9 +1056,9 @@ export default function DataTools() {
       {mergeModal && (
         <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl shadow-2xl w-full max-w-2xl overflow-hidden">
-            <div className="px-6 py-4 bg-[#003B6F] text-white flex items-center justify-between">
+            <div className="px-6 py-4 bg-[#0033A2] text-white flex items-center justify-between">
               <h3 className="font-bold text-base flex items-center gap-2">
-                <i className="fas fa-code-branch text-[#ffc107]"></i>
+                <i className="fas fa-code-branch text-[#FCAF17]"></i>
                 รวมโปรไฟล์ซ้ำซ้อน (Merge Duplicate Profiles)
               </h3>
               <button onClick={() => setMergeModal(null)} className="text-white/80 hover:text-white">

@@ -3,6 +3,7 @@ import { useNavigate, useLocation, Link } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { Lock, User, ArrowRight, Eye, EyeOff, AlertCircle } from 'lucide-react';
 import BroadcastBanner from '../../components/BroadcastBanner';
+import { ViriyahHotlineBadge, ViriyahSlogan } from '../../components/ViriyahBrandElements';
 
 export default function Login() {
   const [username, setUsername] = useState('');
@@ -49,21 +50,21 @@ export default function Login() {
 
 
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col justify-center py-12 sm:px-6 lg:px-8">
+    <div className="min-h-screen viriyah-pattern-gray flex flex-col justify-center py-10 px-4 sm:px-6 lg:px-8">
       <div className="sm:mx-auto sm:w-full sm:max-w-md">
-        <div className="flex justify-center mb-4">
-          <div className="bg-white p-3 rounded-2xl shadow-md border border-slate-100 flex items-center gap-3">
-            <img src="/logo.jpg" alt="Viriyah Logo" className="h-10 w-auto" />
-            <div className="border-l border-slate-200 pl-3">
-              <div className="font-bold text-primary text-base leading-tight">วิริยะประกันภัย</div>
-              <div className="text-xs text-textMuted font-light">ระบบลงทะเบียนอบรมออนไลน์</div>
+        <div className="flex justify-center mb-5">
+          <div className="bg-white px-5 py-3 rounded-[10px] shadow-sm border border-[#EAEDF2] flex items-center gap-3.5">
+            <img src="/logo.jpg" alt="วิริยะประกันภัย" className="h-10 w-auto object-contain" />
+            <div className="border-l border-[#EAEDF2] pl-3.5">
+              <div className="font-heading font-bold text-[#0033A2] text-base leading-tight">วิริยะประกันภัย</div>
+              <div className="text-[11px] tracking-wider text-[#64748B] font-medium">THE VIRIYAH INSURANCE</div>
             </div>
           </div>
         </div>
-        <h2 className="text-center text-2xl font-bold tracking-tight text-slate-800">
+        <h2 className="font-heading text-center text-2xl font-bold tracking-tight text-[#0033A2]">
           {isAdminLogin ? 'เข้าสู่ระบบจัดการ (Admin Login)' : 'เข้าสู่ระบบ (Sign In)'}
         </h2>
-        <p className="mt-1 text-center text-sm text-slate-500">
+        <p className="mt-1 text-center text-sm text-[#64748B]">
           {isAdminLogin 
             ? 'เข้าสู่ระบบสำหรับเจ้าหน้าที่และผู้สมัครเพื่อจัดการข้อมูล' 
             : 'กรุณาเข้าสู่ระบบด้วยอีเมล หรือรหัสบัตรประชาชนเพื่อเริ่มทำรายการ'}
@@ -75,7 +76,12 @@ export default function Login() {
       </div>
 
       <div className="mt-2 sm:mx-auto sm:w-full sm:max-w-md">
-        <div className="bg-white py-8 px-6 shadow-xl rounded-2xl sm:px-10 border border-slate-100">
+        <div className="bg-white rounded-[10px] shadow-[0_8px_28px_rgba(0,51,162,0.08)] border border-[#EAEDF2] overflow-hidden">
+          <div className="h-1.5 bg-[#0033A2] flex">
+            <div className="w-[82%] bg-[#0033A2]"></div>
+            <div className="w-[18%] bg-[#FCAF17]"></div>
+          </div>
+          <div className="py-8 px-6 sm:px-10">
           {error && (
             <div className="mb-4 bg-red-50 border-l-4 border-red-500 p-3 rounded-r-lg flex items-center gap-2 text-sm text-red-700">
               <AlertCircle className="w-5 h-5 flex-shrink-0 text-red-500" />
@@ -138,7 +144,7 @@ export default function Login() {
               <button
                 type="submit"
                 disabled={loading}
-                className="w-full flex justify-center items-center gap-2 py-3 px-4 border border-transparent rounded-lg shadow-md text-sm font-medium text-white bg-primary hover:bg-[#002882] focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-primary transition-all disabled:opacity-50"
+                className="w-full flex justify-center items-center gap-2 py-3 px-4 border border-transparent rounded-[10px] shadow-sm text-sm font-heading font-semibold text-white bg-[#0033A2] hover:bg-[#1434A2] focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-[#0033A2] transition-all disabled:opacity-50 cursor-pointer"
               >
                 {loading ? 'กำลังเข้าสู่ระบบ...' : 'เข้าสู่ระบบ'}
                 {!loading && <ArrowRight className="w-4 h-4" />}
@@ -146,14 +152,20 @@ export default function Login() {
             </div>
           </form>
 
-          <div className="mt-6 border-t border-slate-100 pt-4 text-center">
+          <div className="mt-6 border-t border-[#EAEDF2] pt-4 text-center">
             <p className="text-sm text-slate-600">
               ยังไม่มีบัญชีผู้สมัครเข้าอบรม?{' '}
-              <Link to="/register" className="font-semibold text-primary hover:underline inline-flex items-center gap-1">
+              <Link to="/register" className="font-semibold text-[#0033A2] hover:underline inline-flex items-center gap-1">
                 สมัครสมาชิกที่นี่
               </Link>
             </p>
           </div>
+          </div>
+        </div>
+
+        <div className="mt-6 flex items-center justify-center gap-3">
+          <ViriyahSlogan variant="blue" className="text-xs" />
+          <ViriyahHotlineBadge size="sm" />
         </div>
       </div>
     </div>

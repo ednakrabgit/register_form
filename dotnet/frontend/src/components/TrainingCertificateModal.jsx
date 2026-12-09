@@ -73,7 +73,7 @@ export default function TrainingCertificateModal({ isOpen, onClose, nationId }) 
     QRCode.toDataURL(verifyLink, {
       width: 220,
       margin: 1,
-      color: { dark: '#003B6F', light: '#FFFFFF' }
+      color: { dark: '#0033A2', light: '#FFFFFF' }
     })
       .then(setQrUrl)
       .catch(() => setQrUrl(''));
@@ -159,7 +159,7 @@ export default function TrainingCertificateModal({ isOpen, onClose, nationId }) 
           </tbody>
         </table>
 
-        <div style="margin-top:14px;font-weight:700;color:#003B6F;font-size:13px;">รายละเอียดรายวิชา คปภ. ที่ผ่านในรอบสะสมปัจจุบัน</div>
+        <div style="margin-top:14px;font-weight:700;color:#0033A2;font-size:13px;">รายละเอียดรายวิชา คปภ. ที่ผ่านในรอบสะสมปัจจุบัน</div>
         <table class="tbl" style="margin-top:6px;">
           <thead>
             <tr>
@@ -180,7 +180,7 @@ export default function TrainingCertificateModal({ isOpen, onClose, nationId }) 
         <div class="cert-frame">
           <div style="text-align:center;">
             <img src="${logoUrl}" style="height:56px;object-fit:contain;margin-bottom:8px;" onerror="this.style.display='none'" />
-            <div style="font-size:24px;font-weight:800;color:#003B6F;">หนังสือรับรองการผ่านการอบรม</div>
+            <div style="font-size:24px;font-weight:800;color:#0033A2;">หนังสือรับรองการผ่านการอบรม</div>
             <div style="font-size:13px;color:#475569;margin-top:2px;">CERTIFICATE OF COMPLETION • บมจ. วิริยะประกันภัย</div>
           </div>
 
@@ -192,7 +192,7 @@ export default function TrainingCertificateModal({ isOpen, onClose, nationId }) 
 
           <div style="margin:18px auto;max-width:600px;padding:16px 20px;border:1px solid #cbd5e1;border-radius:12px;background:#f8fafc;text-align:center;">
             <div style="font-size:13px;color:#475569;">ได้ผ่านการอบรมและประเมินผลในหลักสูตร / รายวิชา</div>
-            <div style="font-size:17px;font-weight:800;color:#003B6F;margin-top:6px;">${esc(activeRound.subjectNames || activeRound.courseName)}</div>
+            <div style="font-size:17px;font-weight:800;color:#0033A2;margin-top:6px;">${esc(activeRound.subjectNames || activeRound.courseName)}</div>
             <div style="font-size:12px;color:#334155;margin-top:6px;">
               รหัสหลักสูตร: <b>${esc(activeRound.courseCode)}</b> &nbsp;|&nbsp; รอบวันที่อบรม: <b>${esc(activeRound.trainingDate)}</b>
             </div>
@@ -217,15 +217,15 @@ export default function TrainingCertificateModal({ isOpen, onClose, nationId }) 
     @page { size: A4 ${activeMode === 'round' ? 'landscape' : 'portrait'}; margin: 14mm; }
     body { font-family: "Sarabun", "Tahoma", "Segoe UI", sans-serif; color: #0f172a; margin: 0; font-size: 12.5px; }
     .wrap { max-width: ${activeMode === 'round' ? '960px' : '760px'}; margin: 0 auto; }
-    .doc-header { display: flex; align-items: center; gap: 14px; border-bottom: 3px solid #003B6F; padding-bottom: 10px; margin-bottom: 14px; }
+    .doc-header { display: flex; align-items: center; gap: 14px; border-bottom: 3px solid #0033A2; padding-bottom: 10px; margin-bottom: 14px; }
     .logo { height: 48px; object-fit: contain; }
-    .doc-title { font-size: 17px; font-weight: 800; color: #003B6F; }
+    .doc-title { font-size: 17px; font-weight: 800; color: #0033A2; }
     .doc-sub { font-size: 11.5px; color: #475569; }
     .info-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 14px; padding: 10px 14px; border: 1px solid #cbd5e1; border-radius: 8px; background: #f8fafc; margin-bottom: 12px; }
     .tbl { width: 100%; border-collapse: collapse; margin-top: 8px; }
     .tbl th, .tbl td { border: 1px solid #cbd5e1; padding: 6px 8px; font-size: 11.5px; }
-    .tbl th { background: #003B6F; color: #fff; text-align: center; }
-    .cert-frame { border: 6px double #003B6F; border-radius: 16px; padding: 28px 34px; background: #fff; }
+    .tbl th { background: #0033A2; color: #fff; text-align: center; }
+    .cert-frame { border: 6px double #0033A2; border-radius: 16px; padding: 28px 34px; background: #fff; }
     .verify-footer { margin-top: 18px; padding-top: 12px; border-top: 1px dashed #cbd5e1; display: flex; justify-content: space-between; align-items: center; gap: 14px; }
     .qr-box { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border: 1px solid #cbd5e1; border-radius: 10px; background: #f8fafc; }
     .qr-box img { width: 82px; height: 82px; }
@@ -238,7 +238,7 @@ export default function TrainingCertificateModal({ isOpen, onClose, nationId }) 
       <div class="qr-box">
         ${qrUrl ? `<img src="${qrUrl}" alt="QR Verify" />` : ''}
         <div style="font-size:10.5px;color:#334155;">
-          <div style="font-weight:700;color:#003B6F;">สแกน QR Code เพื่อตรวจสอบความถูกต้อง (Verify Link)</div>
+          <div style="font-weight:700;color:#0033A2;">สแกน QR Code เพื่อตรวจสอบความถูกต้อง (Verify Link)</div>
           <div style="word-break:break-all;color:#64748b;max-width:340px;">${esc(verifyLink)}</div>
         </div>
       </div>
@@ -266,9 +266,9 @@ export default function TrainingCertificateModal({ isOpen, onClose, nationId }) 
   return (
     <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4 overflow-y-auto">
       <div className="bg-white rounded-2xl max-w-3xl w-full shadow-2xl overflow-hidden my-auto">
-        <div className="bg-[#003B6F] text-white px-5 py-4 flex items-center justify-between">
+        <div className="bg-[#0033A2] text-white px-5 py-4 flex items-center justify-between">
           <div className="flex items-center gap-2.5">
-            <i className="fas fa-certificate text-[#ffc107] text-xl"></i>
+            <i className="fas fa-certificate text-[#FCAF17] text-xl"></i>
             <div>
               <h3 className="font-bold text-base">พิมพ์หนังสือรับรองการอบรม &amp; สรุปชั่วโมงสะสม 5 ปี (PDF + QR Verify)</h3>
               <p className="text-xs text-blue-100">ตรวจสอบความถูกต้องย้อนหลังได้ผ่าน QR Code</p>
@@ -295,7 +295,7 @@ export default function TrainingCertificateModal({ isOpen, onClose, nationId }) 
                   onClick={() => setActiveMode('transcript')}
                   className={`px-4 py-2 rounded-lg text-xs font-bold border transition cursor-pointer ${
                     activeMode === 'transcript'
-                      ? 'bg-[#003B6F] text-white border-[#003B6F]'
+                      ? 'bg-[#0033A2] text-white border-[#0033A2]'
                       : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
                   }`}
                 >
@@ -338,7 +338,7 @@ export default function TrainingCertificateModal({ isOpen, onClose, nationId }) 
               <div className="border rounded-xl p-4 bg-slate-50 space-y-3 text-xs">
                 <div className="flex flex-wrap justify-between gap-3">
                   <div>
-                    <div className="font-bold text-sm text-[#003B6F]">{data.fullName}</div>
+                    <div className="font-bold text-sm text-[#0033A2]">{data.fullName}</div>
                     <div className="text-slate-600">
                       เลขบัตร: {data.maskedNationId} • ใบอนุญาต: {data.licenseNo} ({data.licenseType}) • สาขา: {data.branchName}
                     </div>
@@ -347,7 +347,7 @@ export default function TrainingCertificateModal({ isOpen, onClose, nationId }) 
                     <div className="flex items-center gap-2 bg-white px-2.5 py-1.5 rounded-lg border">
                       <img src={qrUrl} alt="QR Verify" className="w-14 h-14" />
                       <div className="text-[10px] text-slate-600 max-w-[160px]">
-                        <div className="font-bold text-[#003B6F]">QR Verify Link</div>
+                        <div className="font-bold text-[#0033A2]">QR Verify Link</div>
                         <div className="truncate">{verifyLink}</div>
                       </div>
                     </div>
@@ -392,9 +392,9 @@ export default function TrainingCertificateModal({ isOpen, onClose, nationId }) 
                   type="button"
                   disabled={activeMode === 'round' && !activeRound}
                   onClick={handlePrintPdf}
-                  className="px-5 py-2 rounded-lg bg-[#003B6F] hover:bg-[#00284d] text-white text-xs font-bold flex items-center gap-2 cursor-pointer disabled:opacity-45"
+                  className="px-5 py-2 rounded-lg bg-[#0033A2] hover:bg-[#1434A2] text-white text-xs font-bold flex items-center gap-2 cursor-pointer disabled:opacity-45"
                 >
-                  <i className="fas fa-print text-[#ffc107]"></i>
+                  <i className="fas fa-print text-[#FCAF17]"></i>
                   <span>พิมพ์ / บันทึกเป็น PDF ทางการ</span>
                 </button>
               </div>

@@ -274,7 +274,7 @@ export default function AnnouncementConfigPanel({ canEdit = true }) {
             <button
               type="button"
               onClick={openNewForm}
-              className="px-4 py-2 text-xs font-bold rounded-xl bg-primary text-white hover:bg-[#002868] flex items-center gap-1.5 shadow-xs cursor-pointer"
+              className="px-4 py-2 text-xs font-bold rounded-xl bg-primary text-white hover:bg-[#2B375F] flex items-center gap-1.5 shadow-xs cursor-pointer"
             >
               <Plus className="w-4 h-4" /> สร้างประกาศใหม่
             </button>
@@ -541,7 +541,7 @@ export default function AnnouncementConfigPanel({ canEdit = true }) {
             <button
               type="submit"
               disabled={saving}
-              className="px-5 py-2 text-xs font-bold rounded-xl bg-primary text-white hover:bg-[#002868] disabled:opacity-50 cursor-pointer"
+              className="px-5 py-2 text-xs font-bold rounded-xl bg-primary text-white hover:bg-[#2B375F] disabled:opacity-50 cursor-pointer"
             >
               {saving ? 'กำลังบันทึก...' : form.id ? 'บันทึกการแก้ไขประกาศ' : 'เผยแพร่ประกาศ'}
             </button>
@@ -560,7 +560,7 @@ export default function AnnouncementConfigPanel({ canEdit = true }) {
             <button
               type="button"
               onClick={openNewForm}
-              className="px-4 py-2 rounded-xl bg-primary text-white text-xs font-bold hover:bg-[#002868] cursor-pointer"
+              className="px-4 py-2 rounded-xl bg-primary text-white text-xs font-bold hover:bg-[#2B375F] cursor-pointer"
             >
               + สร้างประกาศแรก
             </button>

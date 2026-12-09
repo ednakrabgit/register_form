@@ -428,13 +428,13 @@ export default function AttendanceSheet() {
   <style>
     @page { size: A4 landscape; margin: 11mm; }
     body { font-family: "Sarabun", "Tahoma", "Segoe UI", sans-serif; color: #0f172a; margin: 0; font-size: 12px; }
-    .header { display: flex; justify-content: space-between; align-items: center; border-bottom: 2.5px solid #003B6F; padding-bottom: 8px; margin-bottom: 10px; }
+    .header { display: flex; justify-content: space-between; align-items: center; border-bottom: 2.5px solid #0033A2; padding-bottom: 8px; margin-bottom: 10px; }
     .logo { height: 46px; object-fit: contain; }
-    .title { font-size: 18px; font-weight: 800; color: #003B6F; }
+    .title { font-size: 18px; font-weight: 800; color: #0033A2; }
     .meta-box { background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 8px; padding: 8px 12px; margin-bottom: 10px; display: flex; justify-content: space-between; gap: 16px; }
     table { width: 100%; border-collapse: collapse; }
     th, td { border: 1px solid #94a3b8; padding: 5px 6px; vertical-align: middle; }
-    th { background: #003B6F; color: #ffffff; font-weight: 700; font-size: 11.5px; }
+    th { background: #0033A2; color: #ffffff; font-weight: 700; font-size: 11.5px; }
     tr:nth-child(even) td { background: #f8fafc; }
     .sign-grid { display: flex; justify-content: space-around; margin-top: 24px; page-break-inside: avoid; }
     .sign-box { text-align: center; width: 260px; font-size: 12px; }
@@ -552,8 +552,8 @@ export default function AttendanceSheet() {
       {/* Page Header */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold text-[#003B6F] flex items-center gap-3">
-            <i className="fas fa-qrcode text-[#ffc107]"></i>
+          <h1 className="text-2xl font-bold text-[#0033A2] flex items-center gap-3">
+            <i className="fas fa-qrcode text-[#FCAF17]"></i>
             ใบลงชื่อเข้าอบรม (Attendance Sheet) &amp; QR Code Check-in
           </h1>
           <p className="text-sm text-gray-600 mt-1">
@@ -566,9 +566,9 @@ export default function AttendanceSheet() {
             type="button"
             onClick={handlePrintAttendancePdf}
             disabled={filteredItems.length === 0}
-            className="px-4 py-2 rounded-lg bg-[#003B6F] hover:bg-[#00284d] text-white text-sm font-bold shadow flex items-center gap-2 disabled:opacity-50 cursor-pointer"
+            className="px-4 py-2 rounded-lg bg-[#0033A2] hover:bg-[#1434A2] text-white text-sm font-bold shadow flex items-center gap-2 disabled:opacity-50 cursor-pointer"
           >
-            <i className="fas fa-print text-[#ffc107]"></i>
+            <i className="fas fa-print text-[#FCAF17]"></i>
             พิมพ์ใบเซ็นชื่อเข้าอบรม (PDF)
           </button>
           <button
@@ -681,7 +681,7 @@ export default function AttendanceSheet() {
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3 pt-1">
           <div className="p-3 rounded-xl bg-blue-50/70 border border-blue-200">
             <div className="text-[11px] font-semibold text-blue-700">ลงทะเบียนในรอบนี้</div>
-            <div className="text-2xl font-extrabold text-[#003B6F]">{sheet.summary.totalRegistered.toLocaleString()} <span className="text-xs font-normal">คน</span></div>
+            <div className="text-2xl font-extrabold text-[#0033A2]">{sheet.summary.totalRegistered.toLocaleString()} <span className="text-xs font-normal">คน</span></div>
           </div>
           <div className="p-3 rounded-xl bg-emerald-50/70 border border-emerald-200">
             <div className="text-[11px] font-semibold text-emerald-700">เช็คอินเข้าห้องแล้ว</div>
@@ -713,7 +713,7 @@ export default function AttendanceSheet() {
           onClick={() => setActiveTab('sheet')}
           className={`px-5 py-2.5 text-sm font-bold rounded-t-lg border-b-2 transition cursor-pointer ${
             activeTab === 'sheet'
-              ? 'bg-white border-[#003B6F] text-[#003B6F]'
+              ? 'bg-white border-[#0033A2] text-[#0033A2]'
               : 'bg-gray-100 border-transparent text-gray-600 hover:bg-gray-200'
           }`}
         >
@@ -727,7 +727,7 @@ export default function AttendanceSheet() {
             onClick={() => setActiveTab('scanner')}
             className={`px-5 py-2.5 text-sm font-bold rounded-t-lg border-b-2 transition cursor-pointer ${
               activeTab === 'scanner'
-                ? 'bg-white border-[#003B6F] text-[#003B6F]'
+                ? 'bg-white border-[#0033A2] text-[#0033A2]'
                 : 'bg-gray-100 border-transparent text-gray-600 hover:bg-gray-200'
             }`}
           >
@@ -753,7 +753,7 @@ export default function AttendanceSheet() {
                   onClick={() => setCheckinFilter(f.key)}
                   className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer ${
                     checkinFilter === f.key
-                      ? 'bg-[#003B6F] text-white'
+                      ? 'bg-[#0033A2] text-white'
                       : 'bg-white border border-gray-200 text-gray-600 hover:bg-gray-100'
                   }`}
                 >
@@ -789,7 +789,7 @@ export default function AttendanceSheet() {
 
           {sheetLoading ? (
             <div className="p-12 text-center text-gray-500">
-              <i className="fas fa-spinner fa-spin text-2xl text-[#003B6F] mb-2"></i>
+              <i className="fas fa-spinner fa-spin text-2xl text-[#0033A2] mb-2"></i>
               <div>กำลังโหลดใบลงชื่อเข้าอบรม...</div>
             </div>
           ) : filteredItems.length === 0 ? (
@@ -933,7 +933,7 @@ export default function AttendanceSheet() {
           {/* Left: Camera Scanner */}
           <div className="bg-white rounded-xl border border-gray-200 p-5 shadow-sm space-y-4">
             <div className="flex items-center justify-between">
-              <h3 className="font-bold text-[#003B6F] flex items-center gap-2">
+              <h3 className="font-bold text-[#0033A2] flex items-center gap-2">
                 <i className="fas fa-camera text-blue-600"></i> สแกน QR Code ผ่านกล้อง
               </h3>
               {cameraActive ? (
@@ -948,7 +948,7 @@ export default function AttendanceSheet() {
                 <button
                   type="button"
                   onClick={startCamera}
-                  className="px-4 py-1.5 rounded-lg bg-[#003B6F] hover:bg-[#00284d] text-white text-xs font-bold cursor-pointer"
+                  className="px-4 py-1.5 rounded-lg bg-[#0033A2] hover:bg-[#1434A2] text-white text-xs font-bold cursor-pointer"
                 >
                   <i className="fas fa-video mr-1"></i> เปิดกล้องสแกน QR
                 </button>
@@ -985,7 +985,7 @@ export default function AttendanceSheet() {
 
           {/* Right: Manual / Scanner Input + Instant Result */}
           <div className="bg-white rounded-xl border border-gray-200 p-5 shadow-sm space-y-4">
-            <h3 className="font-bold text-[#003B6F] flex items-center gap-2">
+            <h3 className="font-bold text-[#0033A2] flex items-center gap-2">
               <i className="fas fa-keyboard text-amber-500"></i> ยิงเครื่องสแกน / กรอกรหัส Check-in
             </h3>
 
@@ -1001,7 +1001,7 @@ export default function AttendanceSheet() {
                 value={manualInput}
                 onChange={e => setManualInput(e.target.value)}
                 placeholder="ยิง QR Code, วางลิงก์ Check-in หรือกรอกเลขบัตร 13 หลัก..."
-                className="flex-1 border-2 border-blue-200 rounded-xl px-4 py-2.5 text-sm font-mono focus:outline-none focus:border-[#003B6F]"
+                className="flex-1 border-2 border-blue-200 rounded-xl px-4 py-2.5 text-sm font-mono focus:outline-none focus:border-[#0033A2]"
               />
               <button
                 type="submit"

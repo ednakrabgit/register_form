@@ -49,7 +49,7 @@ export default function BranchContactCard({ branch, compact = false, title = 'à¸
   return (
     <div className={`rounded-xl border border-blue-200 bg-gradient-to-r from-blue-50/80 to-indigo-50/50 ${compact ? 'p-3' : 'p-4'} text-slate-800 shadow-2xs`}>
       <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
-        <div className={`font-bold text-[#003B6F] flex items-center gap-2 ${compact ? 'text-xs' : 'text-sm'}`}>
+        <div className={`font-bold text-[#0033A2] flex items-center gap-2 ${compact ? 'text-xs' : 'text-sm'}`}>
           <i className="fas fa-building text-blue-600"></i>
           <span>{title}: {deptName || branch.branchName}</span>
         </div>

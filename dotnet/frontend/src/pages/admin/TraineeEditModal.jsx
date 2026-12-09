@@ -1095,10 +1095,10 @@ export default function TraineeEditModal({ nationId, isReadOnly = false, onClose
             <button
               type="button"
               onClick={() => setShowCertModal(true)}
-              className="px-3 py-1.5 rounded-lg bg-[#003B6F] hover:bg-[#00284d] text-white text-xs font-bold flex items-center gap-1.5 shadow-sm cursor-pointer"
+              className="px-3 py-1.5 rounded-lg bg-[#0033A2] hover:bg-[#1434A2] text-white text-xs font-bold flex items-center gap-1.5 shadow-sm cursor-pointer"
               title="พิมพ์หนังสือรับรองผ่านอบรม / สรุปชั่วโมง 5 ปี (PDF + QR)"
             >
-              <i className="fas fa-certificate text-[#ffc107]"></i>
+              <i className="fas fa-certificate text-[#FCAF17]"></i>
               <span>ใบรับรอง / สรุป 5 ปี (PDF)</span>
             </button>
             <button onClick={onClose} className="text-gray-400 hover:text-gray-600 focus:outline-none p-1 rounded-lg hover:bg-gray-200" title="ปิดหน้าต่าง">

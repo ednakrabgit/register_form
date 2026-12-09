@@ -65,11 +65,11 @@ const SEVERITY_STYLES = {
     Icon: AlertTriangle,
   },
   Info: {
-    container: 'bg-blue-50/90 border-blue-200 border-l-4 border-l-[#002868] text-slate-900 shadow-xs',
-    badge: 'bg-[#002868] text-white',
+    container: 'bg-blue-50/90 border-blue-200 border-l-4 border-l-[#2B375F] text-slate-900 shadow-xs',
+    badge: 'bg-[#2B375F] text-white',
     badgeText: 'ข่าวสาร / ประกาศ',
-    iconBg: 'bg-blue-100 text-[#002868]',
-    button: 'bg-[#002868] hover:bg-[#001b47] text-white',
+    iconBg: 'bg-blue-100 text-[#2B375F]',
+    button: 'bg-[#2B375F] hover:bg-[#001b47] text-white',
     Icon: Megaphone,
   },
 };

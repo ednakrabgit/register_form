@@ -446,7 +446,7 @@ export default function MenuHierarchyPanel({ canEdit = true }) {
                     ? 'bg-slate-400 cursor-not-allowed'
                     : isDirty
                       ? 'bg-emerald-600 hover:bg-emerald-700 ring-2 ring-emerald-300'
-                      : 'bg-primary hover:bg-[#002868]'
+                      : 'bg-primary hover:bg-[#2B375F]'
                 }`}
               >
                 <Save className="w-3.5 h-3.5" />
@@ -570,7 +570,7 @@ export default function MenuHierarchyPanel({ canEdit = true }) {
                     {rIdx + 1}
                   </span>
 
-                  <div className="w-8 h-8 rounded-lg bg-[#243c84]/10 text-[#243c84] flex items-center justify-center shrink-0">
+                  <div className="w-8 h-8 rounded-lg bg-[#0033A2]/10 text-[#0033A2] flex items-center justify-center shrink-0">
                     <i className={`${root.icon || 'fas fa-circle'} text-sm`}></i>
                   </div>
 
@@ -767,10 +767,10 @@ export default function MenuHierarchyPanel({ canEdit = true }) {
 
         {/* Right: Live Sidebar Preview */}
         <div className="lg:col-span-4 lg:sticky lg:top-6 space-y-3">
-          <div className="rounded-2xl bg-[#243c84] text-white shadow-xl overflow-hidden border border-[#1a2d66]">
+          <div className="rounded-2xl bg-[#0033A2] text-white shadow-xl overflow-hidden border border-[#2B375F]">
             <div className="px-4 py-3 border-b border-white/15 flex items-center justify-between bg-black/15">
               <div className="flex items-center gap-2 text-xs font-bold">
-                <Eye className="w-4 h-4 text-[#ffc107]" />
+                <Eye className="w-4 h-4 text-[#FCAF17]" />
                 <span>ตัวอย่างเมนูด้านซ้าย (Live Preview)</span>
               </div>
               <span className="text-[10px] px-2 py-0.5 rounded-full bg-white/15 text-white/90">
@@ -801,13 +801,13 @@ export default function MenuHierarchyPanel({ canEdit = true }) {
                       onClick={() => setPreviewExpanded(prev => ({ ...prev, [pKey]: !prev[pKey] }))}
                       className="w-full flex items-center gap-2.5 px-4 py-2 text-left text-white font-semibold bg-white/10 hover:bg-white/15 transition-colors"
                     >
-                      <i className={`${menu.icon || 'fas fa-circle'} w-4 text-center text-xs text-[#ffc107] shrink-0`}></i>
+                      <i className={`${menu.icon || 'fas fa-circle'} w-4 text-center text-xs text-[#FCAF17] shrink-0`}></i>
                       <span className="flex-1 truncate">{menu.menuName}</span>
                       <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-white/15">{menu.children.length}</span>
                       <ChevronDown className={`w-3.5 h-3.5 transition-transform ${isExp ? 'rotate-0' : '-rotate-90'}`} />
                     </button>
                     {isExp && (
-                      <div className="bg-black/20 py-1 border-l-2 border-[#ffc107]/60 ml-4 pl-2 space-y-0.5">
+                      <div className="bg-black/20 py-1 border-l-2 border-[#FCAF17]/60 ml-4 pl-2 space-y-0.5">
                         {menu.children.map(child => (
                           <div
                             key={child.menuKey}

@@ -40,7 +40,7 @@ export default function CertificateVerifyPage() {
   return (
     <div className="min-h-screen bg-slate-100 py-10 px-4 flex items-center justify-center">
       <div className="max-w-2xl w-full bg-white rounded-2xl shadow-xl border border-slate-200 overflow-hidden">
-        <div className="bg-[#003B6F] text-white p-5 flex items-center justify-between">
+        <div className="bg-[#0033A2] text-white p-5 flex items-center justify-between">
           <div className="flex items-center gap-3">
             <img src="/logo.jpg" alt="Logo" className="h-10 rounded bg-white p-1" />
             <div>
@@ -84,7 +84,7 @@ export default function CertificateVerifyPage() {
 
               {result.roundCertificate && (
                 <div className="p-4 rounded-xl border border-blue-200 bg-blue-50/50 space-y-1">
-                  <div className="text-xs font-bold text-[#003B6F]">ใบรับรองผ่านการอบรมรายรอบ ({result.roundCertificate.certNo})</div>
+                  <div className="text-xs font-bold text-[#0033A2]">ใบรับรองผ่านการอบรมรายรอบ ({result.roundCertificate.certNo})</div>
                   <div className="font-bold text-slate-900">{result.roundCertificate.subjectNames || result.roundCertificate.courseName}</div>
                   <div className="text-xs text-slate-600">
                     รหัสหลักสูตร: {result.roundCertificate.courseCode} • รอบวันที่: {result.roundCertificate.trainingDate} • สถานะ: <strong className="text-emerald-700">{result.roundCertificate.trainingStatus}</strong>
@@ -96,7 +96,7 @@ export default function CertificateVerifyPage() {
                 <div className="p-4 rounded-xl border border-indigo-200 bg-indigo-50/40 space-y-2">
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-bold text-indigo-900">ชั่วโมงอบรมสะสม 5 ปี (ตนว.4)</span>
-                    <span className="text-sm font-extrabold text-[#003B6F]">
+                    <span className="text-sm font-extrabold text-[#0033A2]">
                       {result.trainingHoursSummary.totalHours} / {result.trainingHoursSummary.targetHours} ชม.
                     </span>
                   </div>
@@ -113,7 +113,7 @@ export default function CertificateVerifyPage() {
           ) : null}
 
           <div className="mt-6 text-center">
-            <Link to="/enquiry" className="text-xs font-bold text-[#003B6F] hover:underline">
+            <Link to="/enquiry" className="text-xs font-bold text-[#0033A2] hover:underline">
               <i className="fas fa-search mr-1"></i>ตรวจสอบประวัติและสถานะการอบรมเพิ่มเติม
             </Link>
           </div>

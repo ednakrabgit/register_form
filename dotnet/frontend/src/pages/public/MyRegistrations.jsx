@@ -293,7 +293,7 @@ export default function MyRegistrations() {
                 <button
                   type="button"
                   onClick={() => setShowConfirmModal(true)}
-                  className="inline-flex items-center gap-1.5 text-xs font-bold text-[#003B6F] bg-amber-100 border border-amber-300 hover:bg-amber-200 px-3.5 py-1.5 rounded-lg transition-colors shadow-sm cursor-pointer"
+                  className="inline-flex items-center gap-1.5 text-xs font-bold text-[#0033A2] bg-amber-100 border border-amber-300 hover:bg-amber-200 px-3.5 py-1.5 rounded-lg transition-colors shadow-sm cursor-pointer"
                 >
                   <QrCode className="w-3.5 h-3.5" />
                   ใบยืนยันสมัคร &amp; QR Check-in (PDF)

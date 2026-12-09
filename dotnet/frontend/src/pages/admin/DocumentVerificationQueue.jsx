@@ -152,8 +152,8 @@ export default function DocumentVerificationQueue() {
       {/* Header */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold text-[#003B6F] flex items-center gap-3">
-            <i className="fas fa-file-signature text-[#ffc107]"></i>
+          <h1 className="text-2xl font-bold text-[#0033A2] flex items-center gap-3">
+            <i className="fas fa-file-signature text-[#FCAF17]"></i>
             คิวตรวจสอบและอนุมัติเอกสารแนบ (Document Verification Queue)
           </h1>
           <p className="text-sm text-gray-600 mt-1">

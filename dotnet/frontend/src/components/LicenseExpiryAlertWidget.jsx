@@ -246,7 +246,7 @@ export default function LicenseExpiryAlertWidget({ token, user }) {
                 onClick={() => setStatusFilter(f.key)}
                 className={`px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
                   statusFilter === f.key
-                    ? 'bg-[#003B6F] text-white shadow-xs'
+                    ? 'bg-[#0033A2] text-white shadow-xs'
                     : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'
                 }`}
               >
@@ -288,7 +288,7 @@ export default function LicenseExpiryAlertWidget({ token, user }) {
         <div className="border border-slate-200 rounded-xl overflow-hidden">
           {loading ? (
             <div className="p-10 text-center text-slate-500 text-sm">
-              <RefreshCw className="w-5 h-5 animate-spin text-[#003B6F] mx-auto mb-2" />
+              <RefreshCw className="w-5 h-5 animate-spin text-[#0033A2] mx-auto mb-2" />
               กำลังโหลดข้อมูลใบอนุญาตใกล้หมดอายุ...
             </div>
           ) : pagedItems.length === 0 ? (

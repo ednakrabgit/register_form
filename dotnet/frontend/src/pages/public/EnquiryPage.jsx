@@ -268,9 +268,9 @@ export default function EnquiryPage() {
                   <button
                     type="button"
                     onClick={() => setShowConfirmModal(true)}
-                    className="px-3 py-1.5 rounded-lg bg-[#003B6F] hover:bg-[#00284d] text-white font-bold text-xs flex items-center gap-1.5 shadow-xs cursor-pointer"
+                    className="px-3 py-1.5 rounded-lg bg-[#0033A2] hover:bg-[#1434A2] text-white font-bold text-xs flex items-center gap-1.5 shadow-xs cursor-pointer"
                   >
-                    <i className="fas fa-qrcode text-[#ffc107]"></i>
+                    <i className="fas fa-qrcode text-[#FCAF17]"></i>
                     <span>ใบยืนยันสมัคร &amp; QR (PDF)</span>
                   </button>
                 </div>
