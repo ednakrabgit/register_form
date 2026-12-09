@@ -1,8 +1,35 @@
 import { API_BASE_URL, API_ORIGIN } from '../../config/api';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo, Fragment } from 'react';
 import { Link } from 'react-router-dom';
 
+const THAI_MONTHS = [
+  '', 'มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน', 'พฤษภาคม', 'มิถุนายน',
+  'กรกฎาคม', 'สิงหาคม', 'กันยายน', 'ตุลาคม', 'พฤศจิกายน', 'ธันวาคม'
+];
 
+function parseCourseDateParts(courseDateStr) {
+  if (!courseDateStr) return null;
+  const s = String(courseDateStr).trim();
+  const isoMatch = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (isoMatch) {
+    const rawYear = Number.parseInt(isoMatch[1], 10);
+    const month = Number.parseInt(isoMatch[2], 10);
+    const day = Number.parseInt(isoMatch[3], 10);
+    const yearBE = rawYear > 2400 ? rawYear : rawYear + 543;
+    const yearCE = rawYear > 2400 ? rawYear - 543 : rawYear;
+    return { yearCE, yearBE, month, day };
+  }
+  const d = new Date(s);
+  if (!Number.isNaN(d.getTime())) {
+    const rawYear = d.getFullYear();
+    const month = d.getMonth() + 1;
+    const day = d.getDate();
+    const yearBE = rawYear > 2400 ? rawYear : rawYear + 543;
+    const yearCE = rawYear > 2400 ? rawYear - 543 : rawYear;
+    return { yearCE, yearBE, month, day };
+  }
+  return null;
+}
 
 export default function RenewMappingCrud() {
   const [pillars, setPillars] = useState([]);
@@ -10,7 +37,14 @@ export default function RenewMappingCrud() {
   const [subjects, setSubjects] = useState([]);
   const [mappings, setMappings] = useState([]);
   const [loading, setLoading] = useState(true);
-  
+
+  // Collapse/expand states for Dates sidebar & Mappings table (1: ปี, 2: เดือน, 3: วัน)
+  const [collapsedDateYears, setCollapsedDateYears] = useState({});
+  const [collapsedDateMonths, setCollapsedDateMonths] = useState({});
+  const [collapsedMapYears, setCollapsedMapYears] = useState({});
+  const [collapsedMapMonths, setCollapsedMapMonths] = useState({});
+  const [collapsedMapDays, setCollapsedMapDays] = useState({});
+
   // Slots for the drag & drop builder
   const [selectedPillar, setSelectedPillar] = useState(null);
   const [selectedDate, setSelectedDate] = useState(null);
@@ -27,6 +61,202 @@ export default function RenewMappingCrud() {
   // Edit modal
   const [showEditModal, setShowEditModal] = useState(false);
   const [editItem, setEditItem] = useState(null);
+
+  const datesHierarchy = useMemo(() => {
+    const yearMap = new Map();
+    (Array.isArray(dates) ? dates : []).forEach(d => {
+      const parts = parseCourseDateParts(d.courseDate);
+      const yearBE = parts?.yearBE || 0;
+      const month = parts?.month || 0;
+      const day = parts?.day || 0;
+      const yearKey = yearBE > 0 ? `DY_${yearBE}` : 'DY_UNKNOWN';
+      const monthKey = `${yearKey}_M_${month}`;
+
+      if (!yearMap.has(yearKey)) {
+        yearMap.set(yearKey, {
+          yearKey,
+          yearBE,
+          yearLabel: yearBE > 0 ? `ปี พ.ศ. ${yearBE}` : 'ไม่ระบุปี',
+          totalDates: 0,
+          monthMap: new Map()
+        });
+      }
+      const yObj = yearMap.get(yearKey);
+      yObj.totalDates += 1;
+
+      if (!yObj.monthMap.has(monthKey)) {
+        yObj.monthMap.set(monthKey, {
+          monthKey,
+          month,
+          monthName: month >= 1 && month <= 12 ? THAI_MONTHS[month] : 'ไม่ระบุเดือน',
+          items: []
+        });
+      }
+      yObj.monthMap.get(monthKey).items.push({ ...d, _day: day });
+    });
+
+    return Array.from(yearMap.values())
+      .sort((a, b) => b.yearBE - a.yearBE)
+      .map(y => {
+        const months = Array.from(y.monthMap.values())
+          .sort((a, b) => a.month - b.month)
+          .map(m => {
+            m.items.sort((a, b) => (a._day - b._day) || ((a.displayOrder ?? 0) - (b.displayOrder ?? 0)) || (a.id - b.id));
+            return m;
+          });
+        return {
+          yearKey: y.yearKey,
+          yearBE: y.yearBE,
+          yearLabel: y.yearLabel,
+          totalDates: y.totalDates,
+          months
+        };
+      });
+  }, [dates]);
+
+  const mappingsHierarchy = useMemo(() => {
+    const yearMap = new Map();
+    (Array.isArray(mappings) ? mappings : []).forEach(item => {
+      const parts = parseCourseDateParts(item.courseDate);
+      const yearBE = parts?.yearBE || 0;
+      const month = parts?.month || 0;
+      const day = parts?.day || 0;
+      const yearKey = yearBE > 0 ? `MY_${yearBE}` : 'MY_UNKNOWN';
+      const monthKey = `${yearKey}_M_${month}`;
+      const dayKey = `${monthKey}_D_${day > 0 ? day : (item.dateId ?? item.dateDisplay ?? '0')}`;
+      const enrolled = Number(item.enrolledCount ?? 0) || 0;
+
+      if (!yearMap.has(yearKey)) {
+        yearMap.set(yearKey, {
+          yearKey,
+          yearBE,
+          yearLabel: yearBE > 0 ? `ปี พ.ศ. ${yearBE}` : 'ไม่ระบุปี',
+          totalDays: 0,
+          totalItems: 0,
+          totalEnrolled: 0,
+          monthMap: new Map()
+        });
+      }
+      const yObj = yearMap.get(yearKey);
+      yObj.totalItems += 1;
+      yObj.totalEnrolled += enrolled;
+
+      if (!yObj.monthMap.has(monthKey)) {
+        yObj.monthMap.set(monthKey, {
+          monthKey,
+          month,
+          monthName: month >= 1 && month <= 12 ? THAI_MONTHS[month] : 'ไม่ระบุเดือน',
+          totalItems: 0,
+          totalEnrolled: 0,
+          dayMap: new Map()
+        });
+      }
+      const mObj = yObj.monthMap.get(monthKey);
+      mObj.totalItems += 1;
+      mObj.totalEnrolled += enrolled;
+
+      if (!mObj.dayMap.has(dayKey)) {
+        const fallbackLabel = day > 0 && month >= 1 && month <= 12 && yearBE > 0
+          ? `${day} ${THAI_MONTHS[month]} ${yearBE}`
+          : (item.dateDisplay || 'ไม่ระบุวัน');
+        mObj.dayMap.set(dayKey, {
+          dayKey,
+          day,
+          dayLabel: item.dateDisplay || fallbackLabel,
+          totalEnrolled: 0,
+          items: []
+        });
+      }
+      const dObj = mObj.dayMap.get(dayKey);
+      dObj.totalEnrolled += enrolled;
+      dObj.items.push(item);
+    });
+
+    return Array.from(yearMap.values())
+      .sort((a, b) => b.yearBE - a.yearBE)
+      .map(y => {
+        let yearDays = 0;
+        const months = Array.from(y.monthMap.values())
+          .sort((a, b) => a.month - b.month)
+          .map(m => {
+            const days = Array.from(m.dayMap.values())
+              .sort((a, b) => a.day - b.day)
+              .map(d => {
+                d.items.sort((a, b) => ((a.displayOrder ?? 0) - (b.displayOrder ?? 0)) || (a.id - b.id));
+                return d;
+              });
+            yearDays += days.length;
+            return {
+              monthKey: m.monthKey,
+              month: m.month,
+              monthName: m.monthName,
+              totalItems: m.totalItems,
+              totalEnrolled: m.totalEnrolled,
+              days
+            };
+          });
+        return {
+          yearKey: y.yearKey,
+          yearBE: y.yearBE,
+          yearLabel: y.yearLabel,
+          totalDays: yearDays,
+          totalItems: y.totalItems,
+          totalEnrolled: y.totalEnrolled,
+          months
+        };
+      });
+  }, [mappings]);
+
+  const toggleDateYear = (yearKey) => {
+    setCollapsedDateYears(prev => ({ ...prev, [yearKey]: !prev[yearKey] }));
+  };
+  const toggleDateMonth = (monthKey) => {
+    setCollapsedDateMonths(prev => ({ ...prev, [monthKey]: !prev[monthKey] }));
+  };
+  const expandAllDates = () => {
+    setCollapsedDateYears({});
+    setCollapsedDateMonths({});
+  };
+  const collapseAllDates = () => {
+    const nextYears = {};
+    const nextMonths = {};
+    datesHierarchy.forEach(y => {
+      nextYears[y.yearKey] = true;
+      y.months.forEach(m => { nextMonths[m.monthKey] = true; });
+    });
+    setCollapsedDateYears(nextYears);
+    setCollapsedDateMonths(nextMonths);
+  };
+
+  const toggleMapYear = (yearKey) => {
+    setCollapsedMapYears(prev => ({ ...prev, [yearKey]: !prev[yearKey] }));
+  };
+  const toggleMapMonth = (monthKey) => {
+    setCollapsedMapMonths(prev => ({ ...prev, [monthKey]: !prev[monthKey] }));
+  };
+  const toggleMapDay = (dayKey) => {
+    setCollapsedMapDays(prev => ({ ...prev, [dayKey]: !prev[dayKey] }));
+  };
+  const expandAllMappings = () => {
+    setCollapsedMapYears({});
+    setCollapsedMapMonths({});
+    setCollapsedMapDays({});
+  };
+  const collapseAllMappings = () => {
+    const nextYears = {};
+    const nextMonths = {};
+    const nextDays = {};
+    mappingsHierarchy.forEach(y => {
+      nextYears[y.yearKey] = true;
+      y.months.forEach(m => {
+        nextMonths[m.monthKey] = true;
+        m.days.forEach(d => { nextDays[d.dayKey] = true; });
+      });
+    });
+    setCollapsedMapYears(nextYears);
+    setCollapsedMapMonths(nextMonths);
+    setCollapsedMapDays(nextDays);
+  };
 
   useEffect(() => {
     void fetchData();
@@ -305,8 +535,102 @@ export default function RenewMappingCrud() {
                 {pillars.map(p => <DraggablePill key={p.id} item={p} type="pillar" colorClass="border-blue-300 text-blue-800" />)}
               </div>
               <div>
-                <h4 className="text-sm font-semibold text-green-700 mb-2">2. วันที่เปิดอบรม (Dates)</h4>
-                {dates.map(d => <DraggablePill key={d.id} item={d} type="date" colorClass="border-green-300 text-green-800" />)}
+                <div className="flex items-center justify-between gap-2 mb-2">
+                  <h4 className="text-sm font-semibold text-green-700 flex items-center gap-1.5">
+                    <span>2. วันที่เปิดอบรม (Dates)</span>
+                    <span className="px-1.5 py-0.5 rounded-full bg-green-100 text-green-800 text-[11px] font-bold">
+                      {dates.length}
+                    </span>
+                  </h4>
+                  {dates.length > 0 && (
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={expandAllDates}
+                        className="px-2 py-0.5 rounded border border-gray-300 bg-white hover:bg-gray-100 text-gray-700 text-[11px] font-medium cursor-pointer transition"
+                        title="ขยายทั้งหมด"
+                      >
+                        ขยาย
+                      </button>
+                      <button
+                        type="button"
+                        onClick={collapseAllDates}
+                        className="px-2 py-0.5 rounded border border-gray-300 bg-white hover:bg-gray-100 text-gray-700 text-[11px] font-medium cursor-pointer transition"
+                        title="หดทั้งหมด"
+                      >
+                        หด
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                <div className="space-y-2">
+                  {datesHierarchy.map(y => {
+                    const isYearCollapsed = Boolean(collapsedDateYears[y.yearKey]);
+                    return (
+                      <div key={y.yearKey} className="border border-green-200 rounded-lg bg-white overflow-hidden">
+                        {/* Level 1: ปี */}
+                        <button
+                          type="button"
+                          onClick={() => toggleDateYear(y.yearKey)}
+                          className="w-full flex items-center justify-between gap-2 px-2.5 py-2 bg-emerald-50 hover:bg-emerald-100/80 text-left cursor-pointer transition-colors"
+                        >
+                          <div className="flex items-center gap-2 font-bold text-emerald-900 text-xs">
+                            <span className="w-5 h-5 rounded bg-white border border-emerald-200 flex items-center justify-center text-emerald-700 text-[10px]">
+                              <i className={`fas fa-chevron-${isYearCollapsed ? 'right' : 'down'}`}></i>
+                            </span>
+                            <i className="fas fa-calendar-alt text-emerald-600"></i>
+                            <span>{y.yearLabel}</span>
+                          </div>
+                          <span className="px-2 py-0.5 rounded-full bg-white border border-emerald-200 text-emerald-800 text-[10px] font-semibold">
+                            {y.totalDates} วัน
+                          </span>
+                        </button>
+
+                        {!isYearCollapsed && (
+                          <div className="p-2 space-y-1.5 bg-white">
+                            {y.months.map(m => {
+                              const isMonthCollapsed = Boolean(collapsedDateMonths[m.monthKey]);
+                              return (
+                                <div key={m.monthKey} className="border border-green-100 rounded-md overflow-hidden">
+                                  {/* Level 2: เดือน */}
+                                  <button
+                                    type="button"
+                                    onClick={() => toggleDateMonth(m.monthKey)}
+                                    className="w-full flex items-center justify-between gap-2 pl-4 pr-2.5 py-1.5 bg-green-50/70 hover:bg-green-100/70 text-left cursor-pointer transition-colors"
+                                  >
+                                    <div className="flex items-center gap-2 font-semibold text-green-900 text-xs">
+                                      <span className="w-4 h-4 rounded bg-white border border-green-200 flex items-center justify-center text-green-700 text-[9px]">
+                                        <i className={`fas fa-chevron-${isMonthCollapsed ? 'right' : 'down'}`}></i>
+                                      </span>
+                                      <i className="far fa-calendar text-green-600"></i>
+                                      <span>{m.month >= 1 && m.month <= 12 ? `เดือน${m.monthName}` : m.monthName}</span>
+                                    </div>
+                                    <span className="px-1.5 py-0.5 rounded-full bg-white border border-green-200 text-green-800 text-[10px] font-semibold">
+                                      {m.items.length} วัน
+                                    </span>
+                                  </button>
+
+                                  {/* Level 3: วัน (Draggable Pills) */}
+                                  {!isMonthCollapsed && (
+                                    <div className="pl-6 pr-2 pt-2 pb-0.5 bg-white">
+                                      {m.items.map(d => (
+                                        <DraggablePill key={d.id} item={d} type="date" colorClass="border-green-300 text-green-800" />
+                                      ))}
+                                    </div>
+                                  )}
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                  {dates.length === 0 && (
+                    <div className="text-xs text-gray-400 italic py-2">ไม่มีข้อมูลวันที่เปิดอบรม</div>
+                  )}
+                </div>
               </div>
               <div>
                 <h4 className="text-sm font-semibold text-purple-700 mb-2">3. ชื่อวิชา (Subjects)</h4>
@@ -415,12 +739,37 @@ export default function RenewMappingCrud() {
 
             {/* Mappings Table */}
             <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-6 flex-1">
-              <h3 className="text-lg font-bold mb-4 text-gray-700">รายการวิชาที่สร้างแล้ว</h3>
+              <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h3 className="text-lg font-bold text-gray-700">รายการวิชาที่สร้างแล้ว</h3>
+                  <span className="px-3 py-1 rounded-full bg-slate-100 text-slate-700 text-xs font-semibold">
+                    ทั้งหมด {mappings.length.toLocaleString()} วิชา • {mappingsHierarchy.length} ปี
+                  </span>
+                </div>
+                {mappings.length > 0 && (
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={expandAllMappings}
+                      className="px-2.5 py-1 rounded border border-gray-300 bg-white hover:bg-gray-50 text-gray-700 text-xs font-medium cursor-pointer transition"
+                    >
+                      <i className="fas fa-angles-down mr-1 text-primary"></i> ขยายทั้งหมด
+                    </button>
+                    <button
+                      type="button"
+                      onClick={collapseAllMappings}
+                      className="px-2.5 py-1 rounded border border-gray-300 bg-white hover:bg-gray-50 text-gray-700 text-xs font-medium cursor-pointer transition"
+                    >
+                      <i className="fas fa-angles-up mr-1 text-gray-500"></i> หดทั้งหมด
+                    </button>
+                  </div>
+                )}
+              </div>
               <div className="overflow-x-auto">
                 <table className="w-full text-left border-collapse">
                   <thead>
                     <tr className="bg-gray-100 text-gray-600">
-                      <th className="p-3 border-b text-sm">ข้อความที่แสดงผล</th>
+                      <th className="p-3 border-b text-sm">ปี / เดือน / วัน / ข้อความที่แสดงผล</th>
                       <th className="p-3 border-b text-sm w-16 text-center">ลำดับ</th>
                       <th className="p-3 border-b text-sm text-center">ที่นั่ง / สำรอง</th>
                       <th className="p-3 border-b text-sm text-center">Backend</th>
@@ -430,58 +779,171 @@ export default function RenewMappingCrud() {
                     </tr>
                   </thead>
                   <tbody>
-                    {mappings.map(m => (
-                      <tr key={m.id} className="border-b hover:bg-gray-50">
-                        <td className="p-3">
-                          <div className="font-medium text-gray-800">
-                            [{m.pillarName}] [{m.dateDisplay}] : {m.subjectName}
-                          </div>
-                        </td>
-                        <td className="p-3 text-center">{m.displayOrder}</td>
-                        <td className="p-3 text-center text-xs">
-                          {m.effectiveMaxSeats > 0 ? (
-                            <div className="flex flex-col items-center gap-0.5">
-                              <span className={`px-2 py-0.5 rounded font-bold ${m.isFull ? 'bg-rose-100 text-rose-800' : 'bg-blue-50 text-blue-800'}`}>
-                                {m.enrolledCount ?? 0} / {m.effectiveMaxSeats}
-                              </span>
-                              {m.effectiveWaitlistEnabled && (
-                                <span className="text-[10px] text-amber-700 font-semibold">สำรอง: {m.waitlistCount ?? 0}</span>
-                              )}
-                            </div>
-                          ) : (
-                            <span className="text-gray-400">ไม่จำกัด ({m.enrolledCount ?? 0})</span>
-                          )}
-                        </td>
-                        <td className="p-3 text-center">
-                          <span className={`px-2 py-0.5 rounded text-xs font-semibold ${m.isActiveBackend !== false ? 'bg-blue-100 text-blue-800' : 'bg-gray-200 text-gray-600'}`}>
-                            {m.isActiveBackend !== false ? 'Active' : 'Inactive'}
-                          </span>
-                        </td>
-                        <td className="p-3 text-center">
-                          <span className={`px-2 py-0.5 rounded text-xs font-semibold ${m.isActiveFrontend !== false ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'}`}>
-                            {m.isActiveFrontend !== false ? 'Active' : 'Hidden'}
-                          </span>
-                        </td>
-                        <td className="p-3 text-xs text-gray-600">
-                          {m.startActiveDatetime || m.endActiveDatetime ? (
-                            <div className="flex flex-col gap-0.5">
-                              {m.startActiveDatetime && <span><span className="text-gray-400">เริ่ม:</span> {new Date(m.startActiveDatetime).toLocaleString('th-TH')}</span>}
-                              {m.endActiveDatetime && <span><span className="text-gray-400">สิ้นสุด:</span> {new Date(m.endActiveDatetime).toLocaleString('th-TH')}</span>}
-                            </div>
-                          ) : (
-                            <span className="text-gray-400 italic">ไม่จำกัดเวลา</span>
-                          )}
-                        </td>
-                        <td className="p-3 text-center">
-                          <button onClick={() => openEdit(m)} className="text-warning hover:text-yellow-700 mx-1" title="แก้ไข">
-                            <i className="fas fa-edit"></i>
-                          </button>
-                          <button onClick={() => handleDelete(m.id)} className="text-danger hover:text-red-700 mx-1" title="ลบ">
-                            <i className="fas fa-trash"></i>
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
+                    {mappingsHierarchy.map(y => {
+                      const isYearCollapsed = Boolean(collapsedMapYears[y.yearKey]);
+                      return (
+                        <Fragment key={y.yearKey}>
+                          {/* Level 1: ปี */}
+                          <tr
+                            onClick={() => toggleMapYear(y.yearKey)}
+                            className="bg-slate-100 hover:bg-slate-200/80 border-b border-slate-300 cursor-pointer select-none transition-colors"
+                          >
+                            <td colSpan={7} className="px-3 py-2.5">
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div className="flex items-center gap-2.5 font-bold text-slate-800 text-sm">
+                                  <span className="w-6 h-6 rounded bg-white border border-slate-300 flex items-center justify-center text-slate-600 text-xs">
+                                    <i className={`fas fa-chevron-${isYearCollapsed ? 'right' : 'down'}`}></i>
+                                  </span>
+                                  <i className="fas fa-calendar-alt text-warning"></i>
+                                  <span>{y.yearLabel}</span>
+                                </div>
+                                <div className="flex flex-wrap items-center gap-2 text-xs">
+                                  <span className="px-2 py-0.5 rounded-full bg-white border border-slate-300 text-slate-700 font-semibold">
+                                    {y.months.length} เดือน
+                                  </span>
+                                  <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-semibold">
+                                    {y.totalDays} วัน
+                                  </span>
+                                  <span className="px-2 py-0.5 rounded-full bg-blue-100 text-blue-800 font-semibold">
+                                    {y.totalItems} วิชา
+                                  </span>
+                                  <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-semibold">
+                                    ลงทะเบียน {y.totalEnrolled.toLocaleString()} คน
+                                  </span>
+                                </div>
+                              </div>
+                            </td>
+                          </tr>
+
+                          {!isYearCollapsed && y.months.map(m => {
+                            const isMonthCollapsed = Boolean(collapsedMapMonths[m.monthKey]);
+                            return (
+                              <Fragment key={m.monthKey}>
+                                {/* Level 2: เดือน */}
+                                <tr
+                                  onClick={() => toggleMapMonth(m.monthKey)}
+                                  className="bg-blue-50/70 hover:bg-blue-100/70 border-b border-blue-200 cursor-pointer select-none transition-colors"
+                                >
+                                  <td colSpan={7} className="pl-8 pr-3 py-2">
+                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                      <div className="flex items-center gap-2 font-semibold text-blue-900 text-xs sm:text-sm">
+                                        <span className="w-5 h-5 rounded bg-white border border-blue-200 flex items-center justify-center text-blue-700 text-[10px]">
+                                          <i className={`fas fa-chevron-${isMonthCollapsed ? 'right' : 'down'}`}></i>
+                                        </span>
+                                        <i className="far fa-calendar text-blue-600"></i>
+                                        <span>
+                                          {m.month >= 1 && m.month <= 12
+                                            ? `เดือน${m.monthName}${y.yearBE > 0 ? ` ${y.yearBE}` : ''}`
+                                            : m.monthName}
+                                        </span>
+                                      </div>
+                                      <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                                        <span className="px-2 py-0.5 rounded-full bg-white border border-blue-200 text-blue-800 font-semibold">
+                                          {m.days.length} วัน
+                                        </span>
+                                        <span className="px-2 py-0.5 rounded-full bg-blue-100 text-blue-900 font-semibold">
+                                          {m.totalItems} วิชา
+                                        </span>
+                                        <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 font-semibold">
+                                          ลงทะเบียน {m.totalEnrolled.toLocaleString()} คน
+                                        </span>
+                                      </div>
+                                    </div>
+                                  </td>
+                                </tr>
+
+                                {!isMonthCollapsed && m.days.map(d => {
+                                  const isDayCollapsed = Boolean(collapsedMapDays[d.dayKey]);
+                                  return (
+                                    <Fragment key={d.dayKey}>
+                                      {/* Level 3: วัน */}
+                                      <tr
+                                        onClick={() => toggleMapDay(d.dayKey)}
+                                        className="bg-amber-50/60 hover:bg-amber-100/60 border-b border-amber-200 cursor-pointer select-none transition-colors"
+                                      >
+                                        <td colSpan={7} className="pl-12 pr-3 py-1.5">
+                                          <div className="flex flex-wrap items-center justify-between gap-2">
+                                            <div className="flex items-center gap-2 font-semibold text-amber-900 text-xs">
+                                              <span className="w-5 h-5 rounded bg-white border border-amber-200 flex items-center justify-center text-amber-700 text-[10px]">
+                                                <i className={`fas fa-chevron-${isDayCollapsed ? 'right' : 'down'}`}></i>
+                                              </span>
+                                              <i className="fas fa-calendar-day text-amber-600"></i>
+                                              <span>{d.dayLabel}</span>
+                                            </div>
+                                            <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                                              <span className="px-2 py-0.5 rounded-full bg-white border border-amber-200 text-amber-800 font-semibold">
+                                                {d.items.length} วิชา
+                                              </span>
+                                              <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 font-semibold">
+                                                ลงทะเบียน {d.totalEnrolled.toLocaleString()} คน
+                                              </span>
+                                            </div>
+                                          </div>
+                                        </td>
+                                      </tr>
+
+                                      {/* Leaf rows: รายวิชาภายใต้แต่ละวัน */}
+                                      {!isDayCollapsed && d.items.map(mItem => (
+                                        <tr key={mItem.id} className="border-b hover:bg-gray-50">
+                                          <td className="pl-16 pr-3 py-3">
+                                            <div className="font-medium text-gray-800 text-sm">
+                                              [{mItem.pillarName}] [{mItem.dateDisplay}] : {mItem.subjectName}
+                                            </div>
+                                          </td>
+                                          <td className="p-3 text-center">{mItem.displayOrder}</td>
+                                          <td className="p-3 text-center text-xs">
+                                            {mItem.effectiveMaxSeats > 0 ? (
+                                              <div className="flex flex-col items-center gap-0.5">
+                                                <span className={`px-2 py-0.5 rounded font-bold ${mItem.isFull ? 'bg-rose-100 text-rose-800' : 'bg-blue-50 text-blue-800'}`}>
+                                                  {mItem.enrolledCount ?? 0} / {mItem.effectiveMaxSeats}
+                                                </span>
+                                                {mItem.effectiveWaitlistEnabled && (
+                                                  <span className="text-[10px] text-amber-700 font-semibold">สำรอง: {mItem.waitlistCount ?? 0}</span>
+                                                )}
+                                              </div>
+                                            ) : (
+                                              <span className="text-gray-400">ไม่จำกัด ({mItem.enrolledCount ?? 0})</span>
+                                            )}
+                                          </td>
+                                          <td className="p-3 text-center">
+                                            <span className={`px-2 py-0.5 rounded text-xs font-semibold ${mItem.isActiveBackend !== false ? 'bg-blue-100 text-blue-800' : 'bg-gray-200 text-gray-600'}`}>
+                                              {mItem.isActiveBackend !== false ? 'Active' : 'Inactive'}
+                                            </span>
+                                          </td>
+                                          <td className="p-3 text-center">
+                                            <span className={`px-2 py-0.5 rounded text-xs font-semibold ${mItem.isActiveFrontend !== false ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'}`}>
+                                              {mItem.isActiveFrontend !== false ? 'Active' : 'Hidden'}
+                                            </span>
+                                          </td>
+                                          <td className="p-3 text-xs text-gray-600">
+                                            {mItem.startActiveDatetime || mItem.endActiveDatetime ? (
+                                              <div className="flex flex-col gap-0.5">
+                                                {mItem.startActiveDatetime && <span><span className="text-gray-400">เริ่ม:</span> {new Date(mItem.startActiveDatetime).toLocaleString('th-TH')}</span>}
+                                                {mItem.endActiveDatetime && <span><span className="text-gray-400">สิ้นสุด:</span> {new Date(mItem.endActiveDatetime).toLocaleString('th-TH')}</span>}
+                                              </div>
+                                            ) : (
+                                              <span className="text-gray-400 italic">ไม่จำกัดเวลา</span>
+                                            )}
+                                          </td>
+                                          <td className="p-3 text-center">
+                                            <button onClick={() => openEdit(mItem)} className="text-warning hover:text-yellow-700 mx-1 cursor-pointer" title="แก้ไข">
+                                              <i className="fas fa-edit"></i>
+                                            </button>
+                                            <button onClick={() => handleDelete(mItem.id)} className="text-danger hover:text-red-700 mx-1 cursor-pointer" title="ลบ">
+                                              <i className="fas fa-trash"></i>
+                                            </button>
+                                          </td>
+                                        </tr>
+                                      ))}
+                                    </Fragment>
+                                  );
+                                })}
+                              </Fragment>
+                            );
+                          })}
+                        </Fragment>
+                      );
+                    })}
                     {mappings.length === 0 && (
                       <tr>
                         <td colSpan="7" className="text-center p-8 text-gray-500">ไม่มีข้อมูล</td>
