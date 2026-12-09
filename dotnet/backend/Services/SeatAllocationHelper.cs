@@ -191,6 +191,20 @@ namespace backend.Services
             return trLevel == basicLevel;
         }
 
+        /// <summary>
+        /// LMS training rounds record TrainingDateDisplay as the Tuesday closing date of the 7-day window (Wednesday start + 6 days).
+        /// Shift LMS dates back 6 days to align with mst_renew_dates.CourseDate; live/remote rounds stay on exact date.
+        /// </summary>
+        public static DateTime ResolveEffectiveRoundDate(DateTime trainingDate, string? trainingCourseName)
+        {
+            if (!string.IsNullOrWhiteSpace(trainingCourseName) &&
+                trainingCourseName.Contains("LMS", StringComparison.OrdinalIgnoreCase))
+            {
+                return trainingDate.Date.AddDays(-6);
+            }
+            return trainingDate.Date;
+        }
+
         public static async Task<Dictionary<int, SeatStatsDto>> GetBasicCourseSeatStatsAsync(
             AppDbContext context,
             string? excludeNationId = null)
@@ -213,7 +227,9 @@ namespace backend.Services
 
             var parsedStamps = nonRenew4Stamps
                 .Where(t => string.IsNullOrEmpty(excludeNationId) || !string.Equals(t.NationId, excludeNationId, StringComparison.OrdinalIgnoreCase))
-                .Select(t => TryParseTrainingDate(t.TrainingDateDisplay, out var dt) ? (dt, t.NationId!, t.TrainingCourseCode, t.TrainingCourseName) : default)
+                .Select(t => TryParseTrainingDate(t.TrainingDateDisplay, out var dt)
+                    ? (dt: ResolveEffectiveRoundDate(dt, t.TrainingCourseName), t.NationId!, t.TrainingCourseCode, t.TrainingCourseName)
+                    : default)
                 .Where(x => x.dt != default)
                 .GroupBy(x => x.dt.Date)
                 .ToDictionary(g => g.Key, g => g.ToList());
@@ -320,7 +336,7 @@ namespace backend.Services
                 foreach (var sig in stampSignatures)
                 {
                     if (!TryParseTrainingDate(sig.Key.DateDisp, out var trDate)) continue;
-                    var dateOnly = trDate.Date;
+                    var dateOnly = ResolveEffectiveRoundDate(trDate, sig.Key.Name);
 
                     var matchedSubjectIds = TrainingImportService.MatchRenewCourseIds(
                         sig.Key.Code, sig.Key.Subj, sig.Key.Name, renewCourses, curriculums);
@@ -382,14 +398,14 @@ namespace backend.Services
             var stampsRaw = await context.TrainingResults
                 .AsNoTracking()
                 .Where(t => !string.IsNullOrEmpty(t.NationId) && !string.IsNullOrEmpty(t.TrainingDateDisplay))
-                .Select(t => new { t.NationId, t.TrainingDateDisplay })
+                .Select(t => new { t.NationId, t.TrainingDateDisplay, t.TrainingCourseName })
                 .ToListAsync();
 
             var stampNationsByDate = new Dictionary<DateTime, HashSet<string>>();
-            foreach (var g in stampsRaw.GroupBy(t => t.TrainingDateDisplay ?? string.Empty))
+            foreach (var g in stampsRaw.GroupBy(t => (DateDisp: t.TrainingDateDisplay ?? string.Empty, Name: t.TrainingCourseName ?? string.Empty)))
             {
-                if (!TryParseTrainingDate(g.Key, out var dt)) continue;
-                var dOnly = dt.Date;
+                if (!TryParseTrainingDate(g.Key.DateDisp, out var dt)) continue;
+                var dOnly = ResolveEffectiveRoundDate(dt, g.Key.Name);
                 if (!stampNationsByDate.TryGetValue(dOnly, out var set))
                 {
                     set = new HashSet<string>(StringComparer.Ordinal);

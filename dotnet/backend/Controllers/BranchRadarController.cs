@@ -185,6 +185,7 @@ namespace backend.Controllers
                         Name: t.TrainingCourseName ?? string.Empty)))
                     {
                         if (!SeatAllocationHelper.TryParseTrainingDate(sig.Key.DateDisp, out var trDate)) continue;
+                        var effDate = SeatAllocationHelper.ResolveEffectiveRoundDate(trDate, sig.Key.Name);
                         var matchedSids = TrainingImportService.MatchRenewCourseIds(
                             sig.Key.Code, sig.Key.Subj, sig.Key.Name, allRenewCourses, allCurriculums);
                         if (matchedSids.Count == 0) continue;
@@ -192,7 +193,7 @@ namespace backend.Controllers
                         var nids = sig.Select(x => x.NationId!).ToList();
                         foreach (var sid in matchedSids)
                         {
-                            if (!roByDateAndSubject.TryGetValue((trDate.Date, sid), out var roIds)) continue;
+                            if (!roByDateAndSubject.TryGetValue((effDate, sid), out var roIds)) continue;
                             foreach (var roId in roIds)
                             {
                                 if (!roBranchNations.TryGetValue(roId, out var set))

@@ -418,5 +418,48 @@ namespace backend.Tests
             Assert.Equal(2, dateStats[38].EnrolledCount);
             Assert.Equal(2, dateStats[35].EnrolledCount);
         }
+
+        [Fact]
+        public async Task LmsTrainingResults_MapEndDateMinus6DaysToCourseStartDate()
+        {
+            using var factory = new TestDbFactory();
+            var db = factory.Context;
+
+            db.RenewPillars.Add(new MstRenewPillar { Id = 1, Name = "Pillar 1", DisplayOrder = 1 });
+            db.RenewCourses.Add(new MstRenewCourse { Id = 1, Name = "การกำกับดูแลบริษัทประกันภัยตามระดับความเสี่ยง", DefaultPillarId = 1, DisplayOrder = 1 });
+            db.RenewDates.AddRange(
+                new MstRenewDate { Id = 1, CourseDateDisplay = "22 เมษายน 2569", CourseDate = new DateTime(2026, 4, 22), Status = "active", DisplayOrder = 1, IsActiveBackend = true, IsActiveFrontend = true },
+                new MstRenewDate { Id = 99, CourseDateDisplay = "28 เมษายน 2569", CourseDate = new DateTime(2026, 4, 28), Status = "active", DisplayOrder = 2, IsActiveBackend = true, IsActiveFrontend = true }
+            );
+            db.RenewOthers.AddRange(
+                new MstRenewOther { Id = 10, PillarId = 1, DateId = 1, SubjectId = 1, Status = "active", DisplayOrder = 1, IsActiveBackend = true, IsActiveFrontend = true },
+                new MstRenewOther { Id = 11, PillarId = 1, DateId = 99, SubjectId = 1, Status = "active", DisplayOrder = 2, IsActiveBackend = true, IsActiveFrontend = true }
+            );
+            db.Persons.Add(new Person { NationId = "1000000000010", FirstNameTh = "LMS", LastNameTh = "Test" });
+            db.TrainingResults.Add(new TrnTrainingResult
+            {
+                NationId = "1000000000010",
+                TrainingCourseCode = "ตนว4642037",
+                TrainingCourseName = "_ตว.4_LMS#A1_ตนว4164203701",
+                SubjectNames = "การกำกับดูแลบริษัทประกันภัยตามระดับความเสี่ยง",
+                TrainingDateDisplay = "28/04/2569", // Tuesday end date (+6d from Apr 22 Wednesday start!)
+                TrainingStatus = "ผ่าน",
+                StampDate = new DateTime(2026, 4, 28)
+            });
+            await db.SaveChangesAsync();
+
+            var radarCtrl = new BranchRadarController(db) { ControllerContext = BuildContext("Admin", "admin1", userId: 1) };
+            var calRes = Assert.IsType<OkObjectResult>(await radarCtrl.GetCalendar(year: 2026));
+            var sessions = ToJsonElement(calRes.Value).GetProperty("sessions").EnumerateArray().ToList();
+
+            var apr22 = sessions.First(s => s.GetProperty("sessionId").GetString() == "renew4_10");
+            var apr28 = sessions.First(s => s.GetProperty("sessionId").GetString() == "renew4_11");
+            Assert.Equal(1, apr22.GetProperty("enrolledCount").GetInt32());
+            Assert.Equal(0, apr28.GetProperty("enrolledCount").GetInt32());
+
+            var dateStats = await SeatAllocationHelper.GetRenewDateSeatStatsAsync(db);
+            Assert.Equal(1, dateStats[1].EnrolledCount);
+            Assert.Equal(0, dateStats[99].EnrolledCount);
+        }
     }
 }
