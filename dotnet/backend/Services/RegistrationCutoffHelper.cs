@@ -79,5 +79,39 @@ namespace backend.Services
         {
             return courseDate.HasValue && courseDate.Value.Date < GetCutoffDate(advanceDays, referenceToday);
         }
+
+        /// <summary>
+        /// Computes the default Frontend active window for a training round:
+        /// - Start: Jan 15 (00:00) of the course year, or today (00:00) if added after Jan 15.
+        /// - End: X days before the course date (23:59) per config, capped at Dec 31 (23:59) of that year.
+        /// - Clamps start &lt;= end if an early-January round closes before the start date.
+        /// </summary>
+        public static (DateTime StartActiveDatetime, DateTime EndActiveDatetime) GetDefaultActiveWindow(
+            DateTime courseDate,
+            int advanceDays,
+            DateTime? referenceToday = null)
+        {
+            var clampedAdvance = Math.Clamp(advanceDays, MinAdvanceDays, MaxAdvanceDays);
+            var today = (referenceToday ?? GetBangkokToday()).Date;
+            var year = courseDate.Year;
+
+            var jan15 = new DateTime(year, 1, 15, 0, 0, 0);
+            var dec31End = new DateTime(year, 12, 31, 23, 59, 0);
+
+            var rawEndDate = courseDate.Date.AddDays(-clampedAdvance);
+            var rawEnd = new DateTime(rawEndDate.Year, rawEndDate.Month, rawEndDate.Day, 23, 59, 0);
+            var end = rawEnd > dec31End ? dec31End : rawEnd;
+
+            var startDate = today > jan15.Date ? today : jan15.Date;
+            var start = new DateTime(startDate.Year, startDate.Month, startDate.Day, 0, 0, 0);
+
+            if (start > end)
+            {
+                var clampedStartDate = today <= end.Date ? today : end.Date;
+                start = new DateTime(clampedStartDate.Year, clampedStartDate.Month, clampedStartDate.Day, 0, 0, 0);
+            }
+
+            return (start, end);
+        }
     }
 }

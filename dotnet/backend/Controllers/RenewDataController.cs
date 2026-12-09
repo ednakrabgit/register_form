@@ -79,6 +79,16 @@ namespace backend.Controllers
             if (!await CanEditMasterDataAsync())
                 return StatusCode(403, new { message = "ไม่มีสิทธิ์เพิ่มรอบวันอบรม (Master Data)" });
             if (dto.MaxSeats < 0) dto.MaxSeats = 0;
+
+            if (dto.CourseDate != default && (!dto.StartActiveDatetime.HasValue || !dto.EndActiveDatetime.HasValue))
+            {
+                var advanceDays = await backend.Services.RegistrationCutoffHelper.GetAdvanceDaysAsync(_context);
+                var today = backend.Services.RegistrationCutoffHelper.GetBangkokToday();
+                var (defaultStart, defaultEnd) = backend.Services.RegistrationCutoffHelper.GetDefaultActiveWindow(dto.CourseDate, advanceDays, today);
+                dto.StartActiveDatetime ??= defaultStart;
+                dto.EndActiveDatetime ??= defaultEnd;
+            }
+
             _context.RenewDates.Add(dto);
             await _context.SaveChangesAsync();
             return Ok(new { message = "Created successfully" });

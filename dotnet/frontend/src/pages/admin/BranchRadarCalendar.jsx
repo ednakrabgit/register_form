@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   CalendarDays,
   CheckCircle2,
+  ChevronDown,
+  ChevronRight,
   Clock,
   Download,
   FileSpreadsheet,
@@ -40,6 +42,47 @@ function formatThaiDate(dateStr) {
   return d.toLocaleDateString('th-TH', { day: '2-digit', month: 'short', year: 'numeric' });
 }
 
+const THAI_MONTHS = [
+  '', 'มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน', 'พฤษภาคม', 'มิถุนายน',
+  'กรกฎาคม', 'สิงหาคม', 'กันยายน', 'ตุลาคม', 'พฤศจิกายน', 'ธันวาคม',
+];
+
+function parseSessionDateParts(courseDateStr) {
+  if (!courseDateStr) return null;
+  const s = String(courseDateStr).trim();
+  const isoMatch = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (isoMatch) {
+    const rawYear = Number.parseInt(isoMatch[1], 10);
+    const month = Number.parseInt(isoMatch[2], 10);
+    const day = Number.parseInt(isoMatch[3], 10);
+    const yearBE = rawYear > 2400 ? rawYear : rawYear + 543;
+    const yearCE = rawYear > 2400 ? rawYear - 543 : rawYear;
+    return {
+      yearCE,
+      yearBE,
+      month,
+      day,
+      dayKey: `${String(yearCE).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`,
+    };
+  }
+  const d = new Date(s);
+  if (!Number.isNaN(d.getTime())) {
+    const rawYear = d.getFullYear();
+    const month = d.getMonth() + 1;
+    const day = d.getDate();
+    const yearBE = rawYear > 2400 ? rawYear : rawYear + 543;
+    const yearCE = rawYear > 2400 ? rawYear - 543 : rawYear;
+    return {
+      yearCE,
+      yearBE,
+      month,
+      day,
+      dayKey: `${String(yearCE).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`,
+    };
+  }
+  return null;
+}
+
 export default function BranchRadarCalendar() {
   const { token, user } = useAuth();
   const [activeTab, setActiveTab] = useState('radar'); // 'radar' | 'calendar'
@@ -71,10 +114,135 @@ export default function BranchRadarCalendar() {
   const [calViewMode, setCalViewMode] = useState('grid'); // 'grid' | 'table'
   const [calLoading, setCalLoading] = useState(false);
   const [calData, setCalData] = useState({ availableYears: [], selectedYear: new Date().getFullYear(), summary: {}, monthlySummary: [], sessions: [] });
+  const [collapsedCalYears, setCollapsedCalYears] = useState({});
+  const [collapsedCalMonths, setCollapsedCalMonths] = useState({});
+  const [collapsedCalDays, setCollapsedCalDays] = useState({});
 
   // Modal state
   const [editingNationId, setEditingNationId] = useState(null);
   const [notice, setNotice] = useState(null);
+
+  const groupedSessionHierarchy = useMemo(() => {
+    const yearMap = new Map();
+    const list = Array.isArray(calData.sessions) ? calData.sessions : [];
+
+    list.forEach((s) => {
+      const parts = parseSessionDateParts(s.courseDate);
+      const yearBE = parts?.yearBE || 0;
+      const month = parts?.month || 0;
+      const day = parts?.day || 0;
+      const yearKey = yearBE > 0 ? `CY_${yearBE}` : 'CY_UNKNOWN';
+      const monthKey = `${yearKey}_CM_${month}`;
+      const dayKey = parts?.dayKey || `${monthKey}_D_${s.dateDisplay || 'UNKNOWN'}`;
+      const enrolled = Number(s.enrolledCount ?? 0) || 0;
+
+      if (!yearMap.has(yearKey)) {
+        yearMap.set(yearKey, {
+          yearKey,
+          yearBE,
+          yearLabel: yearBE > 0 ? `ปี พ.ศ. ${yearBE}` : 'ไม่ระบุปี',
+          totalSessions: 0,
+          totalEnrolled: 0,
+          monthMap: new Map(),
+        });
+      }
+      const yObj = yearMap.get(yearKey);
+      yObj.totalSessions += 1;
+      yObj.totalEnrolled += enrolled;
+
+      if (!yObj.monthMap.has(monthKey)) {
+        yObj.monthMap.set(monthKey, {
+          monthKey,
+          month,
+          monthName: month >= 1 && month <= 12 ? THAI_MONTHS[month] : 'ไม่ระบุเดือน',
+          totalSessions: 0,
+          totalEnrolled: 0,
+          dayMap: new Map(),
+        });
+      }
+      const mObj = yObj.monthMap.get(monthKey);
+      mObj.totalSessions += 1;
+      mObj.totalEnrolled += enrolled;
+
+      if (!mObj.dayMap.has(dayKey)) {
+        mObj.dayMap.set(dayKey, {
+          dayKey,
+          day,
+          dateLabel: formatThaiDate(s.courseDate),
+          dateDisplay: s.dateDisplay || '',
+          totalEnrolled: 0,
+          sessions: [],
+        });
+      }
+      const dObj = mObj.dayMap.get(dayKey);
+      dObj.totalEnrolled += enrolled;
+      dObj.sessions.push(s);
+    });
+
+    return Array.from(yearMap.values())
+      .sort((a, b) => b.yearBE - a.yearBE)
+      .map((y) => {
+        const months = Array.from(y.monthMap.values())
+          .sort((a, b) => a.month - b.month)
+          .map((m) => {
+            const days = Array.from(m.dayMap.values()).sort((a, b) => a.day - b.day);
+            return {
+              monthKey: m.monthKey,
+              month: m.month,
+              monthName: m.monthName,
+              totalSessions: m.totalSessions,
+              totalEnrolled: m.totalEnrolled,
+              days,
+            };
+          });
+        const totalDays = months.reduce((acc, m) => acc + m.days.length, 0);
+        return {
+          yearKey: y.yearKey,
+          yearBE: y.yearBE,
+          yearLabel: y.yearLabel,
+          totalDays,
+          totalSessions: y.totalSessions,
+          totalEnrolled: y.totalEnrolled,
+          months,
+        };
+      });
+  }, [calData.sessions]);
+
+  const toggleCalYear = (yearKey) => {
+    setCollapsedCalYears((prev) => ({ ...prev, [yearKey]: !prev[yearKey] }));
+  };
+
+  const toggleCalMonth = (monthKey) => {
+    setCollapsedCalMonths((prev) => ({ ...prev, [monthKey]: !prev[monthKey] }));
+  };
+
+  const toggleCalDay = (dayKey) => {
+    setCollapsedCalDays((prev) => ({ ...prev, [dayKey]: !prev[dayKey] }));
+  };
+
+  const expandAllCal = () => {
+    setCollapsedCalYears({});
+    setCollapsedCalMonths({});
+    setCollapsedCalDays({});
+  };
+
+  const collapseAllCal = () => {
+    const nextY = {};
+    const nextM = {};
+    const nextD = {};
+    groupedSessionHierarchy.forEach((y) => {
+      nextY[y.yearKey] = true;
+      y.months.forEach((m) => {
+        nextM[m.monthKey] = true;
+        m.days.forEach((d) => {
+          nextD[d.dayKey] = true;
+        });
+      });
+    });
+    setCollapsedCalYears(nextY);
+    setCollapsedCalMonths(nextM);
+    setCollapsedCalDays(nextD);
+  };
 
   const authHeaders = token ? { Authorization: `Bearer ${token}` } : {};
 
@@ -701,102 +869,246 @@ export default function BranchRadarCalendar() {
                 </div>
               )}
 
-              {/* Sessions Table */}
+              {/* Sessions Table (Year > Month > Day Hierarchy) */}
               <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
-                <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
+                <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
                   <div className="font-bold text-sm text-slate-800 flex items-center gap-2">
                     <Filter className="w-4 h-4 text-primary" />
                     {calMonth
                       ? `รายการรอบอบรมเดือน${(calData.monthlySummary || []).find((m) => m.month === calMonth)?.monthNameTh || calMonth} (${calData.sessions.length} รอบ)`
                       : `รายการรอบอบรมทั้งปี (${calData.sessions.length} รอบ)`}
                   </div>
-                  {calMonth && (
-                    <button
-                      type="button"
-                      onClick={() => setCalMonth(null)}
-                      className="text-xs font-bold text-primary hover:underline cursor-pointer"
-                    >
-                      แสดงทุกเดือน
-                    </button>
-                  )}
+                  <div className="flex flex-wrap items-center gap-2">
+                    {calData.sessions.length > 0 && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={expandAllCal}
+                          className="px-2.5 py-1 rounded border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-xs font-semibold cursor-pointer transition"
+                        >
+                          ขยายทั้งหมด
+                        </button>
+                        <button
+                          type="button"
+                          onClick={collapseAllCal}
+                          className="px-2.5 py-1 rounded border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-xs font-semibold cursor-pointer transition"
+                        >
+                          หดทั้งหมด
+                        </button>
+                      </>
+                    )}
+                    {calMonth && (
+                      <button
+                        type="button"
+                        onClick={() => setCalMonth(null)}
+                        className="text-xs font-bold text-primary hover:underline cursor-pointer ml-1"
+                      >
+                        แสดงทุกเดือน
+                      </button>
+                    )}
+                  </div>
                 </div>
 
                 {calData.sessions.length === 0 ? (
                   <div className="py-12 text-center text-slate-500 text-sm">ไม่พบรอบอบรมตามเงื่อนไขที่เลือก</div>
                 ) : (
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-sm">
-                      <thead className="bg-slate-50 border-b border-slate-200 text-xs text-slate-600">
-                        <tr>
-                          <th className="py-3 px-4 text-left">วันที่อบรม</th>
-                          <th className="py-3 px-4 text-left">หมวดหมู่ / Pillar</th>
-                          <th className="py-3 px-4 text-left">ชื่อหลักสูตร / วิชา</th>
-                          <th className="py-3 px-4 text-center">ลงทะเบียนแล้ว</th>
-                          <th className="py-3 px-4 text-center">คิวสำรอง</th>
-                          {calData.summary?.isBranchFiltered && (
-                            <th className="py-3 px-4 text-center">ยอดสาขาเรา</th>
-                          )}
-                          <th className="py-3 px-4 text-left">สถานะที่นั่ง</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-100">
-                        {calData.sessions.map((s) => (
-                          <tr key={s.sessionId} className="hover:bg-slate-50/70">
-                            <td className="py-3 px-4 whitespace-nowrap">
-                              <div className="font-bold text-slate-900">{formatThaiDate(s.courseDate)}</div>
-                              {s.dateDisplay && <div className="text-xs text-slate-500">{s.dateDisplay}</div>}
-                            </td>
-                            <td className="py-3 px-4">
-                              <span
-                                className={`inline-block px-2 py-0.5 rounded-full text-[11px] font-bold ${
-                                  s.sessionType === 'basic'
-                                    ? 'bg-blue-100 text-blue-800'
-                                    : 'bg-purple-100 text-purple-800'
-                                }`}
-                              >
-                                {s.pillarName || s.sessionType}
-                              </span>
-                            </td>
-                            <td className="py-3 px-4 font-semibold text-slate-800">{s.courseName}</td>
-                            <td className="py-3 px-4 text-center font-bold text-slate-800">
-                              {s.enrolledCount}
-                              {s.maxSeats > 0 && <span className="text-slate-400 font-normal"> / {s.maxSeats}</span>}
-                            </td>
-                            <td className="py-3 px-4 text-center text-xs text-slate-600">
-                              {s.waitlistCount > 0 ? (
-                                <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-bold">
-                                  {s.waitlistCount}
-                                </span>
-                              ) : (
-                                '-'
+                  (() => {
+                    const colSpanCount = calData.summary?.isBranchFiltered ? 7 : 6;
+                    return (
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-sm">
+                          <thead className="bg-slate-50 border-b border-slate-200 text-xs text-slate-600">
+                            <tr>
+                              <th className="py-3 px-4 text-left">ปี / เดือน / วันที่อบรม</th>
+                              <th className="py-3 px-4 text-left">หมวดหมู่ / Pillar</th>
+                              <th className="py-3 px-4 text-left">ชื่อหลักสูตร / วิชา</th>
+                              <th className="py-3 px-4 text-center">ลงทะเบียนแล้ว</th>
+                              <th className="py-3 px-4 text-center">คิวสำรอง</th>
+                              {calData.summary?.isBranchFiltered && (
+                                <th className="py-3 px-4 text-center">ยอดสาขาเรา</th>
                               )}
-                            </td>
-                            {calData.summary?.isBranchFiltered && (
-                              <td className="py-3 px-4 text-center">
-                                {s.branchRegisteredCount > 0 ? (
-                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-800 text-xs font-bold">
-                                    <Users className="w-3 h-3" /> {s.branchRegisteredCount}
-                                  </span>
-                                ) : (
-                                  <span className="text-slate-300">0</span>
-                                )}
-                              </td>
-                            )}
-                            <td className="py-3 px-4">
-                              <span
-                                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold border ${
-                                  SEAT_BADGES[s.seatStatus] || SEAT_BADGES.unlimited
-                                }`}
-                              >
-                                <Clock className="w-3 h-3" />
-                                {s.seatStatusLabel}
-                              </span>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
+                              <th className="py-3 px-4 text-left">สถานะที่นั่ง</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100">
+                            {groupedSessionHierarchy.map((y) => {
+                              const isYearCollapsed = Boolean(collapsedCalYears[y.yearKey]);
+                              return (
+                                <Fragment key={y.yearKey}>
+                                  {/* Level 1: ปี */}
+                                  <tr
+                                    onClick={() => toggleCalYear(y.yearKey)}
+                                    className="bg-slate-100 hover:bg-slate-200/80 border-b border-slate-300 cursor-pointer select-none transition-colors"
+                                  >
+                                    <td colSpan={colSpanCount} className="py-2.5 px-4">
+                                      <div className="flex flex-wrap items-center justify-between gap-2">
+                                        <div className="flex items-center gap-2 font-bold text-slate-800 text-sm">
+                                          <span className="w-6 h-6 rounded bg-white border border-slate-300 flex items-center justify-center text-slate-600">
+                                            {isYearCollapsed ? <ChevronRight className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+                                          </span>
+                                          <CalendarDays className="w-4 h-4 text-primary" />
+                                          <span>{y.yearLabel}</span>
+                                        </div>
+                                        <div className="flex flex-wrap items-center gap-2 text-xs">
+                                          <span className="px-2 py-0.5 rounded-full bg-white border border-slate-300 text-slate-700 font-semibold">
+                                            {y.months.length} เดือน
+                                          </span>
+                                          <span className="px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-800 font-semibold">
+                                            {y.totalDays} วัน
+                                          </span>
+                                          <span className="px-2 py-0.5 rounded-full bg-blue-100 text-blue-800 font-semibold">
+                                            {y.totalSessions} รอบ
+                                          </span>
+                                          <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-semibold">
+                                            ลงทะเบียน {y.totalEnrolled.toLocaleString()} คน
+                                          </span>
+                                        </div>
+                                      </div>
+                                    </td>
+                                  </tr>
+
+                                  {!isYearCollapsed && y.months.map((m) => {
+                                    const isMonthCollapsed = Boolean(collapsedCalMonths[m.monthKey]);
+                                    return (
+                                      <Fragment key={m.monthKey}>
+                                        {/* Level 2: เดือน */}
+                                        <tr
+                                          onClick={() => toggleCalMonth(m.monthKey)}
+                                          className="bg-blue-50/70 hover:bg-blue-100/70 border-b border-blue-200 cursor-pointer select-none transition-colors"
+                                        >
+                                          <td colSpan={colSpanCount} className="py-2 pl-9 pr-4">
+                                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                              <div className="flex items-center gap-2 font-bold text-blue-900 text-xs sm:text-sm">
+                                                <span className="w-5 h-5 rounded bg-white border border-blue-200 flex items-center justify-center text-blue-700">
+                                                  {isMonthCollapsed ? <ChevronRight className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                                                </span>
+                                                <span>
+                                                  {m.month >= 1 && m.month <= 12
+                                                    ? `เดือน${m.monthName}${y.yearBE > 0 ? ` ${y.yearBE}` : ''}`
+                                                    : m.monthName}
+                                                </span>
+                                              </div>
+                                              <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                                                <span className="px-2 py-0.5 rounded-full bg-white border border-blue-200 text-blue-800 font-semibold">
+                                                  {m.days.length} วัน
+                                                </span>
+                                                <span className="px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-800 font-semibold">
+                                                  {m.totalSessions} รอบ
+                                                </span>
+                                                <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 font-semibold">
+                                                  ลงทะเบียน {m.totalEnrolled.toLocaleString()} คน
+                                                </span>
+                                              </div>
+                                            </div>
+                                          </td>
+                                        </tr>
+
+                                        {!isMonthCollapsed && m.days.map((d) => {
+                                          const isDayCollapsed = Boolean(collapsedCalDays[d.dayKey]);
+                                          return (
+                                            <Fragment key={d.dayKey}>
+                                              {/* Level 3: วัน */}
+                                              <tr
+                                                onClick={() => toggleCalDay(d.dayKey)}
+                                                className="bg-indigo-50/40 hover:bg-indigo-50/80 border-b border-indigo-100 cursor-pointer select-none transition-colors"
+                                              >
+                                                <td colSpan={colSpanCount} className="py-2 pl-14 pr-4">
+                                                  <div className="flex flex-wrap items-center justify-between gap-2">
+                                                    <div className="flex items-center gap-2 font-semibold text-indigo-950 text-xs sm:text-sm">
+                                                      <span className="w-5 h-5 rounded bg-white border border-indigo-200 flex items-center justify-center text-indigo-700">
+                                                        {isDayCollapsed ? <ChevronRight className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                                                      </span>
+                                                      <span>{d.dateLabel}</span>
+                                                      {d.dateDisplay && d.dateDisplay !== d.dateLabel && (
+                                                        <span className="text-xs font-normal text-slate-500">({d.dateDisplay})</span>
+                                                      )}
+                                                    </div>
+                                                    <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                                                      <span className="px-2 py-0.5 rounded-full bg-white border border-indigo-200 text-indigo-800 font-semibold">
+                                                        {d.sessions.length} วิชา/รอบ
+                                                      </span>
+                                                      <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 font-semibold">
+                                                        ลงทะเบียน {d.totalEnrolled.toLocaleString()} คน
+                                                      </span>
+                                                    </div>
+                                                  </div>
+                                                </td>
+                                              </tr>
+
+                                              {/* รายการวิชา/รอบในวันนั้น */}
+                                              {!isDayCollapsed && d.sessions.map((s) => (
+                                                <tr key={s.sessionId} className="hover:bg-slate-50/70">
+                                                  <td className="py-2.5 pl-20 pr-4 whitespace-nowrap">
+                                                    <div className="flex items-center gap-2">
+                                                      <span className="w-1.5 h-1.5 rounded-full bg-indigo-400 shrink-0"></span>
+                                                      <div>
+                                                        <div className="font-semibold text-slate-800 text-xs">{formatThaiDate(s.courseDate)}</div>
+                                                        {s.dateDisplay && <div className="text-[11px] text-slate-500">{s.dateDisplay}</div>}
+                                                      </div>
+                                                    </div>
+                                                  </td>
+                                                  <td className="py-2.5 px-4">
+                                                    <span
+                                                      className={`inline-block px-2 py-0.5 rounded-full text-[11px] font-bold ${
+                                                        s.sessionType === 'basic'
+                                                          ? 'bg-blue-100 text-blue-800'
+                                                          : 'bg-purple-100 text-purple-800'
+                                                      }`}
+                                                    >
+                                                      {s.pillarName || s.sessionType}
+                                                    </span>
+                                                  </td>
+                                                  <td className="py-2.5 px-4 font-semibold text-slate-800">{s.courseName}</td>
+                                                  <td className="py-2.5 px-4 text-center font-bold text-slate-800">
+                                                    {s.enrolledCount}
+                                                    {s.maxSeats > 0 && <span className="text-slate-400 font-normal"> / {s.maxSeats}</span>}
+                                                  </td>
+                                                  <td className="py-2.5 px-4 text-center text-xs text-slate-600">
+                                                    {s.waitlistCount > 0 ? (
+                                                      <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-bold">
+                                                        {s.waitlistCount}
+                                                      </span>
+                                                    ) : (
+                                                      '-'
+                                                    )}
+                                                  </td>
+                                                  {calData.summary?.isBranchFiltered && (
+                                                    <td className="py-2.5 px-4 text-center">
+                                                      {s.branchRegisteredCount > 0 ? (
+                                                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-800 text-xs font-bold">
+                                                          <Users className="w-3 h-3" /> {s.branchRegisteredCount}
+                                                        </span>
+                                                      ) : (
+                                                        <span className="text-slate-300">0</span>
+                                                      )}
+                                                    </td>
+                                                  )}
+                                                  <td className="py-2.5 px-4">
+                                                    <span
+                                                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold border ${
+                                                        SEAT_BADGES[s.seatStatus] || SEAT_BADGES.unlimited
+                                                      }`}
+                                                    >
+                                                      <Clock className="w-3 h-3" />
+                                                      {s.seatStatusLabel}
+                                                    </span>
+                                                  </td>
+                                                </tr>
+                                              ))}
+                                            </Fragment>
+                                          );
+                                        })}
+                                      </Fragment>
+                                    );
+                                  })}
+                                </Fragment>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    );
+                  })()
                 )}
               </div>
             </>

@@ -290,5 +290,78 @@ namespace backend.Tests
                 await controller.Create(BuildRegistrationDto("1100500900005", courseId: 9, selectedSubjects: "52")));
             Assert.Equal(201, renew4AfterLowering.StatusCode);
         }
+
+        [Fact]
+        public async Task DefaultActiveWindow_FollowsJan15OrToday_AndClosesXDaysBeforeCourseDate_CappedAtDec31()
+        {
+            // 1. Adding a 2027 course before Jan 15, 2027 (today = 2026-12-09, courseDate = 2027-06-15, X = 30)
+            var (start1, end1) = RegistrationCutoffHelper.GetDefaultActiveWindow(
+                new DateTime(2027, 6, 15),
+                advanceDays: 30,
+                referenceToday: new DateTime(2026, 12, 9));
+            Assert.Equal(new DateTime(2027, 1, 15, 0, 0, 0), start1);
+            Assert.Equal(new DateTime(2027, 5, 16, 23, 59, 0), end1);
+
+            // 2. Adding a 2026 course after Jan 15, 2026 (today = 2026-03-10, courseDate = 2026-06-15, X = 30)
+            var (start2, end2) = RegistrationCutoffHelper.GetDefaultActiveWindow(
+                new DateTime(2026, 6, 15),
+                advanceDays: 30,
+                referenceToday: new DateTime(2026, 3, 10));
+            Assert.Equal(new DateTime(2026, 3, 10, 0, 0, 0), start2);
+            Assert.Equal(new DateTime(2026, 5, 16, 23, 59, 0), end2);
+
+            // 3. Late-December course with X = 0 capped at Dec 31, 2026 23:59
+            var (start3, end3) = RegistrationCutoffHelper.GetDefaultActiveWindow(
+                new DateTime(2026, 12, 31),
+                advanceDays: 0,
+                referenceToday: new DateTime(2026, 12, 9));
+            Assert.Equal(new DateTime(2026, 12, 9, 0, 0, 0), start3);
+            Assert.Equal(new DateTime(2026, 12, 31, 23, 59, 0), end3);
+
+            // 4. CreateRenewDate populates default StartActiveDatetime and EndActiveDatetime when omitted
+            using var factory = new TestDbFactory();
+            var db = factory.Context;
+            db.SysConfigs.Add(new SysConfig
+            {
+                Key = RegistrationCutoffHelper.ConfigKey,
+                Value = "14",
+                Group = "schedule",
+                DefaultValue = "30"
+            });
+            await db.SaveChangesAsync();
+
+            var renewCtrl = new RenewDataController(db)
+            {
+                ControllerContext = new ControllerContext
+                {
+                    HttpContext = new DefaultHttpContext
+                    {
+                        User = new System.Security.Claims.ClaimsPrincipal(
+                            new System.Security.Claims.ClaimsIdentity(new[]
+                            {
+                                new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.Name, "admin1"),
+                                new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.Role, "Admin")
+                            }, "TestAuth"))
+                    }
+                }
+            };
+
+            var futureDate = RegistrationCutoffHelper.GetBangkokToday().AddDays(60);
+            var (expectedStart, expectedEnd) = RegistrationCutoffHelper.GetDefaultActiveWindow(futureDate, 14);
+            var createRes = Assert.IsType<OkObjectResult>(await renewCtrl.CreateRenewDate(new MstRenewDate
+            {
+                CourseDateDisplay = "ทดสอบอัตโนมัติ",
+                CourseDate = futureDate,
+                Status = "active",
+                DisplayOrder = 1,
+                IsActiveBackend = true,
+                IsActiveFrontend = true
+            }));
+            Assert.Equal(200, createRes.StatusCode);
+
+            var saved = await db.RenewDates.FirstAsync(d => d.CourseDateDisplay == "ทดสอบอัตโนมัติ");
+            Assert.Equal(expectedStart, saved.StartActiveDatetime);
+            Assert.Equal(expectedEnd, saved.EndActiveDatetime);
+        }
     }
 }
