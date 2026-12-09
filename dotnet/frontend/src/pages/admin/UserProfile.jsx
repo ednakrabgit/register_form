@@ -59,7 +59,7 @@ const formatStampDateDisplay = (dateStr) => {
   }
 };
 
-export default function UserProfile() {
+export default function UserProfile({ readOnly = false } = {}) {
   const { user: authUser, token } = useAuth();
   const storedUser = (() => {
     try {
