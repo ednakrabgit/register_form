@@ -39,7 +39,8 @@ export default function TrainingHours5ySummary({
   title = 'สรุปชั่วโมงสะสม 5 ปี (เฉพาะต่ออายุครั้งที่ 4 ขึ้นไป / ตนว.4)',
   forceShowRenew4 = null,
   allowReset = false,
-  onResetSuccess
+  onResetSuccess,
+  refreshKey = 0
 }) {
   const [summary, setSummary] = useState(summaryProp || null);
   const [loading, setLoading] = useState(!summaryProp && Boolean(nationId));
@@ -83,7 +84,7 @@ export default function TrainingHours5ySummary({
       return;
     }
     void loadSummaryFromApi(nationId);
-  }, [summaryProp, nationId, forceShowRenew4]);
+  }, [summaryProp, nationId, forceShowRenew4, refreshKey]);
 
   // Rule: แสดงเฉพาะเมื่อผู้อบรมเป็นสถานะ ตนว.4 เท่านั้น
   if (forceShowRenew4 === false) return null;

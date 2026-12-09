@@ -143,6 +143,10 @@ namespace backend.Models
         public string? BrokerBranch { get; set; }
         public string? ViriyahAgentCode { get; set; }
         public string? BrokerType { get; set; }
+        [StringLength(50)]
+        public string? OldAgentCodeVoluntary { get; set; }
+        [StringLength(50)]
+        public string? OldAgentCodeCompulsory { get; set; }
 
         [ForeignKey("NationId")]
         [System.Text.Json.Serialization.JsonIgnore]

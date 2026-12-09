@@ -5,6 +5,7 @@ import ThaiDatePicker from '../../components/ThaiDatePicker';
 import ImagePreviewModal from '../../components/ImagePreviewModal';
 import TrainingHours5ySummary from '../../components/TrainingHours5ySummary';
 import TrainingCertificateModal from '../../components/TrainingCertificateModal';
+import TrainingHistoryModal from '../../components/TrainingHistoryModal';
 import { ALLOWED_IMAGE_ACCEPT, formatFileSize, formatUploadCorrectionNotice, prepareImageForUpload } from '../../utils/imageUploadHelper';
 import { useAuth } from '../../context/AuthContext';
 
@@ -110,6 +111,10 @@ export default function TraineeEditModal({ nationId, isReadOnly = false, onClose
   const [previewDoc, setPreviewDoc] = useState(null);
   const [transformingDoc, setTransformingDoc] = useState(false);
   const [showCertModal, setShowCertModal] = useState(false);
+  const [showHistoryModal, setShowHistoryModal] = useState(false);
+  const [showHeaderResetConfirm, setShowHeaderResetConfirm] = useState(false);
+  const [headerResetting, setHeaderResetting] = useState(false);
+  const [trainingSummaryRefreshKey, setTrainingSummaryRefreshKey] = useState(0);
   const [verifyingDocId, setVerifyingDocId] = useState(null);
   const [rejectPromptDoc, setRejectPromptDoc] = useState(null);
   const [rejectPromptReason, setRejectPromptReason] = useState('');
@@ -218,7 +223,13 @@ export default function TraineeEditModal({ nationId, isReadOnly = false, onClose
         fullData.birthDate = fullData.birthDate ? fullData.birthDate.split('T')[0] : '';
         fullData.idCardExpiry = fullData.idCardExpiry ? fullData.idCardExpiry.split('T')[0] : '';
         fullData.licenses = fullData.licenses?.length > 0 ? fullData.licenses : [{ licenseNo: '', courseType: 'agent', licenseIssueDate: null, licenseExpiryDate: null }];
-        fullData.affiliations = fullData.affiliations?.length > 0 ? fullData.affiliations : [{ brokerType: 'agent', branchId: null, brokerCompany: '', brokerBranch: '', viriyahAgentCode: '' }];
+        fullData.affiliations = fullData.affiliations?.length > 0
+          ? fullData.affiliations.map(a => ({
+              oldAgentCodeVoluntary: '',
+              oldAgentCodeCompulsory: '',
+              ...a
+            }))
+          : [{ brokerType: 'agent', branchId: null, brokerCompany: '', brokerBranch: '', viriyahAgentCode: '', oldAgentCodeVoluntary: '', oldAgentCodeCompulsory: '' }];
         fullData.courses = fullData.courses || [];
         fullData.trainings = fullData.trainings || [];
         fullData.others = fullData.others?.length > 0 ? fullData.others : [{ otherBusiness: '', insuranceExperienceYears: null, salesAreas: [], specialties: [], otherCompanies: [] }];
@@ -994,6 +1005,47 @@ export default function TraineeEditModal({ nationId, isReadOnly = false, onClose
     }
   };
 
+  const handleHeaderReset5y = async () => {
+    const targetNationId = formData?.nationId || nationId;
+    if (!targetNationId || headerResetting) return;
+    setHeaderResetting(true);
+    setSaveErrorMsg('');
+    setSaveSuccessMsg('');
+    try {
+      const token = localStorage.getItem('authToken') || localStorage.getItem('admin_token') || '';
+      const res = await fetch(`${API_BASE_URL}/person/${encodeURIComponent(targetNationId)}/reset-5y-cycle`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+        }
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setSaveErrorMsg(data.message || 'ไม่สามารถรีเซ็ตผลการอบรมรอบ 5 ปีได้ กรุณาตรวจสอบสิทธิ์');
+        setShowHeaderResetConfirm(false);
+        return;
+      }
+
+      const nonOicIds = (masterData?.renewCourseCheckboxes || [])
+        .filter(c => c.defaultPillarId === 4)
+        .map(c => c.id?.toString());
+      setFormData(prev => ({
+        ...prev,
+        trainingCycleResetAt: data?.resetAt || new Date().toISOString(),
+        trainings: (prev.trainings || []).filter(t => nonOicIds.includes(t.courseId?.toString()))
+      }));
+      setTrainingSummaryRefreshKey(k => k + 1);
+      setShowHeaderResetConfirm(false);
+      setSaveSuccessMsg(data.message || 'รีเซ็ตผลการอบรมรอบ 5 ปีเรียบร้อยแล้ว เริ่มสะสมใหม่ (0 ชม.) และเก็บประวัติรอบเดิมไว้แล้ว');
+    } catch (err) {
+      setSaveErrorMsg(err?.message || 'เกิดข้อผิดพลาดในการรีเซ็ตผลการอบรม');
+      setShowHeaderResetConfirm(false);
+    } finally {
+      setHeaderResetting(false);
+    }
+  };
+
   const selectTab = (tabKey, event) => {
     setActiveTab(tabKey);
     event?.currentTarget?.scrollIntoView?.({ block: 'nearest', inline: 'nearest', container: 'nearest' });
@@ -1019,7 +1071,27 @@ export default function TraineeEditModal({ nationId, isReadOnly = false, onClose
             </h3>
             <p className="text-xs text-gray-500 font-mono">Nation ID: {formData?.nationId || nationId}</p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setShowHistoryModal(true)}
+              className="px-3 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 text-xs font-bold flex items-center gap-1.5 shadow-2xs cursor-pointer transition"
+              title="ดูประวัติผลการอบรมย้อนหลังก่อน Reset และประวัติผล Stamp ทั้งหมด"
+            >
+              <i className="fas fa-history text-indigo-600"></i>
+              <span>ผลการอบรมย้อนหลัง</span>
+            </button>
+            {!effectiveReadOnly && (
+              <button
+                type="button"
+                onClick={() => setShowHeaderResetConfirm(true)}
+                className="px-3 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold flex items-center gap-1.5 shadow-2xs cursor-pointer transition"
+                title="รีเซ็ตวิชาสะสม 5 ปีเป็น 0 เพื่อเริ่มรอบใหม่หลังต่ออายุบัตร (เก็บประวัติรอบเดิมไว้ดูย้อนหลังได้)"
+              >
+                <i className="fas fa-rotate-left"></i>
+                <span>reset ผลการอบรม</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setShowCertModal(true)}
@@ -1858,6 +1930,38 @@ export default function TraineeEditModal({ nationId, isReadOnly = false, onClose
                           </div>
                         </div>
 
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                          <div>
+                            <span className="block text-xs font-bold text-gray-600 mb-1">
+                              รหัสตัวแทนเก่า - ภาคสมัครใจ <span className="font-normal text-gray-400">(ไม่บังคับ / Option)</span>
+                            </span>
+                            <input
+                              type="text"
+                              maxLength={50}
+                              name="oldAgentCodeVoluntary"
+                              value={affil.oldAgentCodeVoluntary || ''}
+                              onChange={(e) => handleArrayChange(e, 'affiliations', index)}
+                              placeholder="ระบุรหัสตัวแทนเก่า - ภาคสมัครใจ (ถ้ามี)"
+                              className="w-full border rounded-lg p-2.5 text-sm font-mono"
+                            />
+                          </div>
+
+                          <div>
+                            <span className="block text-xs font-bold text-gray-600 mb-1">
+                              รหัสตัวแทนเก่า - ภาคบังคับ <span className="font-normal text-gray-400">(ไม่บังคับ / Option)</span>
+                            </span>
+                            <input
+                              type="text"
+                              maxLength={50}
+                              name="oldAgentCodeCompulsory"
+                              value={affil.oldAgentCodeCompulsory || ''}
+                              onChange={(e) => handleArrayChange(e, 'affiliations', index)}
+                              placeholder="ระบุรหัสตัวแทนเก่า - ภาคบังคับ (ถ้ามี)"
+                              className="w-full border rounded-lg p-2.5 text-sm font-mono"
+                            />
+                          </div>
+                        </div>
+
                         {isBroker && affil.brokerType === 'corporate' && (
                           <div className="grid grid-cols-1 md:grid-cols-2 gap-4 p-4 bg-blue-50/50 border border-blue-100 rounded-xl animate-in fade-in">
                             <div>
@@ -1900,6 +2004,7 @@ export default function TraineeEditModal({ nationId, isReadOnly = false, onClose
                 nationId={nationId}
                 forceShowRenew4={isComplexCourse}
                 allowReset={!effectiveReadOnly}
+                refreshKey={trainingSummaryRefreshKey}
                 onResetSuccess={(data) => {
                   const nonOicIds = (masterData?.renewCourseCheckboxes || [])
                     .filter(c => c.defaultPillarId === 4)
@@ -2618,6 +2723,59 @@ export default function TraineeEditModal({ nationId, isReadOnly = false, onClose
         onClose={() => setShowCertModal(false)}
         nationId={formData?.nationId || nationId}
       />
+
+      <TrainingHistoryModal
+        isOpen={showHistoryModal}
+        onClose={() => setShowHistoryModal(false)}
+        nationId={formData?.nationId || nationId}
+        traineeName={`${formData?.firstNameTh || ''} ${formData?.lastNameTh || ''}`.trim()}
+      />
+
+      {showHeaderResetConfirm && (
+        <div className="fixed inset-0 z-[70] bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-4 animate-in zoom-in-95 duration-150">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-rose-100 text-rose-600 flex items-center justify-center shrink-0">
+                <i className="fas fa-rotate-left text-lg"></i>
+              </div>
+              <div>
+                <h4 className="font-bold text-slate-900 text-base">ยืนยันการ reset ผลการอบรม (เริ่มรอบ 5 ปีใหม่)</h4>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  {formData?.firstNameTh} {formData?.lastNameTh} • Nation ID: {formData?.nationId || nationId}
+                </p>
+              </div>
+            </div>
+            <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-900 leading-relaxed space-y-1.5">
+              <p>
+                เมื่อกดยืนยัน ระบบจะรีเซ็ตวิชาที่สะสมในรอบ 5 ปี (ตนว.4) ปัจจุบันให้กลับเป็น <strong>0 วิชา (0 ชม.)</strong> เพื่อเริ่มนับสะสมใหม่สำหรับรอบต่ออายุถัดไป
+              </p>
+              <p className="text-rose-700">
+                <i className="fas fa-history mr-1"></i>
+                รายวิชาและผล Stamp ของรอบก่อนหน้าจะถูกเก็บไว้ทั้งหมด สามารถกดดูได้ที่ปุ่ม <strong>&quot;ผลการอบรมย้อนหลัง&quot;</strong> ตลอดเวลา
+              </p>
+            </div>
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                disabled={headerResetting}
+                onClick={() => setShowHeaderResetConfirm(false)}
+                className="px-4 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold cursor-pointer"
+              >
+                ยกเลิก
+              </button>
+              <button
+                type="button"
+                disabled={headerResetting}
+                onClick={() => void handleHeaderReset5y()}
+                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              >
+                {headerResetting ? <i className="fas fa-spinner fa-spin"></i> : <i className="fas fa-check"></i>}
+                <span>ยืนยัน reset ผลการอบรม</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {rejectPromptDoc && (
         <div className="fixed inset-0 z-[70] bg-black/50 flex items-center justify-center p-4">

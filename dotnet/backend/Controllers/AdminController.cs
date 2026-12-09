@@ -1867,6 +1867,8 @@ namespace backend.Controllers
                 ["BrokerCompany"] = affil?.BrokerCompany,
                 ["BrokerBranch"] = affil?.BrokerBranch,
                 ["viriyahAgentCode"] = affil?.ViriyahAgentCode,
+                ["oldAgentCodeVoluntary"] = affil?.OldAgentCodeVoluntary,
+                ["oldAgentCodeCompulsory"] = affil?.OldAgentCodeCompulsory,
                 ["AgentType"] = lic?.CourseType ?? "agent",
                 ["LicenseNo"] = lic?.LicenseNo,
                 ["LicenseIssueDate"] = lic?.LicenseIssueDate?.ToString("yyyy-MM-dd"),

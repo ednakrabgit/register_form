@@ -322,5 +322,111 @@ namespace backend.Tests
             var personCtrlAdmin = new PersonController(db, null!) { ControllerContext = BuildUserContext("Admin", username: "admin1") };
             Assert.IsType<OkObjectResult>(await personCtrlAdmin.Reset5yCycle(nid));
         }
+
+        [Fact]
+        public async Task TrainingHistory_ArchivesSubjectsPillarsAcrossMultipleResets_AndMarksStampedResults()
+        {
+            using var factory = new TestDbFactory();
+            var db = factory.Context;
+            SeedStandardPillarsAndCourses(db);
+
+            var nid = "1100500833333";
+            db.Persons.Add(new Person
+            {
+                NationId = nid,
+                FirstNameTh = "ประวัติ",
+                LastNameTh = "รอบสะสม"
+            });
+            db.TrainingResults.AddRange(
+                new TrnTrainingResult
+                {
+                    NationId = nid,
+                    TrainingCourseCode = "C-P1-1",
+                    TrainingCourseName = "วิชาด้านเทคนิค 1",
+                    SubjectNames = "วิชาด้านเทคนิค 1",
+                    TrainingDateDisplay = "01/01/2569",
+                    TrainingStatus = "ผ่าน",
+                    StampDate = DateTime.UtcNow.AddDays(-20)
+                },
+                new TrnTrainingResult
+                {
+                    NationId = nid,
+                    TrainingCourseCode = "C-P3-8",
+                    TrainingCourseName = "วิชาจรรยาบรรณ 8",
+                    SubjectNames = "วิชาจรรยาบรรณ 8",
+                    TrainingDateDisplay = "02/01/2569",
+                    TrainingStatus = "ผ่าน",
+                    StampDate = DateTime.UtcNow.AddDays(-18)
+                }
+            );
+            await db.SaveChangesAsync();
+
+            var adminCtrl = new PersonController(db, null!)
+            {
+                ControllerContext = BuildUserContext("Admin", username: "admin1")
+            };
+
+            // Cycle 1 reset -> resets hours/subjects to 0 and archives Cycle 1
+            var reset1Ok = Assert.IsType<OkObjectResult>(await adminCtrl.Reset5yCycle(nid));
+            var reset1Json = ToJsonElement(reset1Ok.Value);
+            Assert.Equal(0.0, reset1Json.GetProperty("trainingHoursSummary").GetProperty("TotalHours").GetDouble());
+            Assert.Equal(0, reset1Json.GetProperty("trainingHoursSummary").GetProperty("TotalPassedSubjects").GetInt32());
+
+            var hist1Ok = Assert.IsType<OkObjectResult>(await adminCtrl.GetTrainingHistory(nid));
+            var hist1 = ToJsonElement(hist1Ok.Value);
+            Assert.Equal(1, hist1.GetProperty("totalResetCycles").GetInt32());
+            var c1 = hist1.GetProperty("cycles").EnumerateArray().First();
+            Assert.Equal(1, c1.GetProperty("cycleNumber").GetInt32());
+            Assert.Equal(6.0, c1.GetProperty("totalHours").GetDouble());
+            Assert.Equal(2, c1.GetProperty("totalPassedSubjects").GetInt32());
+            Assert.True(c1.GetProperty("pillars").GetArrayLength() >= 2);
+            var archivedSubjects1 = c1.GetProperty("pillars").EnumerateArray()
+                .SelectMany(pl => pl.GetProperty("subjects").EnumerateArray())
+                .Select(s => s.GetProperty("name").GetString())
+                .ToList();
+            Assert.Contains("วิชาด้านเทคนิค 1", archivedSubjects1);
+            Assert.Contains("วิชาจรรยาบรรณ 8", archivedSubjects1);
+            Assert.Equal(2, c1.GetProperty("stampedResults").GetArrayLength());
+
+            // Cycle 2: earn a new stamp in the new cycle (later than first reset), then reset again
+            db.TrainingResults.Add(new TrnTrainingResult
+            {
+                NationId = nid,
+                TrainingCourseCode = "C-P2-6",
+                TrainingCourseName = "วิชาทักษะวิชาชีพ 6",
+                SubjectNames = "วิชาทักษะวิชาชีพ 6",
+                TrainingDateDisplay = "15/06/2569",
+                TrainingStatus = "ผ่าน",
+                StampDate = DateTime.UtcNow.AddSeconds(2)
+            });
+            await db.SaveChangesAsync();
+
+            // Ensure TrnTrainingResult StampDate <= reset2 nowUtc and > reset1
+            await Task.Delay(50);
+            db.ChangeTracker.Clear();
+            var personRow = await db.Persons.FirstAsync(p => p.NationId == nid);
+            var reset1At = personRow.TrainingCycleResetAt!.Value;
+            var latestTr = await db.TrainingResults.Where(t => t.NationId == nid && t.TrainingCourseCode == "C-P2-6").FirstAsync();
+            latestTr.StampDate = reset1At.AddMilliseconds(10);
+            await db.SaveChangesAsync();
+            await Task.Delay(30);
+
+            var reset2Ok = Assert.IsType<OkObjectResult>(await adminCtrl.Reset5yCycle(nid));
+            Assert.Equal(0, ToJsonElement(reset2Ok.Value).GetProperty("trainingHoursSummary").GetProperty("TotalPassedSubjects").GetInt32());
+
+            var hist2Ok = Assert.IsType<OkObjectResult>(await adminCtrl.GetTrainingHistory(nid));
+            var hist2 = ToJsonElement(hist2Ok.Value);
+            Assert.Equal(2, hist2.GetProperty("totalResetCycles").GetInt32());
+
+            var cyclesArr = hist2.GetProperty("cycles").EnumerateArray().ToList();
+            Assert.Equal(2, cyclesArr[0].GetProperty("cycleNumber").GetInt32()); // Newest first
+            Assert.Equal(1, cyclesArr[1].GetProperty("cycleNumber").GetInt32());
+            Assert.Equal(3.0, cyclesArr[0].GetProperty("totalHours").GetDouble());
+            Assert.Equal(1, cyclesArr[0].GetProperty("totalPassedSubjects").GetInt32());
+
+            var allStamps = hist2.GetProperty("allStampedResults").EnumerateArray().ToList();
+            Assert.Equal(3, allStamps.Count);
+            Assert.All(allStamps, sr => Assert.True(sr.GetProperty("isBeforeCurrentReset").GetBoolean()));
+        }
     }
 }

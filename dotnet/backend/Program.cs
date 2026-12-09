@@ -157,6 +157,8 @@ try
         {
             context.Database.ExecuteSqlRaw("PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000;");
             try { context.Database.ExecuteSqlRaw("ALTER TABLE person ADD COLUMN Remark TEXT;"); } catch {}
+            try { context.Database.ExecuteSqlRaw("ALTER TABLE personaffiliation ADD COLUMN OldAgentCodeVoluntary TEXT;"); } catch {}
+            try { context.Database.ExecuteSqlRaw("ALTER TABLE personaffiliation ADD COLUMN OldAgentCodeCompulsory TEXT;"); } catch {}
             // Performance indexes for fast course/export queries
             string[] sqliteIndexes = new[]
             {
@@ -308,6 +310,8 @@ try
             "IF OBJECT_ID('persondocument', 'U') IS NOT NULL AND COL_LENGTH('persondocument', 'RejectReason') IS NULL BEGIN ALTER TABLE persondocument ADD RejectReason NVARCHAR(500) NULL; END",
             "IF OBJECT_ID('persondocument', 'U') IS NOT NULL AND COL_LENGTH('persondocument', 'VerifiedBy') IS NULL BEGIN ALTER TABLE persondocument ADD VerifiedBy NVARCHAR(150) NULL; END",
             "IF OBJECT_ID('persondocument', 'U') IS NOT NULL AND COL_LENGTH('persondocument', 'VerifiedAt') IS NULL BEGIN ALTER TABLE persondocument ADD VerifiedAt DATETIME2 NULL; END",
+            "IF OBJECT_ID('personaffiliation', 'U') IS NOT NULL AND COL_LENGTH('personaffiliation', 'OldAgentCodeVoluntary') IS NULL BEGIN ALTER TABLE personaffiliation ADD OldAgentCodeVoluntary NVARCHAR(50) NULL; END",
+            "IF OBJECT_ID('personaffiliation', 'U') IS NOT NULL AND COL_LENGTH('personaffiliation', 'OldAgentCodeCompulsory') IS NULL BEGIN ALTER TABLE personaffiliation ADD OldAgentCodeCompulsory NVARCHAR(50) NULL; END",
             "DECLARE @qtables TABLE (name VARCHAR(100)); INSERT INTO @qtables VALUES ('mst_renew_dates'), ('mst_renew_other'), ('mst_renew_basic'); DECLARE @qtbl VARCHAR(100); DECLARE q_cur CURSOR FOR SELECT name FROM @qtables; OPEN q_cur; FETCH NEXT FROM q_cur INTO @qtbl; WHILE @@FETCH_STATUS = 0 BEGIN IF OBJECT_ID(@qtbl, 'U') IS NOT NULL BEGIN IF COL_LENGTH(@qtbl, 'max_seats') IS NULL EXEC('ALTER TABLE ' + @qtbl + ' ADD max_seats INT NOT NULL DEFAULT 0;'); IF COL_LENGTH(@qtbl, 'waitlist_enabled') IS NULL EXEC('ALTER TABLE ' + @qtbl + ' ADD waitlist_enabled BIT NOT NULL DEFAULT 0;'); END; FETCH NEXT FROM q_cur INTO @qtbl; END; CLOSE q_cur; DEALLOCATE q_cur;",
             "IF OBJECT_ID('registrations', 'U') IS NOT NULL AND COL_LENGTH('registrations', 'master_degree_status') IS NULL BEGIN ALTER TABLE registrations ADD master_degree_status NVARCHAR(MAX) NULL; END",
             "IF OBJECT_ID('mst_renew_course', 'U') IS NOT NULL AND COL_LENGTH('mst_renew_course', 'default_pillar_id') IS NULL BEGIN ALTER TABLE mst_renew_course ADD default_pillar_id INT NULL; END",

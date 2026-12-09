@@ -100,6 +100,7 @@ namespace backend.Controllers
                 _context.Persons.Add(person);
             }
 
+            var previousResetAt = person.TrainingCycleResetAt;
             var beforeSummary = await TrainingHoursHelper.BuildSummaryAsync(_context, cleanNationId);
 
             // Identify Non-OIC courses to preserve attendance history while clearing OIC 5-year courses
@@ -125,6 +126,30 @@ namespace backend.Controllers
 
             var nowUtc = DateTime.UtcNow;
             var actor = User.Identity?.Name ?? callerNationId ?? (isAdminEditor ? "Admin" : "Applicant");
+
+            var allStampedForPerson = await _context.TrainingResults
+                .AsNoTracking()
+                .Where(t => t.NationId == cleanNationId)
+                .OrderByDescending(t => t.StampDate)
+                .ThenByDescending(t => t.Id)
+                .ToListAsync();
+
+            var cycleStampedResults = allStampedForPerson
+                .Where(t => (!previousResetAt.HasValue || t.StampDate > previousResetAt.Value) && t.StampDate <= nowUtc)
+                .Select(t => new
+                {
+                    id = t.Id,
+                    trainingCourseCode = t.TrainingCourseCode,
+                    trainingCourseName = t.TrainingCourseName,
+                    subjectNames = t.SubjectNames,
+                    trainingDateDisplay = t.TrainingDateDisplay,
+                    trainingStatus = t.TrainingStatus,
+                    isPassed = TrainingImportService.IsTrainingPassed(t.TrainingStatus),
+                    stampDate = t.StampDate,
+                    importFileName = t.ImportFileName
+                })
+                .ToList();
+
             person.TrainingCycleResetAt = nowUtc;
             person.TrainingCycleResetBy = actor;
 
@@ -135,13 +160,49 @@ namespace backend.Controllers
                 CreatedBy = actor,
                 OldData = JsonSerializer.Serialize(new
                 {
-                    totalHours = beforeSummary.TotalHours,
+                    cycleStartedAt = previousResetAt,
+                    cycleEndedAt = nowUtc,
+                    resetBy = actor,
+                    agentType = beforeSummary.AgentType,
+                    agentTypeLabel = beforeSummary.AgentTypeLabel,
+                    baseTargetHours = beforeSummary.BaseTargetHours,
                     targetHours = beforeSummary.TargetHours,
+                    hasHourDiscount = beforeSummary.HasHourDiscount,
+                    discountReason = beforeSummary.DiscountReason,
+                    totalHours = beforeSummary.TotalHours,
+                    stampedHours = beforeSummary.StampedHours,
+                    totalPassedSubjects = beforeSummary.TotalPassedSubjects,
+                    stampedSubjectsCount = beforeSummary.StampedSubjectsCount,
+                    progressPercent = beforeSummary.ProgressPercent,
+                    isCompleted = beforeSummary.IsCompleted,
                     passedOicCourses = beforeSummary.Pillars
                         .Where(pl => !pl.IsNonOic)
                         .SelectMany(pl => pl.PassedSubjects.Select(s => s.CourseId))
                         .ToList(),
-                    removed5yRows = oic5yToRemove.Select(t => t.CourseId).ToList()
+                    removed5yRows = oic5yToRemove.Select(t => t.CourseId).ToList(),
+                    pillars = beforeSummary.Pillars
+                        .Where(pl => !pl.IsNonOic)
+                        .Select(pl => new
+                        {
+                            pillarId = pl.PillarId,
+                            pillarName = pl.PillarName,
+                            subtitle = pl.Subtitle,
+                            minHours = pl.MinHours,
+                            passedHours = pl.PassedHours,
+                            stampedHours = pl.StampedHours,
+                            passedSubjectsCount = pl.PassedSubjectsCount,
+                            subjects = pl.PassedSubjects.Select(s => new
+                            {
+                                courseId = s.CourseId,
+                                name = s.Name,
+                                pillarId = s.PillarId,
+                                hours = s.Hours,
+                                isStamped = s.IsStamped,
+                                latestDate = s.LatestDate
+                            }).ToList()
+                        })
+                        .ToList(),
+                    stampedResults = cycleStampedResults
                 }),
                 NewData = JsonSerializer.Serialize(new { resetAt = nowUtc, resetBy = actor }),
                 CreatedAt = nowUtc
@@ -157,6 +218,322 @@ namespace backend.Controllers
                 resetBy = actor,
                 trainingHoursSummary = updatedSummary
             });
+        }
+
+        [HttpGet("{nationId}/training-history")]
+        public async Task<IActionResult> GetTrainingHistory(string nationId)
+        {
+            var cleanNationId = (nationId ?? string.Empty).Replace("-", "").Trim();
+            if (string.IsNullOrEmpty(cleanNationId))
+                return BadRequest(new { message = "กรุณาระบุเลขประจำตัวประชาชน" });
+
+            var caller = BranchScopeHelper.GetCallerContext(HttpContext, _context);
+            var callerNid = caller.NationId?.Replace("-", "").Trim();
+            if (caller.IsBranchScoped && !string.Equals(callerNid, cleanNationId, StringComparison.OrdinalIgnoreCase))
+            {
+                if (!await BranchScopeHelper.IsPersonInAllowedBranchesAsync(_context, cleanNationId, caller.AllowedBranchIds))
+                {
+                    return StatusCode(403, new { message = "ไม่มีสิทธิ์ดูประวัติการอบรมของผู้สมัครนอกสาขาที่ได้รับมอบหมาย" });
+                }
+            }
+
+            var person = await _context.Persons
+                .AsNoTracking()
+                .FirstOrDefaultAsync(p => p.NationId == cleanNationId);
+
+            var historyRows = await _context.RegistrationHistoriesNew
+                .AsNoTracking()
+                .Where(h => h.NationId == cleanNationId &&
+                            (h.EditedByType == "admin_reset_5y" || h.EditedByType == "applicant_reset_5y"))
+                .OrderByDescending(h => h.CreatedAt)
+                .ThenByDescending(h => h.Id)
+                .ToListAsync();
+
+            var renewCourses = await _context.RenewCourses.AsNoTracking().ToListAsync();
+            var renewCourseMap = renewCourses.ToDictionary(c => c.Id, c => c);
+            var renewPillars = await _context.RenewPillars.AsNoTracking().ToListAsync();
+            var renewPillarMap = renewPillars.ToDictionary(p => p.Id, p => p);
+
+            var allStampedRaw = await _context.TrainingResults
+                .AsNoTracking()
+                .Where(t => t.NationId == cleanNationId)
+                .OrderByDescending(t => t.StampDate)
+                .ThenByDescending(t => t.Id)
+                .ToListAsync();
+
+            var allStampedResults = allStampedRaw.Select(tr => new
+            {
+                id = tr.Id,
+                trainingCourseCode = tr.TrainingCourseCode,
+                trainingCourseName = tr.TrainingCourseName,
+                subjectNames = tr.SubjectNames,
+                trainingDateDisplay = tr.TrainingDateDisplay,
+                trainingStatus = tr.TrainingStatus,
+                isPassed = TrainingImportService.IsTrainingPassed(tr.TrainingStatus),
+                stampDate = tr.StampDate,
+                importFileName = tr.ImportFileName,
+                isBeforeCurrentReset = person?.TrainingCycleResetAt.HasValue == true && tr.StampDate <= person.TrainingCycleResetAt.Value
+            }).ToList();
+
+            var cycles = new List<object>();
+            int totalResetCount = historyRows.Count;
+            for (int i = 0; i < historyRows.Count; i++)
+            {
+                var h = historyRows[i];
+                var parsed = ParseResetCycleHistory(h, totalResetCount - i, renewCourseMap, renewPillarMap, allStampedRaw);
+                cycles.Add(parsed);
+            }
+
+            var fullName = person != null
+                ? $"{person.FirstNameTh} {person.LastNameTh}".Trim()
+                : string.Empty;
+
+            return Ok(new
+            {
+                nationId = cleanNationId,
+                fullName,
+                currentResetAt = person?.TrainingCycleResetAt,
+                currentResetBy = person?.TrainingCycleResetBy,
+                totalResetCycles = cycles.Count,
+                cycles,
+                allStampedResults
+            });
+        }
+
+        private static bool TryGetProp(JsonElement obj, string camelName, out JsonElement val)
+        {
+            if (obj.ValueKind == JsonValueKind.Object)
+            {
+                if (obj.TryGetProperty(camelName, out val)) return true;
+                var pascalName = char.ToUpperInvariant(camelName[0]) + camelName.Substring(1);
+                if (obj.TryGetProperty(pascalName, out val)) return true;
+            }
+            val = default;
+            return false;
+        }
+
+        private static string? ReadJsonString(JsonElement obj, string key)
+            => TryGetProp(obj, key, out var el) && el.ValueKind == JsonValueKind.String ? el.GetString() : null;
+
+        private static double ReadJsonDouble(JsonElement obj, string key, double fallback = 0)
+            => TryGetProp(obj, key, out var el) && el.ValueKind == JsonValueKind.Number && el.TryGetDouble(out var d) ? d : fallback;
+
+        private static int ReadJsonInt(JsonElement obj, string key, int fallback = 0)
+            => TryGetProp(obj, key, out var el) && el.ValueKind == JsonValueKind.Number && el.TryGetInt32(out var n) ? n : fallback;
+
+        private static bool ReadJsonBool(JsonElement obj, string key, bool fallback = false)
+            => TryGetProp(obj, key, out var el) && (el.ValueKind == JsonValueKind.True || el.ValueKind == JsonValueKind.False) ? el.GetBoolean() : fallback;
+
+        private static DateTime? ReadJsonDateTime(JsonElement obj, string key)
+        {
+            var s = ReadJsonString(obj, key);
+            return !string.IsNullOrWhiteSpace(s) && DateTime.TryParse(s, out var dt) ? dt : null;
+        }
+
+        private static object ParseResetCycleHistory(
+            RegistrationHistoryModel h,
+            int cycleNumber,
+            Dictionary<int, MstRenewCourse> renewCourseMap,
+            Dictionary<int, MstRenewPillar> renewPillarMap,
+            List<TrnTrainingResult> allStampedRaw)
+        {
+            DateTime? resetAt = h.CreatedAt;
+            DateTime? cycleStartedAt = null;
+            string resetBy = h.CreatedBy ?? string.Empty;
+            string agentType = "broker";
+            string agentTypeLabel = "นายหน้าประกันวินาศภัย";
+            double totalHours = 0;
+            double targetHours = 50;
+            double stampedHours = 0;
+            int totalPassedSubjects = 0;
+            int stampedSubjectsCount = 0;
+            double progressPercent = 0;
+            bool isCompleted = false;
+            var pillarsList = new List<object>();
+            var stampedResultsList = new List<object>();
+
+            try
+            {
+                if (!string.IsNullOrWhiteSpace(h.NewData))
+                {
+                    using var newDoc = JsonDocument.Parse(h.NewData);
+                    var nRoot = newDoc.RootElement;
+                    resetAt = ReadJsonDateTime(nRoot, "resetAt") ?? resetAt;
+                    resetBy = ReadJsonString(nRoot, "resetBy") ?? resetBy;
+                }
+
+                if (!string.IsNullOrWhiteSpace(h.OldData))
+                {
+                    using var oldDoc = JsonDocument.Parse(h.OldData);
+                    var oRoot = oldDoc.RootElement;
+
+                    cycleStartedAt = ReadJsonDateTime(oRoot, "cycleStartedAt");
+                    resetAt = ReadJsonDateTime(oRoot, "cycleEndedAt") ?? resetAt;
+                    resetBy = ReadJsonString(oRoot, "resetBy") ?? resetBy;
+                    agentType = ReadJsonString(oRoot, "agentType") ?? agentType;
+                    agentTypeLabel = ReadJsonString(oRoot, "agentTypeLabel") ?? (agentType == "agent" ? "ตัวแทนประกันวินาศภัย" : "นายหน้าประกันวินาศภัย");
+                    totalHours = ReadJsonDouble(oRoot, "totalHours");
+                    targetHours = ReadJsonDouble(oRoot, "targetHours", 50);
+                    stampedHours = ReadJsonDouble(oRoot, "stampedHours");
+                    totalPassedSubjects = ReadJsonInt(oRoot, "totalPassedSubjects");
+                    stampedSubjectsCount = ReadJsonInt(oRoot, "stampedSubjectsCount");
+                    progressPercent = ReadJsonDouble(oRoot, "progressPercent");
+                    isCompleted = ReadJsonBool(oRoot, "isCompleted");
+
+                    if (TryGetProp(oRoot, "pillars", out var pillarsEl) && pillarsEl.ValueKind == JsonValueKind.Array)
+                    {
+                        foreach (var pEl in pillarsEl.EnumerateArray())
+                        {
+                            var pId = ReadJsonInt(pEl, "pillarId");
+                            var pName = ReadJsonString(pEl, "pillarName") ?? (renewPillarMap.TryGetValue(pId, out var pm) ? pm.Name : $"Pillar {pId}");
+                            var pSub = ReadJsonString(pEl, "subtitle") ?? string.Empty;
+                            var minHrs = ReadJsonDouble(pEl, "minHours");
+                            var pHrs = ReadJsonDouble(pEl, "passedHours");
+                            var sHrs = ReadJsonDouble(pEl, "stampedHours");
+                            var pCnt = ReadJsonInt(pEl, "passedSubjectsCount");
+
+                            var subjectsList = new List<object>();
+                            if (TryGetProp(pEl, "subjects", out var subjArr) && subjArr.ValueKind == JsonValueKind.Array)
+                            {
+                                foreach (var sEl in subjArr.EnumerateArray())
+                                {
+                                    subjectsList.Add(new
+                                    {
+                                        courseId = ReadJsonInt(sEl, "courseId"),
+                                        name = ReadJsonString(sEl, "name") ?? string.Empty,
+                                        pillarId = ReadJsonInt(sEl, "pillarId", pId),
+                                        hours = ReadJsonDouble(sEl, "hours", 3),
+                                        isStamped = ReadJsonBool(sEl, "isStamped"),
+                                        latestDate = ReadJsonString(sEl, "latestDate")
+                                    });
+                                }
+                            }
+
+                            pillarsList.Add(new
+                            {
+                                pillarId = pId,
+                                pillarName = pName,
+                                subtitle = pSub,
+                                minHours = minHrs,
+                                passedHours = pHrs,
+                                stampedHours = sHrs,
+                                passedSubjectsCount = pCnt,
+                                subjects = subjectsList
+                            });
+                        }
+                    }
+                    else if (TryGetProp(oRoot, "passedOicCourses", out var legacyIdsEl) && legacyIdsEl.ValueKind == JsonValueKind.Array)
+                    {
+                        // Legacy reset format: reconstruct Pillar & course info from passedOicCourses IDs
+                        var legacyIds = legacyIdsEl.EnumerateArray()
+                            .Where(x => x.ValueKind == JsonValueKind.Number && x.TryGetInt32(out _))
+                            .Select(x => x.GetInt32())
+                            .Distinct()
+                            .ToList();
+
+                        totalPassedSubjects = totalPassedSubjects > 0 ? totalPassedSubjects : legacyIds.Count;
+                        progressPercent = targetHours > 0 ? Math.Min(100, Math.Round((totalHours / targetHours) * 100, 1)) : 0;
+                        isCompleted = totalHours >= targetHours;
+
+                        var grouped = legacyIds
+                            .Select(cid => renewCourseMap.TryGetValue(cid, out var rc) ? rc : null)
+                            .Where(rc => rc != null)
+                            .GroupBy(rc => rc!.DefaultPillarId ?? 1)
+                            .OrderBy(g => g.Key);
+
+                        foreach (var grp in grouped)
+                        {
+                            var pId = grp.Key;
+                            var pName = renewPillarMap.TryGetValue(pId, out var pm) ? pm.Name : $"Pillar {pId}";
+                            var subjObjs = grp.Select(rc => (object)new
+                            {
+                                courseId = rc!.Id,
+                                name = rc.Name,
+                                pillarId = pId,
+                                hours = TrainingHoursHelper.DefaultHoursPerSubject,
+                                isStamped = false,
+                                latestDate = (string?)null
+                            }).ToList();
+
+                            pillarsList.Add(new
+                            {
+                                pillarId = pId,
+                                pillarName = pName,
+                                subtitle = string.Empty,
+                                minHours = pId == 1 ? 9.0 : (pId == 3 ? 6.0 : 0.0),
+                                passedHours = subjObjs.Count * TrainingHoursHelper.DefaultHoursPerSubject,
+                                stampedHours = 0.0,
+                                passedSubjectsCount = subjObjs.Count,
+                                subjects = subjObjs
+                            });
+                        }
+                    }
+
+                    if (TryGetProp(oRoot, "stampedResults", out var srArr) && srArr.ValueKind == JsonValueKind.Array)
+                    {
+                        foreach (var srEl in srArr.EnumerateArray())
+                        {
+                            var status = ReadJsonString(srEl, "trainingStatus");
+                            stampedResultsList.Add(new
+                            {
+                                id = ReadJsonInt(srEl, "id"),
+                                trainingCourseCode = ReadJsonString(srEl, "trainingCourseCode"),
+                                trainingCourseName = ReadJsonString(srEl, "trainingCourseName"),
+                                subjectNames = ReadJsonString(srEl, "subjectNames"),
+                                trainingDateDisplay = ReadJsonString(srEl, "trainingDateDisplay"),
+                                trainingStatus = status,
+                                isPassed = TryGetProp(srEl, "isPassed", out var ip) && (ip.ValueKind == JsonValueKind.True || ip.ValueKind == JsonValueKind.False)
+                                    ? ip.GetBoolean()
+                                    : TrainingImportService.IsTrainingPassed(status),
+                                stampDate = ReadJsonDateTime(srEl, "stampDate"),
+                                importFileName = ReadJsonString(srEl, "importFileName")
+                            });
+                        }
+                    }
+                    else if (resetAt.HasValue)
+                    {
+                        stampedResultsList = allStampedRaw
+                            .Where(t => t.StampDate <= resetAt.Value && (!cycleStartedAt.HasValue || t.StampDate > cycleStartedAt.Value))
+                            .Select(t => (object)new
+                            {
+                                id = t.Id,
+                                trainingCourseCode = t.TrainingCourseCode,
+                                trainingCourseName = t.TrainingCourseName,
+                                subjectNames = t.SubjectNames,
+                                trainingDateDisplay = t.TrainingDateDisplay,
+                                trainingStatus = t.TrainingStatus,
+                                isPassed = TrainingImportService.IsTrainingPassed(t.TrainingStatus),
+                                stampDate = (DateTime?)t.StampDate,
+                                importFileName = t.ImportFileName
+                            }).ToList();
+                    }
+                }
+            }
+            catch
+            {
+                // Fallback gracefully if malformed JSON in historical audit record
+            }
+
+            return new
+            {
+                historyId = h.Id,
+                cycleNumber,
+                resetAt,
+                resetBy,
+                editedByType = h.EditedByType,
+                cycleStartedAt,
+                agentType,
+                agentTypeLabel,
+                totalHours,
+                targetHours,
+                stampedHours,
+                totalPassedSubjects,
+                stampedSubjectsCount,
+                progressPercent,
+                isCompleted,
+                pillars = pillarsList,
+                stampedResults = stampedResultsList
+            };
         }
 
         [HttpGet("{nationId}")]
